@@ -26,11 +26,13 @@ async function firebaseUser(request,env){
  return {id:claims.sub,email:(claims.email||"").toLowerCase(),name:claims.name||""};
 }
 async function extractSpki(der){
- // Extract SubjectPublicKeyInfo from the X.509 DER certificate.
- let i=0;const len=()=>{let n=der[i++];if(n<128)return n;const count=n&127;n=0;for(let j=0;j<count;j++)n=n*256+der[i++];return n;};
- const tlv=()=>{const tag=der[i++],l=len(),start=i;i+=l;return {tag,start,length:l,end:i};};
- const cert=tlv();i=cert.start;tlv();const tbs=tlv();i=tbs.start;
- if(der[i]===0xa0)tlv();tlv();tlv();tlv();const spki=tlv();return der.slice(spki.start-1,spki.end);
+ // Locate the SubjectPublicKeyInfo sequence inside the X.509 certificate.
+ const read=(pos)=>{const tag=der[pos++];let length=der[pos++];if(length&128){const count=length&127;length=0;for(let j=0;j<count;j++)length=length*256+der[pos++];}return {tag,start:pos-2,length,content:pos,end:pos+length};};
+ const certificate=read(0);const tbs=read(certificate.content);let pos=tbs.content;
+ let item=read(pos);if(item.tag===0xa0)pos=item.end;else pos=item.start;
+ for(let n=0;n<5;n++){item=read(pos);pos=item.end;}
+ const spki=read(pos);if(spki.tag!==0x30)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
+ return der.slice(spki.start,spki.end);
 }
 export async function onRequest(context){
  const {request,env}=context,url=new URL(request.url),route=url.pathname.replace(/^\/api\/?/,"").replace(/\/$/,"");
