@@ -13,7 +13,7 @@
 </style>
 </head>
 <body class="min-h-screen text-zinc-900">
-<main class="max-w-6xl mx-auto px-5 py-8 md:py-14">
+<main class="w-full max-w-none mx-auto px-[clamp(16px,3vw,56px)] py-8 md:py-14">
 <header class="flex items-center justify-between mb-14"><a href="/" class="text-sm font-bold text-orange-600">← Back to website</a><div class="flex items-center gap-3"><div class="silver w-11 h-11 rounded-xl grid place-items-center font-black text-xl">AS</div><div><div class="font-black tracking-[.22em]">AIR SNATCHER</div><div class="text-xs text-zinc-400 tracking-widest">BUSINESS GROWTH PLATFORM</div></div></div><span class="text-xs border border-zinc-200 rounded-full px-3 py-2 text-zinc-600">SECURE ACCESS</span></header>
 <section class="grid lg:grid-cols-2 gap-12 items-center">
 <div><p class="text-sm uppercase tracking-[.3em] text-zinc-400 mb-4">BUSINESS CAMPAIGN PLATFORM</p><h1 class="text-5xl md:text-7xl font-black leading-[1.02]">One platform.<br><span class="text-orange-600">More meaningful growth.</span></h1><p class="text-zinc-300 text-lg mt-6 max-w-xl">Air Snatcher helps businesses organise daily campaigns, coordinate marketing activities and build stronger connections with potential customers.</p>
@@ -33,7 +33,7 @@
 <p class="text-xs text-zinc-500 mt-7">By continuing, you agree to use Air Snatcher responsibly. Account access and campaign activity are protected by secure authentication.</p>
 </div></section>
 <footer class="text-center text-xs text-zinc-600 mt-16">© <span id="year"></span> Air Snatcher · <a href="/about.html">About</a> · <a href="/contact.html">Contact</a> · <a href="/privacy-policy.html">Privacy</a> · <a href="/terms.html">Terms</a><div class="mt-2">Support: <a id="supportEmail" href="mailto:cursedrops@gmail.com">cursedrops@gmail.com</a></div></footer></main>
-<script src="/site-settings.js"></script>\n<script>const siteCfg=window.AIR_SNATCHER_SETTINGS||{};const support=document.getElementById("supportEmail");if(support){support.textContent=siteCfg.supportEmail||"cursedrops@gmail.com";support.href="mailto:"+support.textContent}</script>\n<script type="module">
+<script src="/site-settings.js"></script><script>const siteCfg=window.AIR_SNATCHER_SETTINGS||{};const support=document.getElementById("supportEmail");if(support){support.textContent=siteCfg.supportEmail||"cursedrops@gmail.com";support.href="mailto:"+support.textContent}</script><script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,sendPasswordResetEmail,updateProfile} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 const $=id=>document.getElementById(id); let mode="login",auth;
