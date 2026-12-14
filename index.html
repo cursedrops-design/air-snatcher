@@ -20,7 +20,19 @@
     section{scroll-margin-top:95px}.section{padding:88px 0}.section-head{text-align:center;max-width:720px;margin:0 auto 42px}.kicker{color:var(--orange);font-size:11px;font-weight:900;letter-spacing:.16em;text-transform:uppercase}.section-head h2{font-size:clamp(32px,4vw,46px);line-height:1.12;margin:13px 0}.section-head p{color:var(--muted);font-size:16px;line-height:1.7;margin:0}.features{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.feature{border:1px solid var(--line);border-radius:19px;padding:26px;background:#fff;box-shadow:0 10px 30px rgba(30,20,10,.035)}.feature-icon{width:48px;height:48px;display:grid;place-items:center;background:#fff0e6;border-radius:14px;color:var(--orange);font-size:22px}.feature h3{font-size:19px;letter-spacing:-.5px;margin:19px 0 8px}.feature p{color:#706b64;font-size:14px;line-height:1.7;margin:0}
     .how{background:var(--cream)}.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:25px}.step{position:relative;padding:25px 22px;background:#fff;border:1px solid #f0e6dc;border-radius:18px}.step-num{font-family:Manrope;color:#ffc29c;font-size:36px;font-weight:900}.step h3{font-size:18px;letter-spacing:-.5px;margin:8px 0}.step p{color:#716b64;font-size:14px;line-height:1.7;margin:0}.audience{display:grid;grid-template-columns:1fr 1fr;gap:22px}.audience-card{border-radius:22px;padding:31px;background:#fff;border:1px solid var(--line)}.audience-card.dark{background:#1c1b19;color:#fff;border-color:#1c1b19}.audience-card h3{font-size:24px;margin:0 0 10px}.audience-card p{font-size:14px;line-height:1.7;color:#77716a}.audience-card.dark p{color:#c9c4bd}.audience-card a{display:inline-flex;margin-top:13px;color:var(--orange);font-weight:900;font-size:13px}.audience-card.dark a{color:#ff9b65}
     .cta{padding:68px 0;background:linear-gradient(110deg,#fff1e7,#fffaf6);border-top:1px solid #f7e6d8;border-bottom:1px solid #f7e6d8}.cta-inner{display:flex;align-items:center;justify-content:space-between;gap:25px}.cta h2{font-size:clamp(28px,3.5vw,40px);margin:0 0 9px}.cta p{margin:0;color:#716a62;font-size:15px}.footer{padding:38px 0 25px}.footer-top{display:flex;justify-content:space-between;align-items:center;gap:24px;padding-bottom:25px;border-bottom:1px solid var(--line)}.footer-links{display:flex;gap:22px;flex-wrap:wrap;color:#6b665f;font-size:13px;font-weight:700}.footer-bottom{display:flex;justify-content:space-between;gap:20px;padding-top:18px;color:#99928a;font-size:11px}
-    @media(max-width:900px){.hero-grid{grid-template-columns:1fr;gap:20px}.hero{padding:55px 0}.visual{min-height:430px}.visual-orbit{width:380px;height:380px}.features,.steps{grid-template-columns:1fr 1fr}.navlinks{gap:18px}}
+
+    .footer{background:#fff;padding:58px 0 24px;border-top:1px solid var(--line)}
+    .footer-grid{display:grid;grid-template-columns:1.5fr repeat(3,1fr);gap:38px;padding:0 0 38px}
+    .footer-about p{max-width:310px;color:#716b64;font-size:13px;line-height:1.8;margin:17px 0}
+    .footer-contact{font-size:13px;color:#5f5a54;line-height:1.9}
+    .footer-contact a{color:var(--orange);font-weight:800}
+    .footer-col h3{font:900 12px Manrope,sans-serif;letter-spacing:.1em;text-transform:uppercase;margin:5px 0 17px}
+    .footer-col a{display:block;color:#6b665f;font-size:13px;font-weight:600;margin:12px 0}
+    .footer-col a:hover{color:var(--orange)}
+    .footer-bottom{border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;padding-top:20px;color:#99928a;font-size:11px}
+    @media(max-width:800px){.footer-grid{grid-template-columns:1fr 1fr;gap:28px}.footer-about{grid-column:1/-1}}
+    @media(max-width:520px){.footer-grid{grid-template-columns:1fr 1fr;gap:22px}.footer-bottom{flex-direction:column}}
+\n    @media(max-width:900px){.hero-grid{grid-template-columns:1fr;gap:20px}.hero{padding:55px 0}.visual{min-height:430px}.visual-orbit{width:380px;height:380px}.features,.steps{grid-template-columns:1fr 1fr}.navlinks{gap:18px}}
     @media(max-width:650px){.wrap{width:min(100% - 30px,1180px)}.nav{height:70px}.brand{font-size:18px}.brand img{width:37px;height:37px}.navlinks{display:none;position:absolute;top:70px;left:0;right:0;background:#fff;padding:18px 22px 22px;border-bottom:1px solid var(--line);flex-direction:column;align-items:flex-start}.navlinks.open{display:flex}.navright .btn-outline{display:none}.navright .btn{padding:11px 13px;font-size:12px}.menu-toggle{display:block}.hero{padding:45px 0 50px}h1{font-size:44px}.hero-copy{font-size:16px}.visual{min-height:360px}.visual-orbit{width:310px;height:310px}.campaign-card{padding:17px;width:100%}.note-one{left:-3px;top:30px}.note-two{right:-3px;bottom:24px}.trust-inner{align-items:flex-start}.platforms{gap:7px}.platform{padding:8px 9px;font-size:11px}.section{padding:65px 0}.features,.steps,.audience{grid-template-columns:1fr}.section-head{margin-bottom:30px}.cta-inner,.footer-top,.footer-bottom{align-items:flex-start;flex-direction:column}.footer-links{gap:14px}}
   </style>
 </head>
@@ -63,8 +75,25 @@
     </div></section>
     <section class="cta" id="contact"><div class="wrap cta-inner"><div><div class="kicker">Ready to move your marketing forward?</div><h2>Make every campaign more intentional.</h2><p>Connect with Air Snatcher to discuss your business marketing workflow.</p></div><a class="btn btn-primary" href="/login.html">Get started with Air Snatcher <span>↗</span></a></div></section>
   </main>
-  <footer class="footer"><div class="wrap"><div class="footer-top"><a class="brand" href="#home"><img src="/as-logo.webp" alt=""><span>AIR <span>SNATCHER</span></span></a><div class="footer-links"><a href="#platform">Platform</a><a href="#how-it-works">How It Works</a><a href="#businesses">For Businesses</a><a href="/login.html">Login</a></div></div><div class="footer-bottom"><span>© <span id="year"></span> Air Snatcher. All rights reserved.</span><span>Built for business growth and meaningful customer connections.</span></div></div></footer>
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="/"><img src="/as-logo.webp" alt="Air Snatcher logo"><span>AIR <span>SNATCHER</span></span></a>
+          <p>Air Snatcher helps businesses bring campaign planning, daily marketing activity and audience engagement into a more organised workflow.</p>
+          <div class="footer-contact">Business &amp; support enquiries<br><a data-site-email href="mailto:cursedrops@gmail.com">cursedrops@gmail.com</a></div>
+        </div>
+        <div class="footer-col"><h3>Explore</h3><a href="/#platform">Platform</a><a href="/#how-it-works">How It Works</a><a href="/#businesses">For Businesses</a><a href="/login.html">Sign in / Create account</a></div>
+        <div class="footer-col"><h3>Company</h3><a href="/about.html">About Us</a><a href="/contact.html">Contact Us</a><a href="/contact.html">Business Enquiries</a></div>
+        <div class="footer-col"><h3>Legal &amp; Support</h3><a href="/privacy-policy.html">Privacy Policy</a><a href="/terms.html">Terms &amp; Conditions</a><a href="/cookie-policy.html">Cookie Policy</a><a href="/disclaimer.html">Disclaimer</a></div>
+      </div>
+      <div class="footer-bottom"><span>© <span id="year"></span> Air Snatcher. All rights reserved.</span><span>Built for business growth and meaningful customer connections.</span></div>
+    </div>
+  </footer>
+  <script src="/site-settings.js"></script>
   <script>
+    const siteSettings=window.AIR_SNATCHER_SETTINGS||{};
+    document.querySelectorAll("[data-site-email]").forEach(a=>{const email=siteSettings.primaryEmail||"cursedrops@gmail.com";a.href="mailto:"+email;a.textContent=email});
     document.getElementById('year').textContent=new Date().getFullYear();
     const toggle=document.getElementById('menuToggle'),nav=document.getElementById('navlinks');
     toggle.addEventListener('click',()=>{const open=nav.classList.toggle('open');toggle.setAttribute('aria-expanded',String(open));toggle.textContent=open?'×':'☰'});
