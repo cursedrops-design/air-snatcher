@@ -58,7 +58,7 @@ async function readJsonResponse(r){const type=r.headers.get("content-type")||"";
 async function redirectUser(user){try{const p=await api("/api/me");location.replace(p.user.role==="SUPER_ADMIN"?"/admin.html":"/dashboard.html")}catch(e){message(e.message)}}
 try{const r=await fetch("/api/config",{headers:{Accept:"application/json"}});const c=await readJsonResponse(r);if(!c.firebase?.apiKey)throw Error("Firebase environment variables are missing.");const app=initializeApp(c.firebase);auth=getAuth(app);
 onAuthStateChanged(auth,u=>{if(u)redirectUser(u)});
-}catch(e){if(!String(e.message||e).includes("Firebase sign-in is not configured yet"))message(e.message)}
+}catch(e){message("Sign-in is temporarily unavailable. Please try again later.")}
 $("tabLogin").onclick=()=>setMode("login");$("tabCreate").onclick=()=>setMode("create");
 function setMode(m){mode=m;$("tabLogin").className="tab rounded-lg px-4 py-2 "+(m==="login"?"btn":"bg-zinc-800 text-zinc-300");$("tabCreate").className="tab rounded-lg px-4 py-2 "+(m==="create"?"btn":"bg-zinc-800 text-zinc-300");$("submitBtn").textContent=m==="login"?"Login securely":"Create account";$("modeLabel").textContent=m==="login"?"Welcome back":"Create your Air Snatcher account"}
 $("authForm").onsubmit=async e=>{e.preventDefault();try{const email=$("email").value.trim(),password=$("password").value;if(mode==="create"){const cred=await createUserWithEmailAndPassword(auth,email,password);await updateProfile(cred.user,{displayName:email.split("@")[0]});await api("/api/bootstrap",{method:"POST",body:"{}"});message("Account created. Your account has been created.",true)}else await signInWithEmailAndPassword(auth,email,password);await redirectUser(auth.currentUser)}catch(e){message(e.message)}};
