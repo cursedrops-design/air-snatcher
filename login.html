@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in | Air Snatcher</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+:root{color-scheme:light}body{background:#f8f7f4;color:#171717;font-family:Inter,ui-sans-serif,system-ui}
+.glass{background:#fff;border:1px solid #e8e4dd;box-shadow:0 24px 70px #32210b12}
+.silver{background:linear-gradient(135deg,#fff,#f2eee7);color:#17191d}
+.btn{background:linear-gradient(135deg,#ff7a24,#f45112);color:#fff;font-weight:700}
+.btn:hover{filter:brightness(1.08)}input{background:#fff!important;border:1px solid #dedbd5!important;color:#171717!important}
+</style>
+</head>
+<body class="min-h-screen text-zinc-900">
+<main class="max-w-6xl mx-auto px-5 py-8 md:py-14">
+<header class="flex items-center justify-between mb-14"><div class="flex items-center gap-3"><div class="silver w-11 h-11 rounded-xl grid place-items-center font-black text-xl">AS</div><div><div class="font-black tracking-[.22em]">AIR SNATCHER</div><div class="text-xs text-zinc-400 tracking-widest">BUSINESS GROWTH PLATFORM</div></div></div><span class="text-xs border border-zinc-700 rounded-full px-3 py-2 text-zinc-300">SECURE ACCESS</span></header>
+<section class="grid lg:grid-cols-2 gap-12 items-center">
+<div><p class="text-sm uppercase tracking-[.3em] text-zinc-400 mb-4">BUSINESS CAMPAIGN PLATFORM</p><h1 class="text-5xl md:text-7xl font-black leading-[1.02]">One platform.<br><span class="text-orange-600">More meaningful growth.</span></h1><p class="text-zinc-300 text-lg mt-6 max-w-xl">Air Snatcher helps businesses organise daily campaigns, coordinate marketing activities and build stronger connections with potential customers.</p>
+<div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-9 text-sm">
+<div class="glass rounded-xl p-4">▶ YouTube</div><div class="glass rounded-xl p-4">f Facebook</div><div class="glass rounded-xl p-4">◎ Instagram</div><div class="glass rounded-xl p-4">𝕏 X</div><div class="glass rounded-xl p-4">◉ Twitch</div><div class="glass rounded-xl p-4">◉ Reddit</div>
+</div><p class="text-xs text-zinc-500 mt-7">Built for teams that want consistent campaign execution, meaningful engagement and measurable progress.</p></div>
+<div class="glass rounded-3xl p-6 md:p-8">
+<div class="flex gap-2 mb-6"><button id="tabLogin" class="tab btn rounded-lg px-4 py-2">Login</button><button id="tabCreate" class="tab rounded-lg px-4 py-2 bg-zinc-800 text-zinc-300">Create account</button></div>
+<div id="notice" class="hidden rounded-lg p-3 mb-4 text-sm"></div>
+<form id="authForm" class="space-y-4">
+<label class="block text-sm text-zinc-300">Email<input id="email" type="email" autocomplete="email" required class="mt-2 w-full rounded-xl p-3"></label>
+<label class="block text-sm text-zinc-300">Password<input id="password" type="password" autocomplete="current-password" minlength="8" required class="mt-2 w-full rounded-xl p-3"></label>
+<button id="submitBtn" class="btn w-full rounded-xl py-3">Login securely</button>
+</form>
+<button id="googleBtn" class="w-full mt-3 rounded-xl border border-zinc-600 py-3 hover:bg-zinc-800">Continue with Google</button>
+<div class="flex justify-between mt-5 text-sm"><button id="forgotBtn" class="text-zinc-300 underline">Forgot password?</button><span id="modeLabel" class="text-zinc-500">Welcome back</span></div>
+<p class="text-xs text-zinc-500 mt-7">By continuing, you agree to use Air Snatcher responsibly. Account access and campaign activity are protected by secure authentication.</p>
+</div></section>
+<footer class="text-center text-xs text-zinc-600 mt-16">© <span id="year"></span> Air Snatcher</footer></main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,sendPasswordResetEmail,updateProfile} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+const $=id=>document.getElementById(id); let mode="login",auth;
+$("year").textContent=new Date().getFullYear();
+function message(s,ok=false){$("notice").textContent=s;$("notice").className="rounded-lg p-3 mb-4 text-sm "+(ok?"bg-emerald-900/50 text-emerald-200":"bg-red-900/50 text-red-200")}
+async function api(path,opts={}){const user=auth.currentUser;if(!user)throw Error("Please sign in.");const token=await user.getIdToken();const r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,...opts.headers}});const d=await r.json();if(!r.ok)throw Error(d.error||"Request failed");return d}
+async function redirectUser(user){try{const p=await api("/api/me");location.replace(p.user.role==="SUPER_ADMIN"?"/admin.html":"/dashboard.html")}catch(e){message(e.message)}}
+try{const r=await fetch("/api/config");if(!r.ok)throw Error("Configuration unavailable");const c=await r.json();if(!c.firebase?.apiKey)throw Error("Firebase environment variables are missing.");const app=initializeApp(c.firebase);auth=getAuth(app);
+onAuthStateChanged(auth,u=>{if(u)redirectUser(u)});
+}catch(e){message(e.message)}
+$("tabLogin").onclick=()=>setMode("login");$("tabCreate").onclick=()=>setMode("create");
+function setMode(m){mode=m;$("tabLogin").className="tab rounded-lg px-4 py-2 "+(m==="login"?"btn":"bg-zinc-800 text-zinc-300");$("tabCreate").className="tab rounded-lg px-4 py-2 "+(m==="create"?"btn":"bg-zinc-800 text-zinc-300");$("submitBtn").textContent=m==="login"?"Login securely":"Create account";$("modeLabel").textContent=m==="login"?"Welcome back":"Create your Air Snatcher account"}
+$("authForm").onsubmit=async e=>{e.preventDefault();try{const email=$("email").value.trim(),password=$("password").value;if(mode==="create"){const cred=await createUserWithEmailAndPassword(auth,email,password);await updateProfile(cred.user,{displayName:email.split("@")[0]});await api("/api/bootstrap",{method:"POST",body:"{}"});message("Account created. Your account has been created.",true)}else await signInWithEmailAndPassword(auth,email,password);await redirectUser(auth.currentUser)}catch(e){message(e.message)}};
+$("googleBtn").onclick=async()=>{try{await signInWithPopup(auth,new GoogleAuthProvider());await api("/api/bootstrap",{method:"POST",body:"{}"});await redirectUser(auth.currentUser)}catch(e){message(e.message)}};
+$("forgotBtn").onclick=async()=>{try{const email=$("email").value.trim();if(!email)throw Error("Enter your email address first.");await sendPasswordResetEmail(auth,email);message("Password reset email sent. Check your inbox.",true)}catch(e){message(e.message)}};
+</script></body></html>
