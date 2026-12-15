@@ -58,12 +58,7 @@ async function ensureUser(db,who){
  }
  return u;
 }
-function ownerAllowed(who,env){const owner=String(env.OWNER_EMAIL||"").trim().toLowerCase();return !!who.verified&&!!owner&&who.email===owner}
-function adminAllowed(who,env){
- const list=String(env.AIR_SNATCHER_ADMIN_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
- const owner=String(env.OWNER_EMAIL||"").trim().toLowerCase();
- return !!who.verified&&who.email!==owner&&list.includes(who.email);
-}
+async function ownerAllowed(db,userId){const row=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(userId).first();return !!row}
 function safeDestination(platform,value){
  let u;try{u=new URL(value)}catch{return false}
  if(u.protocol!=="https:"||u.username||u.password)return false;
@@ -83,7 +78,6 @@ export async function onRequest({request,env}){
   const who=await identityFrom(request,env),db=env.AIR_SNATCHER_DB;
   await schema(db);
   const user=await ensureUser(db,who);
-  const isAdmin=adminAllowed(who,env);
   if(route==="wallet"&&request.method==="GET")return json(await wallet(db,user.id));
   if(route==="accounts"&&request.method==="GET"){
    const rows=await db.prepare("SELECT id,platform,handle,profile_url,created_at FROM social_accounts WHERE user_id=? ORDER BY platform").bind(user.id).all();
@@ -132,13 +126,13 @@ export async function onRequest({request,env}){
    return json({success:true,status:"PENDING",message:"Submitted for admin verification."});
   }
   if(route==="admin/tasks"&&request.method==="GET"){
-   if(ownerRoute?!ownerAllowed(who,env):!isAdmin)return json({error:ownerRoute?"Primary Owner access is required.":"Admin access is not configured for this account."},403);
+   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
    const rows=await db.prepare("SELECT id,title,category,platform,description,destination_url,reward_coins,timer_seconds,active,created_at FROM reward_tasks ORDER BY created_at DESC LIMIT 200").all();
    const submissions=await db.prepare("SELECT s.id,s.task_id,s.user_id,u.email,t.title,t.platform,s.status,s.reward_coins,s.started_at,s.submitted_at,s.reviewed_at,s.review_reason FROM reward_submissions s JOIN users u ON u.id=s.user_id JOIN reward_tasks t ON t.id=s.task_id ORDER BY CASE s.status WHEN 'PENDING' THEN 0 ELSE 1 END,s.created_at DESC LIMIT 300").all();
    return json({tasks:rows.results||[],submissions:submissions.results||[]});
   }
   if(route==="admin/tasks"&&request.method==="POST"){
-   if(ownerRoute?!ownerAllowed(who,env):!isAdmin)return json({error:ownerRoute?"Primary Owner access is required.":"Admin access is not configured for this account."},403);
+   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
    const b=await request.json().catch(()=>null),title=safeText(b?.title,120),category=safeText(b?.category,20),platform=safeText(b?.platform,20),description=safeText(b?.description,2000),destination=safeText(b?.destination_url,500),reward=Number(b?.reward_coins),timer=Number(b?.timer_seconds);
    if(title.length<3||!categories.includes(category)||!platforms.includes(platform)||!safeDestination(platform,destination)||!Number.isSafeInteger(reward)||reward<1||reward>100000||!Number.isInteger(timer)||timer<5||timer>3600)return json({error:"Check task title, category, platform, official URL, reward and timer."},400);
    const active=await db.prepare("SELECT active FROM reward_category_settings WHERE category=?").bind(category).first();
@@ -149,7 +143,7 @@ export async function onRequest({request,env}){
   }
   const review=route.match(/^admin\/submissions\/([a-f0-9-]+)$/);
   if(review&&request.method==="PUT"){
-   if(ownerRoute?!ownerAllowed(who,env):!isAdmin)return json({error:ownerRoute?"Primary Owner access is required.":"Admin access is not configured for this account."},403);
+   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
    const b=await request.json().catch(()=>null),status=safeText(b?.status,10),reason=safeText(b?.reason,500),s=await db.prepare("SELECT * FROM reward_submissions WHERE id=?").bind(review[1]).first();
    if(!s||!["VALID","INVALID"].includes(status))return json({error:"Choose a valid submission and VALID or INVALID decision."},400);
    if(s.status===status)return json({success:true,status,unchanged:true});
@@ -185,12 +179,12 @@ export async function onRequest({request,env}){
    return json({success:true,status});
   }
   if(route==="admin/settings"&&request.method==="GET"){
-   if(ownerRoute?!ownerAllowed(who,env):!isAdmin)return json({error:ownerRoute?"Primary Owner access is required.":"Admin access is not configured for this account."},403);
+   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
    const settings=await db.prepare("SELECT * FROM reward_settings WHERE id=1").first(),cats=await db.prepare("SELECT * FROM reward_category_settings ORDER BY category").all();
    return json({settings,categories:cats.results||[]});
   }
   if(route==="admin/settings"&&request.method==="PUT"){
-   if(ownerRoute?!ownerAllowed(who,env):!isAdmin)return json({error:ownerRoute?"Primary Owner access is required.":"Admin access is not configured for this account."},403);
+   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
    const b=await request.json().catch(()=>null),bonus=Number(b?.signup_bonus),timer=Number(b?.default_timer_seconds),rate=Number(b?.coin_rate);
    if(!Number.isInteger(bonus)||bonus<0||bonus>100000||!Number.isInteger(timer)||timer<5||timer>3600||!Number.isFinite(rate)||rate<=0||rate>1000)return json({error:"Invalid reward settings."},400);
    await db.prepare("UPDATE reward_settings SET signup_bonus=?,default_timer_seconds=?,coin_rate=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").bind(bonus,timer,rate).run();
