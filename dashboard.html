@@ -51,6 +51,16 @@ main>header button{background:linear-gradient(120deg,#f8fafc,#cbd5e1);color:#273
 #taskForm button{border-radius:12px;background:linear-gradient(110deg,#26384c,#718096);box-shadow:0 6px 15px #26384c25}
 #account button{border-radius:12px}
 @media(max-width:767px){main.flex-1{padding:16px!important}main>header{padding:18px}body>div>aside{border-right:0;border-bottom:1px solid #b9c5d2}}
+
+/* Consistent luxury silver form layout */
+main .panel form{width:100%;max-width:1080px;margin-left:auto;margin-right:auto;row-gap:15px}
+main .panel form label:not(.flex){display:flex;flex-direction:column;gap:8px;line-height:1.4;color:#46566a}
+main input:not([type=checkbox]):not([type=radio]),main select,main textarea{min-height:46px;border:1px solid #c4ced9;border-radius:13px;padding:12px 14px;background:linear-gradient(145deg,#fff,#f7f9fc);box-shadow:inset 0 1px 2px #26384c08;transition:border-color .18s,box-shadow .18s}
+main textarea{min-height:100px;resize:vertical}
+main input:focus,main select:focus,main textarea:focus{outline:0;border-color:#8294a8;box-shadow:0 0 0 3px #94a3b830}
+main .panel form button{min-height:46px;border-radius:13px;padding:11px 22px}
+@media(max-width:767px){main .panel form{row-gap:13px}main .panel{padding:18px!important}}
+
 </style></head>
 <body><div class="min-h-screen md:flex">
 <aside class="w-full md:w-64 bg-white border-r border-stone-200 p-5 md:min-h-screen"><a href="/" class="flex items-center gap-3 mb-9"><img src="/as-logo.webp" class="w-10 h-10 object-contain" alt="Air Snatcher"><span class="brand">AIR <span class="accent">SNATCHER</span><small class="block text-[10px] tracking-[.18em] text-stone-400 font-semibold">BUSINESS WORKSPACE</small></span></a><div class="text-[10px] font-bold tracking-[.2em] text-stone-400 mb-2">WORKSPACE</div><nav><a class="navlink active" href="#overview">Overview</a><a class="navlink" href="#campaigns">Campaigns</a><a class="navlink" href="#account">Account settings</a><a class="navlink" href="/rewards.html">Creator rewards</a></nav></aside>
