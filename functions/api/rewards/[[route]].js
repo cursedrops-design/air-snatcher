@@ -85,14 +85,14 @@ export async function onRequest({request,env}){
   const isAdmin=adminAllowed(who,env);
   if(route==="wallet"&&request.method==="GET")return json(await wallet(db,user.id));
   if(route==="accounts"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT id,platform,handle,profile_url,status,created_at FROM social_accounts WHERE user_id=? ORDER BY platform").bind(user.id).all();
+   const rows=await db.prepare("SELECT id,platform,handle,profile_url,created_at FROM social_accounts WHERE user_id=? ORDER BY platform").bind(user.id).all();
    return json({accounts:rows.results||[],platforms});
   }
   if(route==="accounts"&&request.method==="POST"){
    const b=await request.json().catch(()=>null),platform=safeText(b?.platform,20),handle=safeText(b?.handle,100),profile=safeText(b?.profile_url,500);
    if(!platforms.includes(platform)||!handle||!safeDestination(platform,profile))return json({error:"Choose a supported platform and enter its official HTTPS profile URL."},400);
    const aid=id();
-   await db.prepare("INSERT INTO social_accounts(id,user_id,platform,handle,profile_url) VALUES (?,?,?,?,?) ON CONFLICT(user_id,platform) DO UPDATE SET handle=excluded.handle,profile_url=excluded.profile_url,status='CONNECTED',updated_at=CURRENT_TIMESTAMP").bind(aid,user.id,platform,handle,profile).run();
+   await db.prepare("INSERT INTO social_accounts(id,user_id,platform,handle,profile_url) VALUES (?,?,?,?,?) ON CONFLICT(user_id,platform) DO UPDATE SET handle=excluded.handle,profile_url=excluded.profile_url,updated_at=CURRENT_TIMESTAMP").bind(aid,user.id,platform,handle,profile).run();
    return json({success:true,account:{platform,handle,profile_url:profile}},201);
   }
   if(route==="accounts"&&request.method==="DELETE"){
