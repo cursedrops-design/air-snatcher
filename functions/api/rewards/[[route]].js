@@ -77,6 +77,11 @@ export async function onRequest({request,env}){
   if(!env.AIR_SNATCHER_DB)return json({error:"D1 binding AIR_SNATCHER_DB is not configured."},503);
   const who=await identityFrom(request,env),db=env.AIR_SNATCHER_DB;
   await schema(db);
+  const isPrimaryOwner=await ownerAllowed(db,who.id);
+  const staffRecord=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();
+  const isManagementRoute=ownerRoute||route.startsWith("admin/");
+  if(isManagementRoute&&!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
+  if(!isManagementRoute&&(isPrimaryOwner||staffRecord))return json({error:"Owner and staff accounts cannot use the creator rewards workspace."},403);
   const user=await ensureUser(db,who);
   if(route==="wallet"&&request.method==="GET")return json(await wallet(db,user.id));
   if(route==="accounts"&&request.method==="GET"){
