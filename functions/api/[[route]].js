@@ -10,6 +10,7 @@ async function ensureUsageProtectionSchema(db){
  if(usageProtectionSchemaReady)return;
  try{await db.prepare("ALTER TABLE users ADD COLUMN plan_key TEXT NOT NULL DEFAULT 'FREE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  await db.prepare("CREATE TABLE IF NOT EXISTS plan_catalog (plan_key TEXT PRIMARY KEY, display_name TEXT NOT NULL, limits_json TEXT NOT NULL DEFAULT '{}', active INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS primary_admins (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS user_entitlements (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, plan_key TEXT NOT NULL DEFAULT 'FREE', status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','PENDING','EXPIRED','SUSPENDED')), starts_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS usage_policies (facility_key TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, window_seconds INTEGER NOT NULL DEFAULT 86400, max_units INTEGER NOT NULL DEFAULT 0, auto_pause INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS facility_usage (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, facility_key TEXT NOT NULL, window_start TEXT NOT NULL, used_units INTEGER NOT NULL DEFAULT 0, limit_units INTEGER NOT NULL DEFAULT 0, access_state TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (access_state IN ('ACTIVE','PAUSED')), pause_reason TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id,facility_key,window_start))").run();
@@ -100,12 +101,12 @@ export async function onRequest(context){
    const suppliedSecret=request.headers.get("X-Owner-Bootstrap-Secret")||"";
    if(!env.OWNER_BOOTSTRAP_SECRET||!configuredEmail)return json({error:"Primary owner bootstrap is not configured. Set OWNER_EMAIL and OWNER_BOOTSTRAP_SECRET in Cloudflare."},503);
    if(identity.email!==configuredEmail||!identity.emailVerified||suppliedSecret!==env.OWNER_BOOTSTRAP_SECRET)return json({error:"Owner verification failed."},403);
-   await db.prepare("UPDATE users SET role='PRIMARY_SUPER_ADMIN',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id).run();
-   user.role="PRIMARY_SUPER_ADMIN";
-   return json({success:true,user});
+   await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id,identity.email).run();
+   return json({success:true,primary_admin:{email:identity.email,status:"ACTIVE"}});
   }
   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
-  if(route==="me"&&request.method==="GET"||route==="bootstrap"&&request.method==="POST")return json({user});
+  if(route==="me"&&request.method==="GET"){const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();return json({user:{...user,is_primary_super_admin:!!owner}});}
+  if(route==="bootstrap"&&request.method==="POST")return json({user});
   if(route==="profile"&&request.method==="GET"){
    let profile=user;
    if(!profile.username){const username=makeUsername(identity);await db.prepare("UPDATE users SET username=? WHERE id=? AND username IS NULL").bind(username,user.id).run();profile=await db.prepare("SELECT id,email,display_name,username,role,status,created_at FROM users WHERE id=?").bind(user.id).first();}
@@ -124,7 +125,8 @@ export async function onRequest(context){
    return json({profile});
   }
   if(route.startsWith("primary-admin/")){
-   if(user.role!=="PRIMARY_SUPER_ADMIN")return json({error:"Primary Super Admin access required."},403);
+   const ownerAccess=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
+   if(!ownerAccess)return json({error:"Primary Super Admin access required."},403);
    if(route==="primary-admin/usage"&&request.method==="GET"){
     const policies=await db.prepare("SELECT facility_key,enabled,window_seconds,max_units,auto_pause,updated_at FROM usage_policies ORDER BY facility_key").all();
     const usage=await db.prepare("SELECT facility_key,access_state,COUNT(*) AS accounts,SUM(used_units) AS total_used FROM facility_usage GROUP BY facility_key,access_state ORDER BY facility_key").all();
