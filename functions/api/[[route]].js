@@ -291,7 +291,17 @@ export async function onRequest(context){
     if(description.length>3000)return json({error:"Task description is too long."},400);
     if(due&&!validDateOnly(due))return json({error:"Please provide a valid due date."},400);
     const taskCount=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks WHERE campaign_id=?").bind(campaignId).first();
-    if((taskCount?.total||0)>=200)return json({error:"This campaign has reached the 200-task limit."},409);
+    if((taskCount?.total||0)>=200)return json({error:"This campaign has reached the 200-task technical limit."},409);
+    const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND starts_at<=CURRENT_TIMESTAMP").bind(user.id).first();
+    let effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
+    let planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key=?").bind(effectivePlan).first();
+    if(!planRow||!planRow.active){effectivePlan="FREE";planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
+    let taskLimit=null;
+    try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured;}catch{}
+    if(taskLimit!==null){
+     const totalTasks=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?").bind(user.id).first();
+     if((totalTasks?.total||0)>=taskLimit)return json({error:"You have reached your plan limit of "+taskLimit+" total tasks.",limit:taskLimit,used:totalTasks?.total||0,plan:effectivePlan},409);
+    }
     const usageReservation=await reserveFacilityUsage(db,user.id,"tasks");
     if(!usageReservation.allowed)return json({error:"Task creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"tasks",used:usageReservation.used,limit:usageReservation.limit},429);
     const id=crypto.randomUUID();
