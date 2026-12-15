@@ -191,6 +191,8 @@ export async function onRequest(context){
     if(title.length<2||title.length>120)return json({error:"Task title must be between 2 and 120 characters."},400);
     if(description.length>3000)return json({error:"Task description is too long."},400);
     if(due&&!validDateOnly(due))return json({error:"Please provide a valid due date."},400);
+    const taskCount=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks WHERE campaign_id=?").bind(campaignId).first();
+    if((taskCount?.total||0)>=200)return json({error:"This campaign has reached the 200-task limit."},409);
     const id=crypto.randomUUID();
     await db.prepare("INSERT INTO campaign_tasks (id,campaign_id,title,description,status,due_date) VALUES (?,?,?,?,'TODO',?)").bind(id,campaignId,title,description,due).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_CREATED","CAMPAIGN_TASK",id,JSON.stringify({campaign_id:campaignId,title})).run();
