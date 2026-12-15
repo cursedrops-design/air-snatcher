@@ -63,7 +63,8 @@ export async function onRequest(context){
  if(!["me","bootstrap","campaigns","activity","profile","usage"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
-  const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;\n  await ensureUsageProtectionSchema(db);
+  const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
+  await ensureUsageProtectionSchema(db);
   if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
   if(route==="bootstrap"&&request.method==="POST"){
    await db.prepare("INSERT OR IGNORE INTO users (id,email,display_name,role,status) VALUES (?,?,?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
