@@ -271,7 +271,8 @@ export async function onRequest(context){
    }
    return json({error:"Method not allowed."},405);
   }
-  if(user.role!=="USER")return json({error:"This workspace action is not available for this account role."},403);
+  const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && !!(await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first());
+  if(user.role!=="USER"&&!ownerPreviewRead)return json({error:"This workspace action is not available for this account role."},403);
   if(route==="usage"&&request.method==="GET"){
    const entitlement=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at,p.display_name,p.limits_json FROM user_entitlements e LEFT JOIN plan_catalog p ON p.plan_key=e.plan_key WHERE e.user_id=?").bind(user.id).first();
    const planKey=entitlement?.plan_key||user.plan_key||"FREE";
