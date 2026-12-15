@@ -191,10 +191,10 @@ export async function onRequest(context){
    let effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
    let planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key=?").bind(effectivePlan).first();
    if(!planRow||!planRow.active){effectivePlan="FREE";planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
-   let campaignLimit=effectivePlan==="FREE"?100:null;
+   let campaignLimit=effectivePlan==="FREE"?5:null;
    try{const configured=JSON.parse(planRow?.limits_json||"{}").campaigns;if(Number.isInteger(configured)&&configured>=0)campaignLimit=configured;}catch{}
    const campaignCount=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=?").bind(user.id).first();
-   if(campaignLimit!==null&&(campaignCount?.total||0)>=campaignLimit)return json({error:campaignLimit===100&&effectivePlan==="FREE"?"You have reached the Free plan limit of 100 total campaigns.":"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:campaignCount?.total||0,plan:effectivePlan},409);
+   if(campaignLimit!==null&&(campaignCount?.total||0)>=campaignLimit)return json({error:campaignLimit===5&&effectivePlan==="FREE"?"You have reached the Free plan limit of 5 total campaigns.":"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:campaignCount?.total||0,plan:effectivePlan},409);
    const usageReservation=await reserveFacilityUsage(db,user.id,"campaigns");
    if(!usageReservation.allowed)return json({error:"Campaign creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"campaigns",used:usageReservation.used,limit:usageReservation.limit},429);
    const id=crypto.randomUUID();
@@ -279,7 +279,7 @@ export async function onRequest(context){
    const campaign=await db.prepare("SELECT id,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
    if(!campaign)return json({error:"Campaign not found."},404);
    if(match[2]&&request.method==="GET"){
-    const rows=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE campaign_id=? ORDER BY created_at DESC LIMIT 200").bind(campaignId).all();
+    const rows=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE campaign_id=? ORDER BY created_at DESC LIMIT 10").bind(campaignId).all();
     return json({tasks:rows.results||[]});
    }
    if(match[2]&&request.method==="POST"){
@@ -291,7 +291,7 @@ export async function onRequest(context){
     if(description.length>3000)return json({error:"Task description is too long."},400);
     if(due&&!validDateOnly(due))return json({error:"Please provide a valid due date."},400);
     const taskCount=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks WHERE campaign_id=?").bind(campaignId).first();
-    if((taskCount?.total||0)>=200)return json({error:"This campaign has reached the 200-task technical limit."},409);
+    if((taskCount?.total||0)>=10)return json({error:"This campaign has reached the 10-task technical limit."},409);
     const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND starts_at<=CURRENT_TIMESTAMP").bind(user.id).first();
     let effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
     let planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key=?").bind(effectivePlan).first();
