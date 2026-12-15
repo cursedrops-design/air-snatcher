@@ -122,6 +122,8 @@ export async function onRequest(context){
    return json({success:true,primary_admin:{email:identity.email,status:"ACTIVE"}});
   }
   if(route==="me"&&request.method==="GET"){const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();const staff=await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();return json({user:{...user,is_owner:!!owner,is_primary_super_admin:!!owner,staff_role:staff?.status==='ACTIVE'?staff.role:null,staff_permissions:staff?.status==='ACTIVE'?JSON.parse(staff.permissions_json||'[]'):[]}});}
+  // Staff identities use the dedicated staff workspace, never standard user workspace APIs.
+  if(!route.startsWith("primary-admin/")){const staffOnly=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();if(staffOnly)return json({error:"Staff accounts must use the staff workspace. User workspace access is separate."},403);}
   if(route==="bootstrap"&&request.method==="POST")return json({user});
   if(route==="profile"&&request.method==="GET"){
    let profile=user;
