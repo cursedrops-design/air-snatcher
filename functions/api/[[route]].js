@@ -103,9 +103,9 @@ export async function onRequest(context){
   await ensureUserCompatibilitySchema(db);
   await ensureUsageProtectionSchema(db);
   if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
-  if(route==="bootstrap"&&request.method==="POST"){
-   await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
-  }
+  // Provision a D1 profile for every verified Firebase session, including
+  // users who sign in before the signup bootstrap request has completed.
+  await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
   const user=await db.prepare("SELECT id,email,display_name,role,status,plan_key,created_at FROM users WHERE id=?").bind(identity.id).first();
   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
   if(identity.emailVerified&&identity.email&&identity.email!==user.email){
