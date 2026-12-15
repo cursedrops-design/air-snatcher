@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+
+# Keep private application workspaces out of search results.
+Disallow: /dashboard
+Disallow: /admin
+Disallow: /owner
+Disallow: /api/
+
+Sitemap: https://air-snatcher.pages.dev/sitemap.xml
