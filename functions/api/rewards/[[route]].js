@@ -38,9 +38,13 @@ async function schema(db){
  await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
 }
 async function ensureUser(db,who){
- const u=await db.prepare("SELECT id,email,display_name,status,role FROM users WHERE id=?").bind(who.id).first();
+ const info=await db.prepare("PRAGMA table_info(users)").all();
+ const columns=new Set((info.results||[]).map(x=>x.name));
+ const selected=["id","email","display_name","status","role"].filter(x=>columns.has(x));
+ if(!columns.has("id"))throw new Error("ACCOUNT_SCHEMA_INVALID");
+ const u=await db.prepare("SELECT "+selected.join(",")+" FROM users WHERE id=?").bind(who.id).first();
  if(!u)throw new Error("ACCOUNT_NOT_FOUND");
- if(u.status!=="ACTIVE")throw new Error("ACCOUNT_SUSPENDED");
+ if(columns.has("status")&&u.status!=="ACTIVE")throw new Error("ACCOUNT_SUSPENDED");
  await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(u.id).run();
  const settings=await db.prepare("SELECT signup_bonus FROM reward_settings WHERE id=1").first();
  const bonus=Math.max(0,Math.min(100000,Number(settings?.signup_bonus??10)));
