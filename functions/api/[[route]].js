@@ -1,5 +1,8 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 let certCache={value:null,expires:0};
+let profileSchemaReady=false;
+async function ensureProfileSchema(db){if(profileSchemaReady)return;try{await db.prepare("ALTER TABLE users ADD COLUMN username TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL").run();profileSchemaReady=true;}
+function makeUsername(identity){const base=(identity.name||identity.email.split("@")[0]||"creator").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g,"").slice(0,12)||"creator";return base+"_"+crypto.randomUUID().replace(/-/g,"").slice(0,6);}
 async function firebaseUser(request,env){
  const auth=request.headers.get("Authorization")||"";
  if(!auth.startsWith("Bearer "))throw new Error("AUTH_REQUIRED");
@@ -41,10 +44,11 @@ export async function onRequest(context){
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
- if(!["me","bootstrap","campaigns","activity"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns","activity","profile"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
+  if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
   if(route==="bootstrap"&&request.method==="POST"){
    await db.prepare("INSERT OR IGNORE INTO users (id,email,display_name,role,status) VALUES (?,?,?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
   }
@@ -52,6 +56,23 @@ export async function onRequest(context){
   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
   if(route==="me"&&request.method==="GET"||route==="bootstrap"&&request.method==="POST")return json({user});
+  if(route==="profile"&&request.method==="GET"){
+   let profile=user;
+   if(!profile.username){const username=makeUsername(identity);await db.prepare("UPDATE users SET username=? WHERE id=? AND username IS NULL").bind(username,user.id).run();profile=await db.prepare("SELECT id,email,display_name,username,role,status,created_at FROM users WHERE id=?").bind(user.id).first();}
+   return json({profile});
+  }
+  if(route==="profile"&&request.method==="PATCH"){
+   const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
+   const displayName=String(body.display_name||"").trim(),requested=String(body.username||"").trim().toLowerCase();
+   if(displayName.length<2||displayName.length>60)return json({error:"Display name must be 2–60 characters."},400);
+   if(!/^[a-z0-9_]{3,20}$/.test(requested))return json({error:"Username must be 3–20 characters using letters, numbers or underscores."},400);
+   const existing=await db.prepare("SELECT id FROM users WHERE username=? AND id<>?").bind(requested,user.id).first();
+   if(existing)return json({error:"That username is already taken."},409);
+   try{await db.prepare("UPDATE users SET display_name=?,username=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(displayName,requested,user.id).run();}
+   catch(e){if(/unique/i.test(e.message||""))return json({error:"That username is already taken."},409);throw e;}
+   const profile=await db.prepare("SELECT id,email,display_name,username,role,status,created_at FROM users WHERE id=?").bind(user.id).first();
+   return json({profile});
+  }
   if(user.role!=="USER")return json({error:"This workspace action is not available for this account role."},403);
   if(route==="activity"&&request.method==="GET"){
    const rows=await db.prepare("SELECT id,action,entity_type,entity_id,details_json,created_at FROM activity_log WHERE actor_id=? ORDER BY created_at DESC LIMIT 30").bind(user.id).all();
