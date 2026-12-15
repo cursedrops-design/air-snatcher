@@ -150,9 +150,20 @@ export async function onRequest(context){
    }
    if(route==="primary-admin/users"&&request.method==="GET"){
     const page=Math.max(1,Math.min(100000,Number.parseInt(url.searchParams.get("page")||"1",10)||1)),pageSize=50,offset=(page-1)*pageSize;
-    const count=await db.prepare("SELECT COUNT(*) AS total FROM users WHERE role='USER'").first();
-    const rows=await db.prepare("SELECT u.id,u.email,u.display_name,u.status AS account_status,u.created_at,COALESCE(e.plan_key,u.plan_key,'FREE') AS plan_key,COALESCE(p.display_name,'Free') AS plan_name,COALESCE(e.status,'ACTIVE') AS entitlement_status,e.starts_at,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=COALESCE(e.plan_key,u.plan_key,'FREE') WHERE u.role='USER' ORDER BY u.created_at DESC LIMIT ? OFFSET ?").bind(pageSize,offset).all();
-    return json({users:rows.results||[],page,page_size:pageSize,total:Number(count?.total||0),has_more:offset+pageSize<Number(count?.total||0)});
+    const search=String(url.searchParams.get("q")||"").trim().slice(0,120);
+    const plan=String(url.searchParams.get("plan")||"").trim();
+    const entitlement=String(url.searchParams.get("entitlement")||"").trim();
+    const account=String(url.searchParams.get("account")||"").trim();
+    const where=["u.role='USER'"],values=[];
+    if(search){where.push("(u.email LIKE ? OR u.display_name LIKE ? OR u.id LIKE ?)");const term="%"+search+"%";values.push(term,term,term);}
+    if(["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)){where.push("COALESCE(e.plan_key,u.plan_key,'FREE')=?");values.push(plan);}
+    if(["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(entitlement)){where.push("COALESCE(e.status,'ACTIVE')=?");values.push(entitlement);}
+    if(["ACTIVE","SUSPENDED"].includes(account)){where.push("u.status=?");values.push(account);}
+    const clause=where.join(" AND ");
+    const count=await db.prepare("SELECT COUNT(*) AS total FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id WHERE "+clause).bind(...values).first();
+    const rows=await db.prepare("SELECT u.id,u.email,u.display_name,u.status AS account_status,u.created_at,COALESCE(e.plan_key,u.plan_key,'FREE') AS plan_key,COALESCE(p.display_name,'Free') AS plan_name,COALESCE(e.status,'ACTIVE') AS entitlement_status,e.starts_at,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=COALESCE(e.plan_key,u.plan_key,'FREE') WHERE "+clause+" ORDER BY u.created_at DESC LIMIT ? OFFSET ?").bind(...values,pageSize,offset).all();
+    const total=Number(count?.total||0);
+    return json({users:rows.results||[],page,page_size:pageSize,total,has_more:offset+pageSize<total});
    }
    if(route==="primary-admin/user-details"&&request.method==="GET"){
     const targetId=String(url.searchParams.get("user_id")||"").trim();
