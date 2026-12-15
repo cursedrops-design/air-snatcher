@@ -31,11 +31,11 @@ async function schema(db){
  "CREATE TABLE IF NOT EXISTS coin_escrow (id TEXT PRIMARY KEY,submission_id TEXT NOT NULL UNIQUE REFERENCES reward_submissions(id),user_id TEXT NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'HELD' CHECK(status IN ('HELD','RELEASED','AWARDED','REVERSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS fraud_records (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),submission_id TEXT,reason TEXT NOT NULL,severity TEXT NOT NULL DEFAULT 'REVIEW',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS reward_category_settings (category TEXT PRIMARY KEY,display_name TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
- "CREATE TABLE IF NOT EXISTS reward_settings (id INTEGER PRIMARY KEY CHECK(id=1),coin_rate REAL NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,signup_bonus INTEGER NOT NULL DEFAULT 100,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+ "CREATE TABLE IF NOT EXISTS reward_settings (id INTEGER PRIMARY KEY CHECK(id=1),coin_rate REAL NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,signup_bonus INTEGER NOT NULL DEFAULT 10,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
  ];
  for(const sql of statements)await db.prepare(sql).run();
  for(const c of categories)await db.prepare("INSERT OR IGNORE INTO reward_category_settings(category,display_name,active,default_timer_seconds) VALUES (?,?,1,30)").bind(c,c[0]+c.slice(1).toLowerCase()).run();
- await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,100)").run();
+ await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
 }
 async function ensureUser(db,who){
  const u=await db.prepare("SELECT id,email,display_name,status,role FROM users WHERE id=?").bind(who.id).first();
@@ -43,7 +43,7 @@ async function ensureUser(db,who){
  if(u.status!=="ACTIVE")throw new Error("ACCOUNT_SUSPENDED");
  await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(u.id).run();
  const settings=await db.prepare("SELECT signup_bonus FROM reward_settings WHERE id=1").first();
- const bonus=Math.max(0,Math.min(100000,Number(settings?.signup_bonus??100)));
+ const bonus=Math.max(0,Math.min(100000,Number(settings?.signup_bonus??10)));
  const exists=await db.prepare("SELECT id FROM coin_transactions WHERE user_id=? AND transaction_type='SIGNUP_BONUS'").bind(u.id).first();
  if(!exists&&bonus>0){
   const tx=id();
