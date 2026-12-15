@@ -98,6 +98,8 @@ export async function onRequest(context){
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
    if(start&&!validDateOnly(start)||end&&!validDateOnly(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
+   const campaignCount=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=?").bind(user.id).first();
+   if((campaignCount?.total||0)>=100)return json({error:"You have reached the 100-campaign limit."},409);
    const id=crypto.randomUUID();
    await db.prepare("INSERT INTO campaigns (id,owner_id,name,objective,channels_json,status,start_date,end_date) VALUES (?,?,?,?,?,'DRAFT',?,?)").bind(id,user.id,name,objective,JSON.stringify(channels),start,end).run();
    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_CREATED","CAMPAIGN",id,JSON.stringify({name})).run();
