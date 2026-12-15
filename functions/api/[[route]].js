@@ -5,6 +5,19 @@ const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:
 let certCache={value:null,expires:0};
 let profileSchemaReady=false;
 async function ensureProfileSchema(db){if(profileSchemaReady)return;try{await db.prepare("ALTER TABLE users ADD COLUMN username TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL").run();profileSchemaReady=true;}
+let usageProtectionSchemaReady=false;
+async function ensureUsageProtectionSchema(db){
+ if(usageProtectionSchemaReady)return;
+ try{await db.prepare("ALTER TABLE users ADD COLUMN plan_key TEXT NOT NULL DEFAULT 'FREE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+ await db.prepare("CREATE TABLE IF NOT EXISTS plan_catalog (plan_key TEXT PRIMARY KEY, display_name TEXT NOT NULL, limits_json TEXT NOT NULL DEFAULT '{}', active INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS user_entitlements (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, plan_key TEXT NOT NULL DEFAULT 'FREE', status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','PENDING','EXPIRED','SUSPENDED')), starts_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS usage_policies (facility_key TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, window_seconds INTEGER NOT NULL DEFAULT 86400, max_units INTEGER NOT NULL DEFAULT 0, auto_pause INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS facility_usage (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, facility_key TEXT NOT NULL, window_start TEXT NOT NULL, used_units INTEGER NOT NULL DEFAULT 0, limit_units INTEGER NOT NULL DEFAULT 0, access_state TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (access_state IN ('ACTIVE','PAUSED')), pause_reason TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id,facility_key,window_start))").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_facility_usage_state ON facility_usage(user_id,access_state)").run();
+ const plans=[["FREE","Free"],["PREMIUM","Premium"],["PREMIUM_PLUS","Premium+"],["ULTIMATE_PREMIUM","Ultimate Premium"],["ULTRA_ULTIMATE_PREMIUM","Ultra Ultimate Premium"],["PREMIUM_PLUS_PLUS","Premium++"]];
+ for(const [key,name] of plans)await db.prepare("INSERT OR IGNORE INTO plan_catalog (plan_key,display_name,limits_json,active) VALUES (?,?, '{}',1)").bind(key,name).run();
+ usageProtectionSchemaReady=true;
+}
 function makeUsername(identity){const base=(identity.name||identity.email.split("@")[0]||"creator").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g,"").slice(0,12)||"creator";return base+"_"+crypto.randomUUID().replace(/-/g,"").slice(0,6);}
 async function firebaseUser(request,env){
  const auth=request.headers.get("Authorization")||"";
@@ -50,7 +63,7 @@ export async function onRequest(context){
  if(!["me","bootstrap","campaigns","activity","profile"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
-  const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
+  const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;\n  await ensureUsageProtectionSchema(db);
   if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
   if(route==="bootstrap"&&request.method==="POST"){
    await db.prepare("INSERT OR IGNORE INTO users (id,email,display_name,role,status) VALUES (?,?,?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
