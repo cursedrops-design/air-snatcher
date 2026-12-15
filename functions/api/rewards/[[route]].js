@@ -103,7 +103,7 @@ export async function onRequest({request,env}){
    return json({success:true});
   }
   if(route==="tasks"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,CASE WHEN s.id IS NULL THEN 'AVAILABLE' ELSE s.status END AS user_status FROM reward_tasks t LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 ORDER BY t.created_at DESC").bind(user.id).all();
+   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,CASE WHEN s.id IS NULL THEN 'AVAILABLE' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at FROM reward_tasks t LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 ORDER BY t.created_at DESC").bind(user.id).all();
    const settings=await db.prepare("SELECT category,display_name,active,default_timer_seconds FROM reward_category_settings").all();
    return json({tasks:rows.results||[],categories:settings.results||[]});
   }
