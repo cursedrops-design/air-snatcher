@@ -183,7 +183,7 @@ export async function onRequest(context){
     const from=String(url.searchParams.get("from")||"").trim(),to=String(url.searchParams.get("to")||"").trim();
     const validDate=v=>!v||(/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v);
     if(!validDate(from)||!validDate(to)||(from&&to&&from>to))return json({error:"Choose a valid account creation date range."},400);
-    const where=["u.role='USER'"],values=[];
+    const where=["u.role='USER'","NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id)","NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)"],values=[];
     if(search){where.push("(u.email LIKE ? OR u.display_name LIKE ? OR u.id LIKE ?)");const term="%"+search+"%";values.push(term,term,term);}
     if(["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)){where.push("COALESCE(e.plan_key,u.plan_key,'FREE')=?");values.push(plan);}
     if(["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(entitlement)){where.push("COALESCE(e.status,'ACTIVE')=?");values.push(entitlement);}
@@ -201,7 +201,7 @@ export async function onRequest(context){
    if(route==="primary-admin/user-details"&&request.method==="GET"){
     const targetId=String(url.searchParams.get("user_id")||"").trim();
     if(!targetId||targetId.length>128)return json({error:"A valid user ID is required."},400);
-    const target=await db.prepare("SELECT u.id,u.email,u.display_name,u.status AS account_status,u.created_at,(SELECT MAX(a.created_at) FROM activity_log a WHERE a.actor_id=u.id OR (a.entity_type='USER_ACCOUNT' AND a.entity_id=u.id)) AS last_activity_at,COALESCE(e.plan_key,u.plan_key,'FREE') AS plan_key,COALESCE(p.display_name,'Free') AS plan_name,COALESCE(e.status,'ACTIVE') AS entitlement_status,e.starts_at,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=COALESCE(e.plan_key,u.plan_key,'FREE') WHERE u.id=? AND u.role='USER'").bind(targetId).first();
+    const target=await db.prepare("SELECT u.id,u.email,u.display_name,u.status AS account_status,u.created_at,(SELECT MAX(a.created_at) FROM activity_log a WHERE a.actor_id=u.id OR (a.entity_type='USER_ACCOUNT' AND a.entity_id=u.id)) AS last_activity_at,COALESCE(e.plan_key,u.plan_key,'FREE') AS plan_key,COALESCE(p.display_name,'Free') AS plan_name,COALESCE(e.status,'ACTIVE') AS entitlement_status,e.starts_at,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=COALESCE(e.plan_key,u.plan_key,'FREE') WHERE u.id=? AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(targetId).first();
     if(!target)return json({error:"User account not found."},404);
     const stats=await db.prepare("SELECT COUNT(DISTINCT c.id) AS campaigns,COUNT(t.id) AS tasks,SUM(CASE WHEN t.status='DONE' THEN 1 ELSE 0 END) AS completed_tasks,SUM(CASE WHEN t.id IS NOT NULL AND t.status<>'DONE' THEN 1 ELSE 0 END) AS open_tasks FROM campaigns c LEFT JOIN campaign_tasks t ON t.campaign_id=c.id WHERE c.owner_id=?").bind(targetId).first();
     const campaigns=await db.prepare("SELECT c.id,c.name,c.status,c.created_at,COUNT(t.id) AS task_count,SUM(CASE WHEN t.status='DONE' THEN 1 ELSE 0 END) AS completed_task_count FROM campaigns c LEFT JOIN campaign_tasks t ON t.campaign_id=c.id WHERE c.owner_id=? GROUP BY c.id,c.name,c.status,c.created_at ORDER BY c.created_at DESC LIMIT 100").bind(targetId).all();
@@ -212,9 +212,9 @@ export async function onRequest(context){
    if(route==="primary-admin/user-status"&&request.method==="PUT"){
     const body=await request.json().catch(()=>null),targetId=String(body?.user_id||"").trim(),status=String(body?.status||"");
     if(!targetId||targetId.length>128||!["ACTIVE","SUSPENDED"].includes(status))return json({error:"Choose a valid user and account status."},400);
-    const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER'").bind(targetId).first();
+    const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(targetId).first();
     if(!target)return json({error:"User account not found."},404);
-    await db.prepare("UPDATE users SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='USER'").bind(status,targetId).run();
+    await db.prepare("UPDATE users SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(status,targetId).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,status==="SUSPENDED"?"USER_ACCOUNT_SUSPENDED":"USER_ACCOUNT_REACTIVATED","USER_ACCOUNT",targetId,JSON.stringify({status})).run();
     return json({success:true,user_id:targetId,status});
    }
@@ -222,7 +222,7 @@ export async function onRequest(context){
     const body=await request.json().catch(()=>null),userId=String(body?.user_id||""),planKey=String(body?.plan_key||""),status=String(body?.status||"ACTIVE"),expiresRaw=body?.expires_at;
     const allowed=["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
     if(!body||!userId||!allowed.includes(planKey)||!["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(status))return json({error:"Invalid user plan assignment."},400);
-    const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER'").bind(userId).first();
+    const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(userId).first();
     if(!target)return json({error:"User account not found."},404);
     const plan=await db.prepare("SELECT active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
     if(!plan||!plan.active)return json({error:"This plan is inactive. Activate it in Plan limits first."},409);
