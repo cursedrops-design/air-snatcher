@@ -109,7 +109,7 @@ export async function onRequest(context){
   const user=await db.prepare("SELECT id,email,display_name,role,status,plan_key,created_at FROM users WHERE id=?").bind(identity.id).first();
   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
   if(identity.emailVerified&&identity.email&&identity.email!==user.email){
-   try{await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();user.email=identity.email;}
+   try{await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();await db.prepare("UPDATE primary_admins SET email=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(identity.email,user.id).run();user.email=identity.email;}
    catch(e){if(/unique/i.test(e.message||""))return json({error:"This verified email address is already linked to another account. Contact support."},409);throw e;}
   }
   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
@@ -148,8 +148,8 @@ export async function onRequest(context){
    const ownerAccess=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
    const staffAccess=ownerAccess?null:await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
-   const permissionByRoute={"primary-admin/usage":["usage.view","usage.manage"],"primary-admin/audit":["audit.view"],"primary-admin/plans":["plans.view","plans.manage"],"primary-admin/users":["users.view","users.status.manage","users.plan.manage"],"primary-admin/user-details":["users.view","users.status.manage","users.plan.manage"],"primary-admin/usage-policy":["usage.manage"],"primary-admin/plan":["plans.manage"],"primary-admin/user-status":["users.status.manage"],"primary-admin/entitlement":["users.plan.manage"]};
-   if(!ownerAccess){const needed=permissionByRoute[route];if(!staffAccess||staffAccess.status!=="ACTIVE"||!needed||!needed.some(p=>staffPermissions.includes(p)))return json({error:"You do not have permission to perform this action."},403);}
+   const permissionByRoute={"primary-admin/usage":{"GET":"usage.view"},"primary-admin/audit":{"GET":"audit.view"},"primary-admin/plans":{"GET":"plans.view"},"primary-admin/users":{"GET":"users.view"},"primary-admin/user-details":{"GET":"users.view"},"primary-admin/usage-policy":{"PUT":"usage.manage"},"primary-admin/plan":{"PUT":"plans.manage"},"primary-admin/user-status":{"PUT":"users.status.manage"},"primary-admin/entitlement":{"PUT":"users.plan.manage"}};
+   if(!ownerAccess){const required=permissionByRoute[route]?.[request.method];if(!staffAccess||staffAccess.status!=="ACTIVE"||!required||!staffPermissions.includes(required))return json({error:"You do not have permission to perform this action."},403);}
    if(route==="primary-admin/team"){
     if(!ownerAccess)return json({error:"Only the Owner can manage staff roles and permissions."},403);
     if(request.method==="GET"){const rows=await db.prepare("SELECT s.user_id,u.email,u.display_name,s.role,s.permissions_json,s.status,s.created_at FROM staff_role_assignments s JOIN users u ON u.id=s.user_id ORDER BY CASE s.role WHEN 'PRIMARY_SUPER_ADMIN' THEN 1 WHEN 'SUPER_ADMIN' THEN 2 WHEN 'ADMIN' THEN 3 ELSE 4 END,s.created_at DESC").all();return json({team:(rows.results||[]).map(x=>({...x,permissions:JSON.parse(x.permissions_json||"[]")}))});}
