@@ -125,6 +125,16 @@ export async function onRequest(context){
    return json({campaign});
   }
   const taskMatch=route.match(/^campaigns\/([a-f0-9-]+)\/tasks\/([a-f0-9-]+)$/);
+  if(taskMatch&&request.method==="DELETE"){
+   const campaignId=taskMatch[1],taskId=taskMatch[2];
+   const owned=await db.prepare("SELECT id FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
+   if(!owned)return json({error:"Campaign not found."},404);
+   const task=await db.prepare("SELECT id,title FROM campaign_tasks WHERE id=? AND campaign_id=?").bind(taskId,campaignId).first();
+   if(!task)return json({error:"Task not found."},404);
+   await db.prepare("DELETE FROM campaign_tasks WHERE id=? AND campaign_id=?").bind(taskId,campaignId).run();
+   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_DELETED","CAMPAIGN_TASK",taskId,JSON.stringify({campaign_id:campaignId,title:task.title})).run();
+   return json({success:true});
+  }
   if(taskMatch&&request.method==="PATCH"){
    const campaignId=taskMatch[1],taskId=taskMatch[2];
    const owned=await db.prepare("SELECT id FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
