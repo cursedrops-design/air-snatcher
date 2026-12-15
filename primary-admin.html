@@ -37,7 +37,7 @@ async function loadUserDetails(userId){
    const button=$("toggleUserStatus");button.disabled=true;button.textContent="Saving…";
    try{
     await api("primary-admin/user-status",{method:"PUT",body:JSON.stringify({user_id:u.id,status:next})});
-    await loadUserPlans();await loadUserDetails(u.id);
+    await Promise.all([loadUserPlans(),loadAdminAudit()]);await loadUserDetails(u.id);
    }catch(err){button.disabled=false;button.textContent="Try again";note(err.message,true)}
   };
  }catch(e){box.textContent=e.message}
@@ -59,7 +59,7 @@ $("userSearch").addEventListener("input",()=>{clearTimeout(userSearchTimer);user
 $("auditSearch").addEventListener("input",()=>{clearTimeout(auditSearchTimer);auditSearchTimer=setTimeout(()=>loadAdminAudit(1).catch(e=>note(e.message,true)),350)});
 $("auditActionFilter").addEventListener("change",()=>loadAdminAudit(1).catch(e=>note(e.message,true)));$("clearAuditFilters").onclick=()=>{["auditSearch","auditFromDate","auditToDate"].forEach(id=>$(id).value="");$("auditActionFilter").value="";loadAdminAudit(1).catch(e=>note(e.message,true))};$("clearUserFilters").onclick=()=>{["userSearch","userPlanFilter","userStatusFilter","userAccountStatusFilter"].forEach(id=>$(id).value="");loadUserPlans(1).catch(e=>note(e.message,true))};["auditFromDate","auditToDate"].forEach(id=>$(id).addEventListener("change",()=>loadAdminAudit(1).catch(e=>note(e.message,true))));
 $("userPlanList").addEventListener("click",e=>{const b=e.target.closest("[data-user-details]");if(b)loadUserDetails(b.dataset.userDetails)});
-$("entitlementForm").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget;try{const expires=f.expires_at.value||null;await api("primary-admin/entitlement",{method:"PUT",body:JSON.stringify({user_id:f.user_id.value,plan_key:f.plan_key.value,status:f.status.value,expires_at:expires})});$("entitlementNotice").textContent="User plan saved.";await loadUserPlans()}catch(x){$("entitlementNotice").textContent=x.message}};
+$("entitlementForm").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,submit=f.querySelector('button[type="submit"],button:not([type])'),targetId=f.user_id.value;if(!targetId)return;$("entitlementNotice").textContent="Saving…";if(submit)submit.disabled=true;try{const expires=f.expires_at.value||null;await api("primary-admin/entitlement",{method:"PUT",body:JSON.stringify({user_id:targetId,plan_key:f.plan_key.value,status:f.status.value,expires_at:expires})});$("entitlementNotice").textContent="User plan saved.";await Promise.all([loadUserPlans(),loadAdminAudit()]);if(!$("userDetails").classList.contains("hidden"))await loadUserDetails(targetId)}catch(x){$("entitlementNotice").textContent=x.message}finally{if(submit)submit.disabled=false}};
 $("policyForm").elements.facility_key.onchange=()=>loadPolicies().catch(e=>note(e.message,true));
 $("planForm").elements.plan_key.onchange=()=>loadPlans().catch(e=>note(e.message,true));
 $("planAssignSearchBtn").onclick=searchPlanAssignmentUsers;$("planAssignSearch").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();searchPlanAssignmentUsers()}});$("signOut").onclick=()=>signOut(auth);
