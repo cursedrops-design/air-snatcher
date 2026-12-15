@@ -169,10 +169,10 @@ export async function onRequest(context){
     if(["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(entitlement)){where.push("COALESCE(e.status,'ACTIVE')=?");values.push(entitlement);}
     if(["ACTIVE","SUSPENDED"].includes(account)){where.push("u.status=?");values.push(account);}
     const clause=where.join(" AND ");
-    const count=await db.prepare("SELECT COUNT(*) AS total FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id WHERE "+clause).bind(...values).first();
+    const count=await db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN COALESCE(e.plan_key,u.plan_key,'FREE')='FREE' THEN 1 ELSE 0 END) AS free_users,SUM(CASE WHEN COALESCE(e.plan_key,u.plan_key,'FREE')<>'FREE' THEN 1 ELSE 0 END) AS paid_users,SUM(CASE WHEN u.status='ACTIVE' THEN 1 ELSE 0 END) AS active_accounts,SUM(CASE WHEN u.status='SUSPENDED' THEN 1 ELSE 0 END) AS suspended_accounts FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id WHERE "+clause).bind(...values).first();
     const rows=await db.prepare("SELECT u.id,u.email,u.display_name,u.status AS account_status,u.created_at,COALESCE(e.plan_key,u.plan_key,'FREE') AS plan_key,COALESCE(p.display_name,'Free') AS plan_name,COALESCE(e.status,'ACTIVE') AS entitlement_status,e.starts_at,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=COALESCE(e.plan_key,u.plan_key,'FREE') WHERE "+clause+" ORDER BY u.created_at DESC LIMIT ? OFFSET ?").bind(...values,pageSize,offset).all();
     const total=Number(count?.total||0);
-    return json({users:rows.results||[],page,page_size:pageSize,total,has_more:offset+pageSize<total});
+    return json({users:rows.results||[],page,page_size:pageSize,total,has_more:offset+pageSize<total,summary:{free:Number(count?.free_users||0),paid:Number(count?.paid_users||0),active:Number(count?.active_accounts||0),suspended:Number(count?.suspended_accounts||0)}});
    }
    if(route==="primary-admin/user-details"&&request.method==="GET"){
     const targetId=String(url.searchParams.get("user_id")||"").trim();
