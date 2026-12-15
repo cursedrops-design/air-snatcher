@@ -35,28 +35,68 @@ async function extractSpki(der){
  return der.slice(spki.start,spki.end);
 }
 export async function onRequest(context){
- const {request,env}=context,url=new URL(request.url),route=url.pathname.replace(/^\/api\/?/,"").replace(/\/$/,"");
+ const {request,env}=context,url=new URL(request.url),route=url.pathname.replace(/^\\/api\\/?/,"").replace(/\\/$/,"");
  if(request.method==="GET"&&route==="config"){
   const firebase={apiKey:env.FIREBASE_API_KEY,authDomain:env.FIREBASE_AUTH_DOMAIN,projectId:env.FIREBASE_PROJECT_ID,appId:env.FIREBASE_APP_ID,messagingSenderId:env.FIREBASE_MESSAGING_SENDER_ID,storageBucket:env.FIREBASE_STORAGE_BUCKET};
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
- if(route==="me"&&request.method==="GET"||route==="bootstrap"&&request.method==="POST"){
-  try{
-   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
-   const identity=await firebaseUser(request,env);
-   if(route==="bootstrap"){
-    await env.AIR_SNATCHER_DB.prepare("INSERT OR IGNORE INTO users (id,email,display_name,role,status) VALUES (?,?,?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
-   }
-   const user=await env.AIR_SNATCHER_DB.prepare("SELECT id,email,display_name,role,status,created_at FROM users WHERE id=?").bind(identity.id).first();
-   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
-   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
-   return json({user});
-  }catch(e){
-   const code=e.message||"SERVER_ERROR";
-   const status=code==="AUTH_REQUIRED"?401:code==="INVALID_TOKEN"?401:500;
-   return json({error:code==="AUTH_REQUIRED"?"Please sign in again.":code==="INVALID_TOKEN"?"Your session is invalid or expired. Please sign in again.":code==="TOKEN_VERIFY_UNAVAILABLE"?"Authentication verification is temporarily unavailable.":code},status);
+ if(!["me","bootstrap","campaigns"].includes(route)&&!/^campaigns\\/[a-f0-9-]+(?:\\/tasks)?$/.test(route))return json({error:"API route not found."},404);
+ try{
+  if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
+  const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
+  if(route==="bootstrap"&&request.method==="POST"){
+   await db.prepare("INSERT OR IGNORE INTO users (id,email,display_name,role,status) VALUES (?,?,?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
   }
+  const user=await db.prepare("SELECT id,email,display_name,role,status,created_at FROM users WHERE id=?").bind(identity.id).first();
+  if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
+  if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
+  if(route==="me"&&request.method==="GET"||route==="bootstrap"&&request.method==="POST")return json({user});
+  if(user.role!=="USER")return json({error:"This workspace action is not available for this account role."},403);
+  if(route==="campaigns"&&request.method==="GET"){
+   const rows=await db.prepare("SELECT c.id,c.name,c.objective,c.channels_json,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count FROM campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all();
+   return json({campaigns:rows.results||[]});
+  }
+  if(route==="campaigns"&&request.method==="POST"){
+   const body=await request.json().catch(()=>null);
+   if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
+   const name=String(body.name||"").trim(),objective=String(body.objective||"").trim();
+   const channels=Array.isArray(body.channels)?[...new Set(body.channels.map(x=>String(x).trim()).filter(x=>["YouTube","Facebook","Instagram","X","Twitch","Reddit","Other"].includes(x)))]:[];
+   const start=body.start_date?String(body.start_date):null,end=body.end_date?String(body.end_date):null;
+   if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
+   if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
+   if(start&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(start)||end&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
+   const id=crypto.randomUUID();
+   await db.prepare("INSERT INTO campaigns (id,owner_id,name,objective,channels_json,status,start_date,end_date) VALUES (?,?,?,?,?,'DRAFT',?,?)").bind(id,user.id,name,objective,JSON.stringify(channels),start,end).run();
+   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_CREATED","CAMPAIGN",id,JSON.stringify({name})).run();
+   const campaign=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(id,user.id).first();
+   return json({campaign},201);
+  }
+  const match=route.match(/^campaigns\\/([a-f0-9-]+)(\\/tasks)?$/),campaignId=match?.[1];
+  if(campaignId){
+   const campaign=await db.prepare("SELECT id FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
+   if(!campaign)return json({error:"Campaign not found."},404);
+   if(match[2]&&request.method==="GET"){
+    const rows=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE campaign_id=? ORDER BY created_at DESC LIMIT 200").bind(campaignId).all();
+    return json({tasks:rows.results||[]});
+   }
+   if(match[2]&&request.method==="POST"){
+    const body=await request.json().catch(()=>null);
+    if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
+    const title=String(body.title||"").trim(),description=String(body.description||"").trim(),due=body.due_date?String(body.due_date):null;
+    if(title.length<2||title.length>120)return json({error:"Task title must be between 2 and 120 characters."},400);
+    if(description.length>3000)return json({error:"Task description is too long."},400);
+    if(due&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(due))return json({error:"Please provide a valid due date."},400);
+    const id=crypto.randomUUID();
+    await db.prepare("INSERT INTO campaign_tasks (id,campaign_id,title,description,status,due_date) VALUES (?,?,?,?,'TODO',?)").bind(id,campaignId,title,description,due).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_CREATED","CAMPAIGN_TASK",id,JSON.stringify({campaign_id:campaignId,title})).run();
+    const task=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE id=?").bind(id).first();
+    return json({task},201);
+   }
+  }
+  return json({error:"Method not allowed."},405);
+ }catch(e){
+  const code=e.message||"SERVER_ERROR",status=code==="AUTH_REQUIRED"||code==="INVALID_TOKEN"?401:500;
+  return json({error:code==="AUTH_REQUIRED"?"Please sign in again.":code==="INVALID_TOKEN"?"Your session is invalid or expired. Please sign in again.":code==="TOKEN_VERIFY_UNAVAILABLE"?"Authentication verification is temporarily unavailable.":code},status);
  }
- return json({error:"API route not found."},404);
 }
