@@ -136,9 +136,14 @@ export async function onRequest(context){
     const page=Math.max(1,Math.min(100000,Number.parseInt(url.searchParams.get("page")||"1",10)||1)),pageSize=25,offset=(page-1)*pageSize;
     const search=String(url.searchParams.get("q")||"").trim().slice(0,120);
     const action=String(url.searchParams.get("action")||"").trim();
+    const from=String(url.searchParams.get("from")||"").trim(),to=String(url.searchParams.get("to")||"").trim();
+    const validDate=v=>!v||(/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v);
+    if(!validDate(from)||!validDate(to)||(from&&to&&from>to))return json({error:"Choose a valid date range."},400);
     const where=["a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED')"],values=[];
     if(search){where.push("(u.email LIKE ? OR a.action LIKE ? OR a.entity_type LIKE ? OR a.entity_id LIKE ? OR a.details_json LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term,term);}
     if(["USER_ACCOUNT_SUSPENDED","USER_ACCOUNT_REACTIVATED","USER_PLAN_ASSIGNED","USAGE_POLICY_UPDATED","PLAN_SETTINGS_UPDATED"].includes(action)){where.push("a.action=?");values.push(action);}
+    if(from){where.push("date(a.created_at)>=date(?)");values.push(from);}
+    if(to){where.push("date(a.created_at)<=date(?)");values.push(to);}
     const clause=where.join(" AND ");
     const count=await db.prepare("SELECT COUNT(*) AS total FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id WHERE "+clause).bind(...values).first();
     const rows=await db.prepare("SELECT a.id,a.actor_id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.email AS actor_email FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id WHERE "+clause+" ORDER BY a.created_at DESC LIMIT ? OFFSET ?").bind(...values,pageSize,offset).all();
