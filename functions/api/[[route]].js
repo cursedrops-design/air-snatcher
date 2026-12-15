@@ -146,7 +146,7 @@ export async function onRequest(context){
     if(to){where.push("date(a.created_at)<=date(?)");values.push(to);}
     const clause=where.join(" AND ");
     const count=await db.prepare("SELECT COUNT(*) AS total FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id WHERE "+clause).bind(...values).first();
-    const rows=await db.prepare("SELECT a.id,a.actor_id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.email AS actor_email FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id WHERE "+clause+" ORDER BY a.created_at DESC LIMIT ? OFFSET ?").bind(...values,pageSize,offset).all();
+    const rows=await db.prepare("SELECT a.id,a.actor_id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.email AS actor_email,target.email AS target_email FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id LEFT JOIN users target ON target.id=a.entity_id WHERE "+clause+" ORDER BY a.created_at DESC LIMIT ? OFFSET ?").bind(...values,pageSize,offset).all();
     const total=Number(count?.total||0);
     return json({events:rows.results||[],page,page_size:pageSize,total,has_more:offset+pageSize<total});
    }
