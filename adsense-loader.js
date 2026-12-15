@@ -3,6 +3,7 @@
   var config = window.AIR_SNATCHER_ADSENSE || {};
   var publisherId = String(config.publisherId || "").trim();
   var slots = config.slots || {};
+  if (config.consentReady !== true) return;
   if (!/^ca-pub-\d+$/.test(publisherId)) return;
 
   var placements = Array.prototype.slice.call(document.querySelectorAll("[data-ad-slot-key]"));
