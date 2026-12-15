@@ -81,7 +81,7 @@ export async function onRequest(context){
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/entitlement"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -140,6 +140,30 @@ export async function onRequest(context){
     if(!Number.isInteger(windowSeconds)||windowSeconds<60||windowSeconds>2678400)return json({error:"Usage window must be between 60 seconds and 31 days."},400);
     if(!Number.isInteger(maxUnits)||maxUnits<0||maxUnits>1000000000)return json({error:"Limit must be a whole number from 0 upward."},400);
     await db.prepare("INSERT INTO usage_policies (facility_key,enabled,window_seconds,max_units,auto_pause,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(facility_key) DO UPDATE SET enabled=excluded.enabled,window_seconds=excluded.window_seconds,max_units=excluded.max_units,auto_pause=excluded.auto_pause,updated_at=CURRENT_TIMESTAMP").bind(key,enabled,windowSeconds,maxUnits,autoPause).run();
+    return json({success:true});
+   }
+   if(route==="primary-admin/users"&&request.method==="GET"){
+    const rows=await db.prepare("SELECT u.id,u.email,u.display_name,u.created_at,COALESCE(e.plan_key,u.plan_key,'FREE') AS plan_key,COALESCE(p.display_name,'Free') AS plan_name,COALESCE(e.status,'ACTIVE') AS entitlement_status,e.starts_at,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=COALESCE(e.plan_key,u.plan_key,'FREE') WHERE u.role='USER' ORDER BY u.created_at DESC LIMIT 200").all();
+    return json({users:rows.results||[]});
+   }
+   if(route==="primary-admin/entitlement"&&request.method==="PUT"){
+    const body=await request.json().catch(()=>null),userId=String(body?.user_id||""),planKey=String(body?.plan_key||""),status=String(body?.status||"ACTIVE"),expiresRaw=body?.expires_at;
+    const allowed=["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
+    if(!body||!userId||!allowed.includes(planKey)||!["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(status))return json({error:"Invalid user plan assignment."},400);
+    const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER'").bind(userId).first();
+    if(!target)return json({error:"User account not found."},404);
+    const plan=await db.prepare("SELECT active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
+    if(!plan||!plan.active)return json({error:"This plan is inactive. Activate it in Plan limits first."},409);
+    let expiresAt=null;
+    if(expiresRaw!==undefined&&expiresRaw!==null&&String(expiresRaw)!==""){
+     const raw=String(expiresRaw);
+     if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(raw))return json({error:"Expiry must be a valid date."},400);
+     const parsed=new Date(raw+"T23:59:59.000Z");
+     if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==raw)return json({error:"Expiry must be a valid date."},400);
+     expiresAt=parsed.toISOString();
+    }
+    await db.prepare("UPDATE users SET plan_key=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(planKey,userId).run();
+    await db.prepare("INSERT INTO user_entitlements (user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET plan_key=excluded.plan_key,status=excluded.status,starts_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(userId,planKey,status,expiresAt).run();
     return json({success:true});
    }
    if(route==="primary-admin/plans"&&request.method==="GET"){
