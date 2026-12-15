@@ -17,6 +17,7 @@
 <section id="usagePanel" class="panel p-5 mb-6">
  <div class="flex flex-wrap items-center justify-between gap-3"><div><div class="text-xs uppercase tracking-widest text-stone-400 font-bold">Plan & capacity</div><h2 class="text-xl font-black mt-1">Usage protection</h2></div><span id="usagePlan" class="rounded-full bg-orange-50 text-orange-700 px-3 py-1 text-xs font-bold">Free plan</span></div>
  <div id="usageMessage" class="text-sm text-stone-600 mt-3">Checking available capacity…</div>
+  <div id="planLimits" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4"></div>
  <div id="usageFacilities" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4"></div>
  <p class="text-xs text-stone-400 mt-4">Usage availability depends on Air Snatcher capacity and connected platform limits, policies and API quotas.</p>
 </section>
@@ -58,6 +59,10 @@ $("profileForm").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.cu
 async function loadUsage(){
  const d=await api("/api/usage"),plan=d.plan||{},facilities=d.facilities||[];
  $("usagePlan").textContent=plan.name||"Free";
+ const limits=plan.limits||{},campaignLimit=Number.isInteger(limits.campaigns)?limits.campaigns:(plan.key==="FREE"?5:null),taskLimit=Number.isInteger(limits.tasks)?limits.tasks:null;
+ const campaignUsed=campaignCache.length,taskUsed=campaignCache.reduce((sum,c)=>sum+Number(c.task_count||0),0);
+ const limitCard=(label,used,limit)=>'<div class="rounded-xl border border-stone-200 bg-stone-50 p-3"><div class="text-xs font-semibold text-stone-500">'+label+'</div><div class="text-lg font-black mt-1">'+used+' / '+(limit===null?"Not configured":limit)+'</div></div>';
+ $("planLimits").innerHTML=limitCard("Total campaigns",campaignUsed,campaignLimit)+limitCard("Total tasks across campaigns",taskUsed,taskLimit)+limitCard("Tasks per campaign",Math.max(0,...campaignCache.map(c=>Number(c.task_count||0))),10);
  const paused=facilities.filter(x=>x.access_state==="PAUSED");
  $("usageMessage").innerHTML=paused.length
   ?'<div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900"><strong>Some facilities are temporarily paused.</strong><p class="mt-1">Please wait until capacity becomes available or <a class="font-bold underline" href="mailto:cursedrops@gmail.com?subject=Air%20Snatcher%20usage%20support">contact support</a>. If additional capacity purchase becomes available, you can use it for faster access.</p></div>'
