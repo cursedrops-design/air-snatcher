@@ -76,6 +76,16 @@ export async function onRequest(context){
    const campaign=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(id,user.id).first();
    return json({campaign},201);
   }
+  const campaignStatusMatch=route.match(/^campaigns\/([a-f0-9-]+)$/);
+  if(campaignStatusMatch&&request.method==="PATCH"){
+   const campaignId=campaignStatusMatch[1],body=await request.json().catch(()=>null),status=body?.status;
+   if(!["DRAFT","ACTIVE","PAUSED","COMPLETED","ARCHIVED"].includes(status))return json({error:"Invalid campaign status."},400);
+   const result=await db.prepare("UPDATE campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(status,campaignId,user.id).run();
+   if(!result.meta?.changes)return json({error:"Campaign not found."},404);
+   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_STATUS_UPDATED","CAMPAIGN",campaignId,JSON.stringify({status})).run();
+   const campaign=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
+   return json({campaign});
+  }
   const taskMatch=route.match(/^campaigns\/([a-f0-9-]+)\/tasks\/([a-f0-9-]+)$/);
   if(taskMatch&&request.method==="PATCH"){
    const campaignId=taskMatch[1],taskId=taskMatch[2];
