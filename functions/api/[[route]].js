@@ -168,11 +168,16 @@ export async function onRequest(context){
     const plan=String(url.searchParams.get("plan")||"").trim();
     const entitlement=String(url.searchParams.get("entitlement")||"").trim();
     const account=String(url.searchParams.get("account")||"").trim();
+    const from=String(url.searchParams.get("from")||"").trim(),to=String(url.searchParams.get("to")||"").trim();
+    const validDate=v=>!v||(/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v);
+    if(!validDate(from)||!validDate(to)||(from&&to&&from>to))return json({error:"Choose a valid account creation date range."},400);
     const where=["u.role='USER'"],values=[];
     if(search){where.push("(u.email LIKE ? OR u.display_name LIKE ? OR u.id LIKE ?)");const term="%"+search+"%";values.push(term,term,term);}
     if(["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)){where.push("COALESCE(e.plan_key,u.plan_key,'FREE')=?");values.push(plan);}
     if(["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(entitlement)){where.push("COALESCE(e.status,'ACTIVE')=?");values.push(entitlement);}
     if(["ACTIVE","SUSPENDED"].includes(account)){where.push("u.status=?");values.push(account);}
+    if(from){where.push("date(u.created_at)>=date(?)");values.push(from);}
+    if(to){where.push("date(u.created_at)<=date(?)");values.push(to);}
     const clause=where.join(" AND ");
     const count=await db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN COALESCE(e.plan_key,u.plan_key,'FREE')='FREE' THEN 1 ELSE 0 END) AS free_users,SUM(CASE WHEN COALESCE(e.plan_key,u.plan_key,'FREE')<>'FREE' THEN 1 ELSE 0 END) AS paid_users,SUM(CASE WHEN u.status='ACTIVE' THEN 1 ELSE 0 END) AS active_accounts,SUM(CASE WHEN u.status='SUSPENDED' THEN 1 ELSE 0 END) AS suspended_accounts FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id WHERE "+clause).bind(...values).first();
     const rows=await db.prepare("SELECT u.id,u.email,u.display_name,u.status AS account_status,u.created_at,COALESCE(e.plan_key,u.plan_key,'FREE') AS plan_key,COALESCE(p.display_name,'Free') AS plan_name,COALESCE(e.status,'ACTIVE') AS entitlement_status,e.starts_at,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=COALESCE(e.plan_key,u.plan_key,'FREE') WHERE "+clause+" ORDER BY u.created_at DESC LIMIT ? OFFSET ?").bind(...values,pageSize,offset).all();
