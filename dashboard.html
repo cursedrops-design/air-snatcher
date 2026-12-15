@@ -15,6 +15,42 @@ input:focus,textarea:focus,select:focus{outline:2px solid #94a3b8;outline-offset
 #taskForm button{background:linear-gradient(115deg,#26384c,#718096);color:#fff}
 #role{background:linear-gradient(110deg,#e2e8f0,#fff);color:#475569;border:1px solid #cbd5e1}
 #status{background:linear-gradient(110deg,#ecfdf5,#d1fae5);color:#047857}
+
+/* LUXURY PLATINUM SILVER BUSINESS DASHBOARD */
+body{background:radial-gradient(ellipse at 8% 0%,#fff 0,transparent 38%),radial-gradient(ellipse at 100% 18%,#dbe4ee 0,transparent 34%),linear-gradient(135deg,#f3f6fa,#e8edf3 52%,#f8fafc);color:#202d3c}
+body>div>aside{background:linear-gradient(180deg,#fbfcfe 0%,#e9eef4 55%,#dce3eb 100%);border-right:1px solid #b9c5d2;box-shadow:9px 0 30px #26384c12}
+body>div>aside>a{padding:12px;border-radius:18px;background:linear-gradient(120deg,#fff,#e4eaf1);border:1px solid #c6d0dc;box-shadow:0 7px 20px #52607112}
+body>div>aside .brand .accent{color:#64748b}
+.navlink{margin:4px 0;padding:12px 14px;border-radius:12px;color:#536276;font-weight:650;transition:.2s}
+.navlink.active{background:linear-gradient(115deg,#fff,#dce4ed);color:#25364b;border:1px solid #aebdcd;box-shadow:0 6px 16px #26384c18}
+.navlink:hover{background:linear-gradient(115deg,#fff,#e6ecf3);color:#26384c;border-color:#c3ceda}
+main.flex-1{max-width:1600px!important;padding:30px clamp(18px,3vw,46px)!important}
+main>header{padding:23px 26px;border-radius:22px;background:linear-gradient(115deg,#24364b,#50647c 58%,#8998a9);color:#fff;box-shadow:0 16px 35px #26384c2a;border:1px solid #d4dce5}
+main>header h1{color:#fff;font-size:clamp(26px,3vw,38px);letter-spacing:-.04em}
+main>header .text-stone-400,main>header .text-stone-500{color:#e2e8f0!important}
+main>header button{background:linear-gradient(120deg,#f8fafc,#cbd5e1);color:#27384d;border:1px solid #fff}
+#notice{border-color:#c5d0dc!important;background:linear-gradient(110deg,#fff,#eaf0f6)!important}
+#overview{background:linear-gradient(115deg,#fff,#e8eef5 70%,#dce5ee);border-color:#bcc8d5;position:relative;overflow:hidden}
+#overview:after{content:"";position:absolute;width:190px;height:190px;border:1px solid #94a3b855;border-radius:50%;right:-70px;top:-115px;box-shadow:0 0 0 22px #94a3b810,0 0 0 45px #94a3b808}
+#overview #displayName{font-size:24px;color:#24364b}
+#workspace>.grid[aria-label="Workspace summary"]{gap:14px}
+#workspace>.grid[aria-label="Workspace summary"] .panel{position:relative;overflow:hidden;min-height:125px;background:linear-gradient(145deg,#fff 0%,#f6f8fb 55%,#e5ebf2 100%);border:1px solid #c4ced9;box-shadow:0 10px 25px #26384c12}
+#workspace>.grid[aria-label="Workspace summary"] .panel:after{content:"";position:absolute;right:-16px;top:-20px;width:78px;height:78px;border-radius:50%;background:linear-gradient(145deg,#dbe3ec88,#fff0)}
+#workspace>.grid[aria-label="Workspace summary"] .panel>div:nth-child(2){font-size:30px;letter-spacing:-.04em;color:#26384c}
+.panel{border:1px solid #c4ced9;background:linear-gradient(145deg,#fff 0%,#f8fafc 58%,#edf1f6 100%);box-shadow:0 12px 30px #26384c10,inset 0 1px #fff;border-radius:21px}
+#usagePanel{background:linear-gradient(115deg,#fff,#edf2f7 65%,#e0e7ef);border-color:#b9c6d4}
+#usagePanel h2,#campaigns h2,#account h2{color:#26384c;font-size:22px;letter-spacing:-.025em}
+#campaignStatusSummary button,#taskSummary button{border:1px solid #d0d8e1;background:linear-gradient(120deg,#fff,#e8edf3);box-shadow:0 3px 9px #26384c0a;border-radius:13px}
+#campaignStatusSummary button[aria-pressed=true],#taskSummary button[aria-pressed=true]{background:linear-gradient(120deg,#dce5ee,#fff);border-color:#8798aa;box-shadow:inset 0 0 0 1px #aab8c7}
+#campaignList article{border:1px solid #cbd4de!important;border-radius:17px!important;background:linear-gradient(145deg,#fff,#f0f4f8);box-shadow:0 7px 18px #26384c0b}
+#campaignList article h3{font-size:16px;color:#26384c}
+#campaignList article [role=progressbar]{background:#dce3eb}
+#campaignList article [role=progressbar]>div{background:linear-gradient(90deg,#64748b,#b8c4d1)!important}
+#campaignForm input,#campaignForm textarea,#campaignForm select,#profileForm input,#changeEmailForm input,#changePasswordForm input{border-radius:12px;padding:12px 13px;border-color:#c5ced8;background:#fff}
+#campaignForm>button{border-radius:13px!important;background:linear-gradient(110deg,#26384c,#60748c 58%,#c4ced9)!important;color:#fff;box-shadow:0 8px 20px #26384c30}
+#taskForm button{border-radius:12px;background:linear-gradient(110deg,#26384c,#718096);box-shadow:0 6px 15px #26384c25}
+#account button{border-radius:12px}
+@media(max-width:767px){main.flex-1{padding:16px!important}main>header{padding:18px}body>div>aside{border-right:0;border-bottom:1px solid #b9c5d2}}
 </style></head>
 <body><div class="min-h-screen md:flex">
 <aside class="w-full md:w-64 bg-white border-r border-stone-200 p-5 md:min-h-screen"><a href="/" class="flex items-center gap-3 mb-9"><img src="/as-logo.webp" class="w-10 h-10 object-contain" alt="Air Snatcher"><span class="brand">AIR <span class="accent">SNATCHER</span><small class="block text-[10px] tracking-[.18em] text-stone-400 font-semibold">BUSINESS WORKSPACE</small></span></a><div class="text-[10px] font-bold tracking-[.2em] text-stone-400 mb-2">WORKSPACE</div><nav><a class="navlink active" href="#overview">Overview</a><a class="navlink" href="#campaigns">Campaigns</a><a class="navlink" href="#account">Account settings</a></nav></aside>
