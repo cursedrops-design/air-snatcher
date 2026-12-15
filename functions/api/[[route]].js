@@ -60,7 +60,7 @@ export async function onRequest(context){
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
- if(!["me","bootstrap","campaigns","activity","profile"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;\n  await ensureUsageProtectionSchema(db);
@@ -94,6 +94,16 @@ export async function onRequest(context){
    return json({profile});
   }
   if(user.role!=="USER")return json({error:"This workspace action is not available for this account role."},403);
+  if(route==="usage"&&request.method==="GET"){
+   const entitlement=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at,p.display_name,p.limits_json FROM user_entitlements e LEFT JOIN plan_catalog p ON p.plan_key=e.plan_key WHERE e.user_id=?").bind(user.id).first();
+   const planKey=entitlement?.plan_key||user.plan_key||"FREE";
+   const plan=entitlement?{key:planKey,name:entitlement.display_name||planKey,status:entitlement.status,starts_at:entitlement.starts_at,expires_at:entitlement.expires_at,limits:JSON.parse(entitlement.limits_json||"{}")}:{key:planKey,name:planKey==="FREE"?"Free":planKey,status:"ACTIVE",limits:{}};
+   const policies=await db.prepare("SELECT facility_key,window_seconds,max_units,auto_pause FROM usage_policies WHERE enabled=1 ORDER BY facility_key").all();
+   const usage=await db.prepare("SELECT facility_key,window_start,used_units,limit_units,access_state,pause_reason,updated_at FROM facility_usage WHERE user_id=? ORDER BY updated_at DESC").bind(user.id).all();
+   const usageByFacility=new Map((usage.results||[]).map(row=>[row.facility_key,row]));
+   const facilities=(policies.results||[]).map(policy=>{const current=usageByFacility.get(policy.facility_key);return {key:policy.facility_key,window_seconds:policy.window_seconds,limit_units:policy.max_units,auto_pause:!!policy.auto_pause,used_units:current?.used_units||0,access_state:current?.access_state||"ACTIVE",pause_reason:current?.pause_reason||null,window_start:current?.window_start||null};});
+   return json({plan,facilities,usage_message:"When a facility reaches its available usage limit, it may be paused until capacity becomes available. Contact support or purchase additional capacity if offered."});
+  }
   if(route==="activity"&&request.method==="GET"){
    const rows=await db.prepare("SELECT id,action,entity_type,entity_id,details_json,created_at FROM activity_log WHERE actor_id=? ORDER BY created_at DESC LIMIT 30").bind(user.id).all();
    return json({activity:rows.results||[]});
