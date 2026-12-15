@@ -129,6 +129,8 @@ export async function onRequest(context){
    return json({profile});
   }
   if(route==="profile"&&request.method==="PATCH"){
+   const profileOwner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
+   if(profileOwner)return json({error:"Owner profile changes must be made from the Owner settings panel, not User Preview."},403);
    const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
    const displayName=String(body.display_name||"").trim(),requested=String(body.username||"").trim().toLowerCase();
    if(displayName.length<2||displayName.length>60)return json({error:"Display name must be 2–60 characters."},400);
@@ -271,8 +273,9 @@ export async function onRequest(context){
    }
    return json({error:"Method not allowed."},405);
   }
-  const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && !!(await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first());
-  if(user.role!=="USER"&&!ownerPreviewRead)return json({error:"This workspace action is not available for this account role."},403);
+  const ownerAccount=!!(await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first());
+  const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && ownerAccount;
+  if((user.role!=="USER"||ownerAccount)&&!ownerPreviewRead)return json({error:"This workspace action is read-only or unavailable for this account role."},403);
   if(route==="usage"&&request.method==="GET"){
    const entitlement=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at,p.display_name,p.limits_json FROM user_entitlements e LEFT JOIN plan_catalog p ON p.plan_key=e.plan_key WHERE e.user_id=?").bind(user.id).first();
    const planKey=entitlement?.plan_key||user.plan_key||"FREE";
