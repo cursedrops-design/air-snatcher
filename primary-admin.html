@@ -50,6 +50,17 @@ body.staff-gold .primary{background:linear-gradient(115deg,#8b641d,#c49a45 55%,#
 .owner-content .panel input:not([type=checkbox]),.owner-content .panel select,.owner-content .panel textarea{border-radius:11px;padding:11px 13px;background:#fffdf8;border-color:#d8d0bc}
 @media(max-width:900px){.owner-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.owner-hero{padding:18px}.owner-hero-top{align-items:flex-start;flex-direction:column}.owner-hero-bottom{grid-template-columns:1fr;gap:8px}.owner-metric{min-height:125px;padding:14px}.owner-metric strong{font-size:27px}.owner-content>header{padding:18px}}
+
+/* Consistent premium form layout across owner and staff workspaces */
+.owner-content .panel form{width:100%;max-width:1120px;margin-left:auto;margin-right:auto;row-gap:16px}
+.owner-content .panel form label:not(.flex){display:flex;flex-direction:column;gap:8px;line-height:1.4}
+.owner-content input:not([type=checkbox]):not([type=radio]),.owner-content select,.owner-content textarea{min-height:46px;border:1px solid #cbbd9b;border-radius:13px;padding:12px 14px;background:linear-gradient(145deg,#fff,#fbfaf5);box-shadow:inset 0 1px 2px #263b2f08;transition:border-color .18s,box-shadow .18s}
+.owner-content textarea{min-height:100px;resize:vertical}
+.owner-content input:focus,.owner-content select:focus,.owner-content textarea:focus{outline:0;border-color:#a88a4a;box-shadow:0 0 0 3px #b99a5830}
+body.staff-gold .owner-content input:not([type=checkbox]):not([type=radio]),body.staff-gold .owner-content select,body.staff-gold .owner-content textarea{border-color:#d8c28f;background:linear-gradient(145deg,#fffefa,#fffaf0)}
+.owner-content .panel form button{min-height:46px;border-radius:13px;padding:11px 22px}
+@media(max-width:760px){.owner-content .panel form{row-gap:13px}.owner-content .panel{padding:18px!important}}
+
 </style></head>
 <body><div class="owner-shell"><aside class="owner-sidebar"><a class="owner-brand" href="/"><img src="/as-logo.webp" alt="Air Snatcher"><span>AIR <span style="color:#047857">SNATCHER</span><small>PRIMARY OWNER WORKSPACE</small></span></a><div class="owner-nav-label">CONTROL CENTRE</div><nav class="owner-nav-wrap"><a class="owner-nav" href="/rewards-admin.html">Rewards control</a><a class="owner-nav" href="#teamSection">Team & permissions</a><a class="owner-nav" href="#usageSection">Usage controls</a><a class="owner-nav" href="#planSection">Plans</a><a class="owner-nav" href="#auditSection">Audit log</a><a class="owner-nav" href="#userSection">Users</a></nav></aside><main class="owner-content">
 <header class="flex flex-wrap items-center justify-between gap-3 mb-7"><div><div class="text-xs uppercase tracking-widest muted font-bold">AIR SNATCHER · CONTROL CENTRE</div><h1 class="text-3xl font-black mt-1">Owner Control Centre</h1><p class="text-sm muted mt-1">Owner-only platform controls</p></div><button id="signOut" class="border border-stone-300 bg-white hidden">Sign out</button></header>
