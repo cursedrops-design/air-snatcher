@@ -133,8 +133,17 @@ export async function onRequest(context){
     return json({policies:policies.results||[],usage:usage.results||[]});
    }
    if(route==="primary-admin/audit"&&request.method==="GET"){
-    const rows=await db.prepare("SELECT a.id,a.actor_id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.email AS actor_email FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id WHERE a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED') ORDER BY a.created_at DESC LIMIT 100").all();
-    return json({events:rows.results||[]});
+    const page=Math.max(1,Math.min(100000,Number.parseInt(url.searchParams.get("page")||"1",10)||1)),pageSize=25,offset=(page-1)*pageSize;
+    const search=String(url.searchParams.get("q")||"").trim().slice(0,120);
+    const action=String(url.searchParams.get("action")||"").trim();
+    const where=["a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED')"],values=[];
+    if(search){where.push("(u.email LIKE ? OR a.action LIKE ? OR a.entity_type LIKE ? OR a.entity_id LIKE ? OR a.details_json LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term,term);}
+    if(["USER_ACCOUNT_SUSPENDED","USER_ACCOUNT_REACTIVATED","USER_PLAN_ASSIGNED","USAGE_POLICY_UPDATED","PLAN_SETTINGS_UPDATED"].includes(action)){where.push("a.action=?");values.push(action);}
+    const clause=where.join(" AND ");
+    const count=await db.prepare("SELECT COUNT(*) AS total FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id WHERE "+clause).bind(...values).first();
+    const rows=await db.prepare("SELECT a.id,a.actor_id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.email AS actor_email FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id WHERE "+clause+" ORDER BY a.created_at DESC LIMIT ? OFFSET ?").bind(...values,pageSize,offset).all();
+    const total=Number(count?.total||0);
+    return json({events:rows.results||[],page,page_size:pageSize,total,has_more:offset+pageSize<total});
    }
    if(route==="primary-admin/usage-policy"&&request.method==="PUT"){
     const body=await request.json().catch(()=>null),key=String(body?.facility_key||"");
