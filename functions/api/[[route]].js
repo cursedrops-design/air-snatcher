@@ -162,7 +162,8 @@ export async function onRequest(context){
   if(route==="usage"&&request.method==="GET"){
    const entitlement=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at,p.display_name,p.limits_json FROM user_entitlements e LEFT JOIN plan_catalog p ON p.plan_key=e.plan_key WHERE e.user_id=?").bind(user.id).first();
    const planKey=entitlement?.plan_key||user.plan_key||"FREE";
-   const plan=entitlement?{key:planKey,name:entitlement.display_name||planKey,status:entitlement.status,starts_at:entitlement.starts_at,expires_at:entitlement.expires_at,limits:JSON.parse(entitlement.limits_json||"{}")}:{key:planKey,name:planKey==="FREE"?"Free":planKey,status:"ACTIVE",limits:{}};
+   const catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
+   const plan=entitlement?{key:planKey,name:entitlement.display_name||catalogPlan?.display_name||planKey,status:entitlement.status,starts_at:entitlement.starts_at,expires_at:entitlement.expires_at,limits:JSON.parse(entitlement.limits_json||catalogPlan?.limits_json||"{}")}:{key:planKey,name:catalogPlan?.display_name|| (planKey==="FREE"?"Free":planKey),status:"ACTIVE",limits:JSON.parse(catalogPlan?.limits_json||"{}")};
    const policies=await db.prepare("SELECT facility_key,window_seconds,max_units,auto_pause FROM usage_policies WHERE enabled=1 ORDER BY facility_key").all();
    const usage=await db.prepare("SELECT facility_key,window_start,used_units,limit_units,access_state,pause_reason,updated_at FROM facility_usage WHERE user_id=? ORDER BY updated_at DESC").bind(user.id).all();
    const usageByFacility=new Map((usage.results||[]).map(row=>[row.facility_key,row]));
@@ -186,10 +187,14 @@ export async function onRequest(context){
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
    if(start&&!validDateOnly(start)||end&&!validDateOnly(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
-   const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
-   const effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
+   const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND starts_at<=CURRENT_TIMESTAMP").bind(user.id).first();
+   let effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
+   let planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key=?").bind(effectivePlan).first();
+   if(!planRow||!planRow.active){effectivePlan="FREE";planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
+   let campaignLimit=effectivePlan==="FREE"?100:null;
+   try{const configured=JSON.parse(planRow?.limits_json||"{}").campaigns;if(Number.isInteger(configured)&&configured>=0)campaignLimit=configured;}catch{}
    const campaignCount=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=?").bind(user.id).first();
-   if(effectivePlan==="FREE"&&(campaignCount?.total||0)>=100)return json({error:"You have reached the Free plan limit of 100 total campaigns."},409);
+   if(campaignLimit!==null&&(campaignCount?.total||0)>=campaignLimit)return json({error:campaignLimit===100&&effectivePlan==="FREE"?"You have reached the Free plan limit of 100 total campaigns.":"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:campaignCount?.total||0,plan:effectivePlan},409);
    const usageReservation=await reserveFacilityUsage(db,user.id,"campaigns");
    if(!usageReservation.allowed)return json({error:"Campaign creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"campaigns",used:usageReservation.used,limit:usageReservation.limit},429);
    const id=crypto.randomUUID();
