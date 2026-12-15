@@ -83,7 +83,7 @@ export async function onRequest(context){
    return json({activity:rows.results||[]});
   }
   if(route==="campaigns"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT c.id,c.name,c.objective,c.channels_json,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count FROM campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all();
+   const rows=await db.prepare("SELECT c.id,c.name,c.objective,c.channels_json,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_task_count FROM campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all();
    return json({campaigns:rows.results||[]});
   }
   if(route==="campaigns"&&request.method==="POST"){
