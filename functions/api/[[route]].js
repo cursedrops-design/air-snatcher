@@ -80,7 +80,7 @@ export async function onRequest(context){
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -94,6 +94,15 @@ export async function onRequest(context){
   if(identity.emailVerified&&identity.email&&identity.email!==user.email){
    try{await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();user.email=identity.email;}
    catch(e){if(/unique/i.test(e.message||""))return json({error:"This verified email address is already linked to another account. Contact support."},409);throw e;}
+  }
+  if(route==="primary-admin/bootstrap"&&request.method==="POST"){
+   const configuredEmail=String(env.OWNER_EMAIL||"").trim().toLowerCase();
+   const suppliedSecret=request.headers.get("X-Owner-Bootstrap-Secret")||"";
+   if(!env.OWNER_BOOTSTRAP_SECRET||!configuredEmail)return json({error:"Primary owner bootstrap is not configured. Set OWNER_EMAIL and OWNER_BOOTSTRAP_SECRET in Cloudflare."},503);
+   if(identity.email!==configuredEmail||!identity.emailVerified||suppliedSecret!==env.OWNER_BOOTSTRAP_SECRET)return json({error:"Owner verification failed."},403);
+   await db.prepare("UPDATE users SET role='PRIMARY_SUPER_ADMIN',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id).run();
+   user.role="PRIMARY_SUPER_ADMIN";
+   return json({success:true,user});
   }
   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
   if(route==="me"&&request.method==="GET"||route==="bootstrap"&&request.method==="POST")return json({user});
@@ -113,6 +122,39 @@ export async function onRequest(context){
    catch(e){if(/unique/i.test(e.message||""))return json({error:"That username is already taken."},409);throw e;}
    const profile=await db.prepare("SELECT id,email,display_name,username,role,status,created_at FROM users WHERE id=?").bind(user.id).first();
    return json({profile});
+  }
+  if(route.startsWith("primary-admin/")){
+   if(user.role!=="PRIMARY_SUPER_ADMIN")return json({error:"Primary Super Admin access required."},403);
+   if(route==="primary-admin/usage"&&request.method==="GET"){
+    const policies=await db.prepare("SELECT facility_key,enabled,window_seconds,max_units,auto_pause,updated_at FROM usage_policies ORDER BY facility_key").all();
+    const usage=await db.prepare("SELECT facility_key,access_state,COUNT(*) AS accounts,SUM(used_units) AS total_used FROM facility_usage GROUP BY facility_key,access_state ORDER BY facility_key").all();
+    return json({policies:policies.results||[],usage:usage.results||[]});
+   }
+   if(route==="primary-admin/usage-policy"&&request.method==="PUT"){
+    const body=await request.json().catch(()=>null),key=String(body?.facility_key||"");
+    if(!body||!["campaigns","tasks"].includes(key))return json({error:"Choose a supported facility."},400);
+    const enabled=body.enabled===true?1:0,autoPause=body.auto_pause===true?1:0;
+    const windowSeconds=Number(body.window_seconds),maxUnits=Number(body.max_units);
+    if(!Number.isInteger(windowSeconds)||windowSeconds<60||windowSeconds>2678400)return json({error:"Usage window must be between 60 seconds and 31 days."},400);
+    if(!Number.isInteger(maxUnits)||maxUnits<0||maxUnits>1000000000)return json({error:"Limit must be a whole number from 0 upward."},400);
+    await db.prepare("INSERT INTO usage_policies (facility_key,enabled,window_seconds,max_units,auto_pause,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(facility_key) DO UPDATE SET enabled=excluded.enabled,window_seconds=excluded.window_seconds,max_units=excluded.max_units,auto_pause=excluded.auto_pause,updated_at=CURRENT_TIMESTAMP").bind(key,enabled,windowSeconds,maxUnits,autoPause).run();
+    return json({success:true});
+   }
+   if(route==="primary-admin/plans"&&request.method==="GET"){
+    const plans=await db.prepare("SELECT plan_key,display_name,limits_json,active,updated_at FROM plan_catalog ORDER BY CASE plan_key WHEN 'FREE' THEN 1 WHEN 'PREMIUM' THEN 2 WHEN 'PREMIUM_PLUS' THEN 3 WHEN 'ULTIMATE_PREMIUM' THEN 4 WHEN 'ULTRA_ULTIMATE_PREMIUM' THEN 5 ELSE 6 END").all();
+    return json({plans:plans.results||[]});
+   }
+   if(route==="primary-admin/plan"&&request.method==="PUT"){
+    const body=await request.json().catch(()=>null),key=String(body?.plan_key||""),name=String(body?.display_name||"").trim();
+    const allowed=["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
+    if(!body||!allowed.includes(key)||name.length<2||name.length>60)return json({error:"Invalid plan details."},400);
+    const limits=body.limits;
+    if(!limits||typeof limits!=="object"||Array.isArray(limits)||Object.keys(limits).length>30)return json({error:"Plan limits must be a valid settings object."},400);
+    for(const [k,v] of Object.entries(limits))if(!/^[a-z0-9_]{2,40}$/.test(k)||!Number.isInteger(v)||v<0||v>1000000000)return json({error:"Each plan limit must be a whole number from 0 upward."},400);
+    await db.prepare("UPDATE plan_catalog SET display_name=?,limits_json=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE plan_key=?").bind(name,JSON.stringify(limits),body.active===false?0:1,key).run();
+    return json({success:true});
+   }
+   return json({error:"Method not allowed."},405);
   }
   if(user.role!=="USER")return json({error:"This workspace action is not available for this account role."},403);
   if(route==="usage"&&request.method==="GET"){
