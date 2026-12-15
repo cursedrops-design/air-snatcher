@@ -48,8 +48,8 @@ async function ensureUser(db,who){
  if(!exists&&bonus>0){
   const tx=id();
   await db.batch([
-   db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(bonus,bonus,u.id),
-   db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'SIGNUP_BONUS',?,balance,?,'One-time signup welcome bonus' FROM coin_wallets WHERE user_id=?").bind(tx,u.id,bonus,"signup:"+u.id,u.id)
+   db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'SIGNUP_BONUS',?,balance+?,?,'One-time signup welcome bonus' FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE user_id=? AND transaction_type='SIGNUP_BONUS')").bind(tx,u.id,bonus,bonus,"signup:"+u.id,u.id,u.id),
+   db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS (SELECT 1 FROM coin_transactions WHERE id=? AND transaction_type='SIGNUP_BONUS')").bind(bonus,bonus,u.id,tx)
   ]);
  }
  return u;
@@ -159,11 +159,23 @@ export async function onRequest({request,env}){
      db.prepare("UPDATE coin_escrow SET status='AWARDED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id)
     ]);
    }else{
-    await db.batch([
-     db.prepare("UPDATE reward_submissions SET status='INVALID',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='RELEASED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(who.email,reason,s.id),
-     db.prepare("UPDATE coin_escrow SET status='RELEASED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id),
-     db.prepare("INSERT INTO fraud_records(id,user_id,submission_id,reason,severity) VALUES (?,?,?,?,?)").bind(id(),s.user_id,s.id,reason||"Task marked INVALID","REVIEW")
-    ]);
+    if(s.status==="VALID"){
+     const reversal=Math.min(Number(w?.balance||0),Number(s.reward_coins));
+     const after=Math.max(0,Number(w?.balance||0)-Number(s.reward_coins));
+     await db.batch([
+      db.prepare("UPDATE coin_wallets SET balance=MAX(0,balance-?),updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(s.reward_coins,s.user_id),
+      db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'REVERSAL',?,?,?,?)").bind(id(),s.user_id,-Number(s.reward_coins),after,s.id,"Reversal of previously approved task reward"),
+      db.prepare("UPDATE reward_submissions SET status='INVALID',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='REVERSED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(who.email,reason,s.id),
+      db.prepare("UPDATE coin_escrow SET status='REVERSED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id),
+      db.prepare("INSERT INTO fraud_records(id,user_id,submission_id,reason,severity) VALUES (?,?,?,?,?)").bind(id(),s.user_id,s.id,reason||"Previously approved task marked INVALID","HIGH")
+     ]);
+    }else{
+     await db.batch([
+      db.prepare("UPDATE reward_submissions SET status='INVALID',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='RELEASED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(who.email,reason,s.id),
+      db.prepare("UPDATE coin_escrow SET status='RELEASED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id),
+      db.prepare("INSERT INTO fraud_records(id,user_id,submission_id,reason,severity) VALUES (?,?,?,?,?)").bind(id(),s.user_id,s.id,reason||"Task marked INVALID","REVIEW")
+     ]);
+    }
    }
    return json({success:true,status});
   }
