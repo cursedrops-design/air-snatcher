@@ -18,6 +18,26 @@ async function ensureUsageProtectionSchema(db){
  for(const [key,name] of plans)await db.prepare("INSERT OR IGNORE INTO plan_catalog (plan_key,display_name,limits_json,active) VALUES (?,?, '{}',1)").bind(key,name).run();
  usageProtectionSchemaReady=true;
 }
+async function reserveFacilityUsage(db,userId,facilityKey){
+ const policy=await db.prepare("SELECT window_seconds,max_units,auto_pause FROM usage_policies WHERE facility_key=? AND enabled=1").bind(facilityKey).first();
+ if(!policy||Number(policy.max_units)<=0)return {allowed:true,configured:false};
+ const seconds=Math.max(60,Math.min(2678400,Number(policy.window_seconds)||86400));
+ const now=Math.floor(Date.now()/1000),windowStart=new Date(Math.floor(now/seconds)*seconds*1000).toISOString();
+ await db.prepare("INSERT OR IGNORE INTO facility_usage (user_id,facility_key,window_start,used_units,limit_units,access_state) VALUES (?,?,?,0,?,'ACTIVE')").bind(userId,facilityKey,windowStart,Number(policy.max_units)).run();
+ const current=await db.prepare("SELECT used_units,limit_units,access_state FROM facility_usage WHERE user_id=? AND facility_key=? AND window_start=?").bind(userId,facilityKey,windowStart).first();
+ if(!current||current.access_state==="PAUSED"||Number(current.used_units)>=Number(current.limit_units)){
+  if(policy.auto_pause)await db.prepare("UPDATE facility_usage SET access_state='PAUSED',pause_reason='Usage limit reached. Wait for the next usage window or contact support.',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND facility_key=? AND window_start=?").bind(userId,facilityKey,windowStart).run();
+  return {allowed:false,configured:true,limit:Number(current?.limit_units||policy.max_units),used:Number(current?.used_units||0)};
+ }
+ const changed=await db.prepare("UPDATE facility_usage SET used_units=used_units+1,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND facility_key=? AND window_start=? AND access_state='ACTIVE' AND used_units<limit_units").bind(userId,facilityKey,windowStart).run();
+ if(!(changed.meta?.changes>0)){
+  if(policy.auto_pause)await db.prepare("UPDATE facility_usage SET access_state='PAUSED',pause_reason='Usage limit reached. Wait for the next usage window or contact support.',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND facility_key=? AND window_start=?").bind(userId,facilityKey,windowStart).run();
+  return {allowed:false,configured:true,limit:Number(current.limit_units),used:Number(current.used_units)};
+ }
+ const after=Number(current.used_units)+1;
+ if(policy.auto_pause&&after>=Number(current.limit_units))await db.prepare("UPDATE facility_usage SET access_state='PAUSED',pause_reason='Usage limit reached. Wait for the next usage window or contact support.',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND facility_key=? AND window_start=?").bind(userId,facilityKey,windowStart).run();
+ return {allowed:true,configured:true,limit:Number(current.limit_units),used:after};
+}
 function makeUsername(identity){const base=(identity.name||identity.email.split("@")[0]||"creator").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g,"").slice(0,12)||"creator";return base+"_"+crypto.randomUUID().replace(/-/g,"").slice(0,6);}
 async function firebaseUser(request,env){
  const auth=request.headers.get("Authorization")||"";
@@ -122,8 +142,12 @@ export async function onRequest(context){
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
    if(start&&!validDateOnly(start)||end&&!validDateOnly(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
+   const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
+   const effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
    const campaignCount=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=?").bind(user.id).first();
-   if((campaignCount?.total||0)>=100)return json({error:"You have reached the 100-campaign limit."},409);
+   if(effectivePlan==="FREE"&&(campaignCount?.total||0)>=100)return json({error:"You have reached the Free plan limit of 100 total campaigns."},409);
+   const usageReservation=await reserveFacilityUsage(db,user.id,"campaigns");
+   if(!usageReservation.allowed)return json({error:"Campaign creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"campaigns",used:usageReservation.used,limit:usageReservation.limit},429);
    const id=crypto.randomUUID();
    await db.prepare("INSERT INTO campaigns (id,owner_id,name,objective,channels_json,status,start_date,end_date) VALUES (?,?,?,?,?,'DRAFT',?,?)").bind(id,user.id,name,objective,JSON.stringify(channels),start,end).run();
    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_CREATED","CAMPAIGN",id,JSON.stringify({name})).run();
@@ -219,6 +243,8 @@ export async function onRequest(context){
     if(due&&!validDateOnly(due))return json({error:"Please provide a valid due date."},400);
     const taskCount=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks WHERE campaign_id=?").bind(campaignId).first();
     if((taskCount?.total||0)>=200)return json({error:"This campaign has reached the 200-task limit."},409);
+    const usageReservation=await reserveFacilityUsage(db,user.id,"tasks");
+    if(!usageReservation.allowed)return json({error:"Task creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"tasks",used:usageReservation.used,limit:usageReservation.limit},429);
     const id=crypto.randomUUID();
     await db.prepare("INSERT INTO campaign_tasks (id,campaign_id,title,description,status,due_date) VALUES (?,?,?,?,'TODO',?)").bind(id,campaignId,title,description,due).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_CREATED","CAMPAIGN_TASK",id,JSON.stringify({campaign_id:campaignId,title})).run();
