@@ -133,7 +133,7 @@ export async function onRequest(context){
     const start=body.start_date!==undefined?(body.start_date||null):current.start_date,end=body.end_date!==undefined?(body.end_date||null):current.end_date;
     if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
     if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
-    if(start&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(start)||end&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
+    if(start&&!validDateOnly(start)||end&&!validDateOnly(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
     await db.prepare("UPDATE campaigns SET name=?,objective=?,channels_json=?,start_date=?,end_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(name,objective,JSON.stringify(channels),start,end,campaignId,user.id).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_UPDATED","CAMPAIGN",campaignId,JSON.stringify({name})).run();
    }
