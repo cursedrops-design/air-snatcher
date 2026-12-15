@@ -1,3 +1,5 @@
+const allowedCampaignChannels=["YouTube","Facebook","Instagram","X","Twitch","Reddit","Other"];
+function parseCampaignChannels(value,fallback=[]){if(value===undefined)return fallback;if(!Array.isArray(value))return null;const channels=[...new Set(value.map(x=>String(x).trim()))];return channels.some(x=>!allowedCampaignChannels.includes(x))?null:channels;}
 const validDateOnly=value=>{if(typeof value!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;const d=new Date(value+"T00:00:00.000Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value;};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 let certCache={value:null,expires:0};
@@ -91,7 +93,7 @@ export async function onRequest(context){
    const body=await request.json().catch(()=>null);
    if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
    const name=String(body.name||"").trim(),objective=String(body.objective||"").trim();
-   const channels=Array.isArray(body.channels)?[...new Set(body.channels.map(x=>String(x).trim()).filter(x=>["YouTube","Facebook","Instagram","X","Twitch","Reddit","Other"].includes(x)))]:[];
+   const channels=parseCampaignChannels(body.channels);if(!channels)return json({error:"One or more campaign channels are invalid."},400);
    const start=body.start_date?String(body.start_date):null,end=body.end_date?String(body.end_date):null;
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
@@ -127,7 +129,7 @@ export async function onRequest(context){
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_STATUS_UPDATED","CAMPAIGN",campaignId,JSON.stringify({status:body.status})).run();
    }else{
     const name=String(body.name??current.name).trim(),objective=String(body.objective??current.objective??"").trim();
-    const channels=Array.isArray(body.channels)?[...new Set(body.channels.map(x=>String(x).trim()).filter(x=>["YouTube","Facebook","Instagram","X","Twitch","Reddit","Other"].includes(x)))]:JSON.parse(current.channels_json||"[]");
+    const channels=parseCampaignChannels(body.channels,JSON.parse(current.channels_json||"[]"));if(!channels)return json({error:"One or more campaign channels are invalid."},400);
     const start=body.start_date!==undefined?(body.start_date||null):current.start_date,end=body.end_date!==undefined?(body.end_date||null):current.end_date;
     if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
     if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
