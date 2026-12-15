@@ -153,8 +153,9 @@ export async function onRequest(context){
   }
   if(taskMatch&&request.method==="PATCH"){
    const campaignId=taskMatch[1],taskId=taskMatch[2];
-   const owned=await db.prepare("SELECT id FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
+   const owned=await db.prepare("SELECT id,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
    if(!owned)return json({error:"Campaign not found."},404);
+   if(["COMPLETED","ARCHIVED"].includes(owned.status))return json({error:"Tasks in a completed or archived campaign cannot be changed. Reopen the campaign first."},409);
    const body=await request.json().catch(()=>null);
    if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
    const current=await db.prepare("SELECT id,title,description,status,due_date FROM campaign_tasks WHERE id=? AND campaign_id=?").bind(taskId,campaignId).first();
