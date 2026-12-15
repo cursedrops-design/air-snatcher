@@ -61,7 +61,7 @@ async function firebaseUser(request,env){
  const cert=certCache.value?.[header.kid];if(!cert)throw new Error("INVALID_TOKEN");
  const pem=cert.replace(/-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s/g,"");
  const der=Uint8Array.from(atob(pem),c=>c.charCodeAt(0));
- const x509=await crypto.subtle.importKey("spki",await extractSpki(der),"RSASSA-PKCS1-v1_5",false,["verify"]).catch(()=>null);
+ const x509=await crypto.subtle.importKey("spki",await extractSpki(der),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]).catch(()=>null);
  if(!x509)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
  const data=new TextEncoder().encode(parts[0]+"."+parts[1]),sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",x509,sig,data))throw new Error("INVALID_TOKEN");
