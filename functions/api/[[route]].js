@@ -101,6 +101,19 @@ export async function onRequest(context){
    const campaign=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(id,user.id).first();
    return json({campaign},201);
   }
+  if(route==="campaigns"&&request.method==="DELETE"){
+   const body=await request.json().catch(()=>null),ids=Array.isArray(body?.ids)?[...new Set(body.ids.map(String))]:[];
+   if(!ids.length||ids.length>50||ids.some(id=>!/^[a-f0-9-]{36}$/i.test(id)))return json({error:"Select between 1 and 50 valid campaigns."},400);
+   const placeholders=ids.map(()=>"?").join(",");
+   const found=await db.prepare("SELECT id,name FROM campaigns WHERE owner_id=? AND id IN ("+placeholders+")").bind(user.id,...ids).all();
+   const rows=found.results||[];
+   if(rows.length!==ids.length)return json({error:"One or more campaigns were not found in your account. Nothing was deleted."},404);
+   for(const c of rows){
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_DELETED","CAMPAIGN",c.id,JSON.stringify({name:c.name})).run();
+    await db.prepare("DELETE FROM campaigns WHERE id=? AND owner_id=?").bind(c.id,user.id).run();
+   }
+   return json({success:true,deleted:rows.length});
+  }
   const campaignStatusMatch=route.match(/^campaigns\/([a-f0-9-]+)$/);
   if(campaignStatusMatch&&request.method==="PATCH"){
    const campaignId=campaignStatusMatch[1],body=await request.json().catch(()=>null);
