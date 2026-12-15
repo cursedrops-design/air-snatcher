@@ -41,7 +41,7 @@ export async function onRequest(context){
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
- if(!["me","bootstrap","campaigns"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -71,6 +71,19 @@ export async function onRequest(context){
    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_CREATED","CAMPAIGN",id,JSON.stringify({name})).run();
    const campaign=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(id,user.id).first();
    return json({campaign},201);
+  }
+  const taskMatch=route.match(/^campaigns\/([a-f0-9-]+)\/tasks\/([a-f0-9-]+)$/);
+  if(taskMatch&&request.method==="PATCH"){
+   const campaignId=taskMatch[1],taskId=taskMatch[2];
+   const owned=await db.prepare("SELECT id FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
+   if(!owned)return json({error:"Campaign not found."},404);
+   const body=await request.json().catch(()=>null),status=body?.status;
+   if(!["TODO","IN_PROGRESS","DONE"].includes(status))return json({error:"Invalid task status."},400);
+   const result=await db.prepare("UPDATE campaign_tasks SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND campaign_id=?").bind(status,taskId,campaignId).run();
+   if(!result.meta?.changes)return json({error:"Task not found."},404);
+   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_UPDATED","CAMPAIGN_TASK",taskId,JSON.stringify({campaign_id:campaignId,status})).run();
+   const task=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE id=?").bind(taskId).first();
+   return json({task});
   }
   const match=route.match(/^campaigns\/([a-f0-9-]+)(\/tasks)?$/),campaignId=match?.[1];
   if(campaignId){
