@@ -154,7 +154,8 @@ export async function onRequest(context){
     const stats=await db.prepare("SELECT COUNT(DISTINCT c.id) AS campaigns,COUNT(t.id) AS tasks,SUM(CASE WHEN t.status='DONE' THEN 1 ELSE 0 END) AS completed_tasks,SUM(CASE WHEN t.id IS NOT NULL AND t.status<>'DONE' THEN 1 ELSE 0 END) AS open_tasks FROM campaigns c LEFT JOIN campaign_tasks t ON t.campaign_id=c.id WHERE c.owner_id=?").bind(targetId).first();
     const campaigns=await db.prepare("SELECT c.id,c.name,c.status,c.created_at,COUNT(t.id) AS task_count,SUM(CASE WHEN t.status='DONE' THEN 1 ELSE 0 END) AS completed_task_count FROM campaigns c LEFT JOIN campaign_tasks t ON t.campaign_id=c.id WHERE c.owner_id=? GROUP BY c.id,c.name,c.status,c.created_at ORDER BY c.created_at DESC LIMIT 100").bind(targetId).all();
     const facilities=await db.prepare("SELECT facility_key,window_start,used_units,limit_units,access_state,pause_reason,updated_at FROM facility_usage WHERE user_id=? ORDER BY updated_at DESC LIMIT 50").bind(targetId).all();
-    return json({user:target,stats:{campaigns:Number(stats?.campaigns||0),tasks:Number(stats?.tasks||0),completed_tasks:Number(stats?.completed_tasks||0),open_tasks:Number(stats?.open_tasks||0)},campaigns:campaigns.results||[],facilities:facilities.results||[]});
+    const activity=await db.prepare("SELECT id,action,entity_type,entity_id,details_json,created_at FROM activity_log WHERE actor_id=? ORDER BY created_at DESC LIMIT 30").bind(targetId).all();
+    return json({user:target,stats:{campaigns:Number(stats?.campaigns||0),tasks:Number(stats?.tasks||0),completed_tasks:Number(stats?.completed_tasks||0),open_tasks:Number(stats?.open_tasks||0)},campaigns:campaigns.results||[],facilities:facilities.results||[],activity:activity.results||[]});
    }
    if(route==="primary-admin/user-status"&&request.method==="PUT"){
     const body=await request.json().catch(()=>null),targetId=String(body?.user_id||"").trim(),status=String(body?.status||"");
