@@ -176,13 +176,14 @@ export async function onRequest(context){
   }
   const match=route.match(/^campaigns\/([a-f0-9-]+)(\/tasks)?$/),campaignId=match?.[1];
   if(campaignId){
-   const campaign=await db.prepare("SELECT id FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
+   const campaign=await db.prepare("SELECT id,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
    if(!campaign)return json({error:"Campaign not found."},404);
    if(match[2]&&request.method==="GET"){
     const rows=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE campaign_id=? ORDER BY created_at DESC LIMIT 200").bind(campaignId).all();
     return json({tasks:rows.results||[]});
    }
    if(match[2]&&request.method==="POST"){
+    if(["COMPLETED","ARCHIVED"].includes(campaign.status))return json({error:"Tasks cannot be added to a completed or archived campaign. Reopen the campaign first."},409);
     const body=await request.json().catch(()=>null);
     if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
     const title=String(body.title||"").trim(),description=String(body.description||"").trim(),due=body.due_date?String(body.due_date):null;
