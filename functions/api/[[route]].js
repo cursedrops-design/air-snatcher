@@ -154,7 +154,7 @@ export async function onRequest(context){
     const stats=await db.prepare("SELECT COUNT(DISTINCT c.id) AS campaigns,COUNT(t.id) AS tasks,SUM(CASE WHEN t.status='DONE' THEN 1 ELSE 0 END) AS completed_tasks,SUM(CASE WHEN t.id IS NOT NULL AND t.status<>'DONE' THEN 1 ELSE 0 END) AS open_tasks FROM campaigns c LEFT JOIN campaign_tasks t ON t.campaign_id=c.id WHERE c.owner_id=?").bind(targetId).first();
     const campaigns=await db.prepare("SELECT c.id,c.name,c.status,c.created_at,COUNT(t.id) AS task_count,SUM(CASE WHEN t.status='DONE' THEN 1 ELSE 0 END) AS completed_task_count FROM campaigns c LEFT JOIN campaign_tasks t ON t.campaign_id=c.id WHERE c.owner_id=? GROUP BY c.id,c.name,c.status,c.created_at ORDER BY c.created_at DESC LIMIT 100").bind(targetId).all();
     const facilities=await db.prepare("SELECT facility_key,window_start,used_units,limit_units,access_state,pause_reason,updated_at FROM facility_usage WHERE user_id=? ORDER BY updated_at DESC LIMIT 50").bind(targetId).all();
-    const activity=await db.prepare("SELECT id,action,entity_type,entity_id,details_json,created_at FROM activity_log WHERE actor_id=? ORDER BY created_at DESC LIMIT 30").bind(targetId).all();
+    const activity=await db.prepare("SELECT id,actor_id,action,entity_type,entity_id,details_json,created_at,(SELECT email FROM users WHERE id=activity_log.actor_id) AS actor_email FROM activity_log WHERE actor_id=? OR (entity_type='USER_ACCOUNT' AND entity_id=?) ORDER BY created_at DESC LIMIT 30").bind(targetId,targetId).all();
     return json({user:target,stats:{campaigns:Number(stats?.campaigns||0),tasks:Number(stats?.tasks||0),completed_tasks:Number(stats?.completed_tasks||0),open_tasks:Number(stats?.open_tasks||0)},campaigns:campaigns.results||[],facilities:facilities.results||[],activity:activity.results||[]});
    }
    if(route==="primary-admin/user-status"&&request.method==="PUT"){
@@ -163,6 +163,7 @@ export async function onRequest(context){
     const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER'").bind(targetId).first();
     if(!target)return json({error:"User account not found."},404);
     await db.prepare("UPDATE users SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='USER'").bind(status,targetId).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,status==="SUSPENDED"?"USER_ACCOUNT_SUSPENDED":"USER_ACCOUNT_REACTIVATED","USER_ACCOUNT",targetId,JSON.stringify({status})).run();
     return json({success:true,user_id:targetId,status});
    }
    if(route==="primary-admin/entitlement"&&request.method==="PUT"){
@@ -183,6 +184,7 @@ export async function onRequest(context){
     }
     await db.prepare("UPDATE users SET plan_key=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(planKey,userId).run();
     await db.prepare("INSERT INTO user_entitlements (user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET plan_key=excluded.plan_key,status=excluded.status,starts_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(userId,planKey,status,expiresAt).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"USER_PLAN_ASSIGNED","USER_ACCOUNT",userId,JSON.stringify({plan_key:planKey,status,expires_at:expiresAt})).run();
     return json({success:true});
    }
    if(route==="primary-admin/plans"&&request.method==="GET"){
