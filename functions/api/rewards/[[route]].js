@@ -1,0 +1,188 @@
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+const platforms=["YouTube","Facebook","Instagram","X","Twitch","Reddit"];
+const categories=["FOLLOW","LIKE","COMMENT","SHARE"];
+const now=()=>new Date().toISOString();
+const id=()=>crypto.randomUUID();
+const safeText=(v,n=500)=>String(v??"").trim().slice(0,n);
+async function identityFrom(request,env){
+ const h=request.headers.get("Authorization")||"";
+ if(!h.startsWith("Bearer "))throw new Error("AUTH_REQUIRED");
+ const token=h.slice(7),project=env.FIREBASE_PROJECT_ID,key=env.FIREBASE_API_KEY;
+ if(!token||!project||!key)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
+ let response;
+ try{response=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:token})})}catch{throw new Error("TOKEN_VERIFY_UNAVAILABLE")}
+ if(!response.ok)throw new Error(response.status===400||response.status===401?"INVALID_TOKEN":"TOKEN_VERIFY_UNAVAILABLE");
+ const data=await response.json(),account=data.users?.[0];
+ if(!account?.localId||account.disabled)throw new Error("INVALID_TOKEN");
+ try{const p=JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));if(p.aud!==project||p.iss!=="https://securetoken.google.com/"+project||p.sub!==account.localId)throw 0}catch{throw new Error("INVALID_TOKEN")}
+ return {id:account.localId,email:String(account.email||"").toLowerCase(),verified:account.emailVerified===true};
+}
+async function schema(db){
+ const statements=[
+ "CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,transaction_type TEXT NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,reference_id TEXT,description TEXT NOT NULL DEFAULT '',metadata_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE INDEX IF NOT EXISTS idx_coin_transactions_user ON coin_transactions(user_id,created_at DESC)",
+ "CREATE UNIQUE INDEX IF NOT EXISTS idx_coin_signup_bonus_once ON coin_transactions(user_id,transaction_type) WHERE transaction_type='SIGNUP_BONUS'",
+ "CREATE TABLE IF NOT EXISTS social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'CONNECTED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))",
+ "CREATE TABLE IF NOT EXISTS reward_tasks (id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,platform TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',destination_url TEXT NOT NULL,reward_coins INTEGER NOT NULL CHECK(reward_coins>0),timer_seconds INTEGER NOT NULL DEFAULT 30,active INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE INDEX IF NOT EXISTS idx_reward_tasks_active ON reward_tasks(active,category,created_at DESC)",
+ "CREATE TABLE IF NOT EXISTS reward_submissions (id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES reward_tasks(id),user_id TEXT NOT NULL REFERENCES users(id),status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','VALID','INVALID')),started_at TEXT NOT NULL,ready_at TEXT NOT NULL,submitted_at TEXT,reviewed_at TEXT,reviewed_by TEXT,review_reason TEXT NOT NULL DEFAULT '',reward_coins INTEGER NOT NULL,escrow_status TEXT NOT NULL DEFAULT 'HELD' CHECK(escrow_status IN ('HELD','RELEASED','AWARDED','REVERSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(task_id,user_id))",
+ "CREATE INDEX IF NOT EXISTS idx_reward_submissions_review ON reward_submissions(status,created_at DESC)",
+ "CREATE TABLE IF NOT EXISTS coin_escrow (id TEXT PRIMARY KEY,submission_id TEXT NOT NULL UNIQUE REFERENCES reward_submissions(id),user_id TEXT NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'HELD' CHECK(status IN ('HELD','RELEASED','AWARDED','REVERSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE TABLE IF NOT EXISTS fraud_records (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),submission_id TEXT,reason TEXT NOT NULL,severity TEXT NOT NULL DEFAULT 'REVIEW',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE TABLE IF NOT EXISTS reward_category_settings (category TEXT PRIMARY KEY,display_name TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE TABLE IF NOT EXISTS reward_settings (id INTEGER PRIMARY KEY CHECK(id=1),coin_rate REAL NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,signup_bonus INTEGER NOT NULL DEFAULT 100,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+ ];
+ for(const sql of statements)await db.prepare(sql).run();
+ for(const c of categories)await db.prepare("INSERT OR IGNORE INTO reward_category_settings(category,display_name,active,default_timer_seconds) VALUES (?,?,1,30)").bind(c,c[0]+c.slice(1).toLowerCase()).run();
+ await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,100)").run();
+}
+async function ensureUser(db,who){
+ const u=await db.prepare("SELECT id,email,display_name,status,role FROM users WHERE id=?").bind(who.id).first();
+ if(!u)throw new Error("ACCOUNT_NOT_FOUND");
+ if(u.status!=="ACTIVE")throw new Error("ACCOUNT_SUSPENDED");
+ await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(u.id).run();
+ const settings=await db.prepare("SELECT signup_bonus FROM reward_settings WHERE id=1").first();
+ const bonus=Math.max(0,Math.min(100000,Number(settings?.signup_bonus??100)));
+ const exists=await db.prepare("SELECT id FROM coin_transactions WHERE user_id=? AND transaction_type='SIGNUP_BONUS'").bind(u.id).first();
+ if(!exists&&bonus>0){
+  const tx=id();
+  await db.batch([
+   db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(bonus,bonus,u.id),
+   db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'SIGNUP_BONUS',?,balance,?,'One-time signup welcome bonus' FROM coin_wallets WHERE user_id=?").bind(tx,u.id,bonus,"signup:"+u.id,u.id)
+  ]);
+ }
+ return u;
+}
+function adminAllowed(who,env){
+ const list=String(env.AIR_SNATCHER_ADMIN_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+ const owner=String(env.OWNER_EMAIL||"").trim().toLowerCase();
+ return !!who.verified&&((owner&&who.email===owner)||list.includes(who.email));
+}
+function safeDestination(platform,value){
+ let u;try{u=new URL(value)}catch{return false}
+ if(u.protocol!=="https:"||u.username||u.password)return false;
+ const hosts={YouTube:["youtube.com","youtu.be"],Facebook:["facebook.com","fb.com"],Instagram:["instagram.com"],X:["x.com","twitter.com"],Twitch:["twitch.tv"],Reddit:["reddit.com"]};
+ return (hosts[platform]||[]).some(h=>u.hostname===h||u.hostname.endsWith("."+h));
+}
+async function wallet(db,userId){
+ await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(userId).run();
+ const w=await db.prepare("SELECT balance,held_balance,total_earned,total_spent FROM coin_wallets WHERE user_id=?").bind(userId).first();
+ const tx=await db.prepare("SELECT id,transaction_type,amount,balance_after,description,created_at FROM coin_transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 30").bind(userId).all();
+ return {wallet:w,transactions:tx.results||[]};
+}
+export async function onRequest({request,env}){
+ const url=new URL(request.url),route=url.pathname.replace(/^\/api\/rewards\/?/,"").replace(/\/$/,"");
+ try{
+  if(!env.AIR_SNATCHER_DB)return json({error:"D1 binding AIR_SNATCHER_DB is not configured."},503);
+  const who=await identityFrom(request,env),db=env.AIR_SNATCHER_DB;
+  await schema(db);
+  const user=await ensureUser(db,who);
+  const isAdmin=adminAllowed(who,env);
+  if(route==="wallet"&&request.method==="GET")return json(await wallet(db,user.id));
+  if(route==="accounts"&&request.method==="GET"){
+   const rows=await db.prepare("SELECT id,platform,handle,profile_url,status,created_at FROM social_accounts WHERE user_id=? ORDER BY platform").bind(user.id).all();
+   return json({accounts:rows.results||[],platforms});
+  }
+  if(route==="accounts"&&request.method==="POST"){
+   const b=await request.json().catch(()=>null),platform=safeText(b?.platform,20),handle=safeText(b?.handle,100),profile=safeText(b?.profile_url,500);
+   if(!platforms.includes(platform)||!handle||!safeDestination(platform,profile))return json({error:"Choose a supported platform and enter its official HTTPS profile URL."},400);
+   const aid=id();
+   await db.prepare("INSERT INTO social_accounts(id,user_id,platform,handle,profile_url) VALUES (?,?,?,?,?) ON CONFLICT(user_id,platform) DO UPDATE SET handle=excluded.handle,profile_url=excluded.profile_url,status='CONNECTED',updated_at=CURRENT_TIMESTAMP").bind(aid,user.id,platform,handle,profile).run();
+   return json({success:true,account:{platform,handle,profile_url:profile}},201);
+  }
+  if(route==="accounts"&&request.method==="DELETE"){
+   const platform=safeText(url.searchParams.get("platform"),20);
+   if(!platforms.includes(platform))return json({error:"Choose a supported platform."},400);
+   await db.prepare("DELETE FROM social_accounts WHERE user_id=? AND platform=?").bind(user.id,platform).run();
+   return json({success:true});
+  }
+  if(route==="tasks"&&request.method==="GET"){
+   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,CASE WHEN s.id IS NULL THEN 'AVAILABLE' ELSE s.status END AS user_status FROM reward_tasks t LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 ORDER BY t.created_at DESC").bind(user.id).all();
+   const settings=await db.prepare("SELECT category,display_name,active,default_timer_seconds FROM reward_category_settings").all();
+   return json({tasks:rows.results||[],categories:settings.results||[]});
+  }
+  const start=route.match(/^tasks\/([a-f0-9-]+)\/start$/);
+  if(start&&request.method==="POST"){
+   const task=await db.prepare("SELECT * FROM reward_tasks WHERE id=? AND active=1").bind(start[1]).first();
+   if(!task)return json({error:"Task is not available."},404);
+   const existing=await db.prepare("SELECT id,status,ready_at FROM reward_submissions WHERE task_id=? AND user_id=?").bind(task.id,user.id).first();
+   if(existing)return json({error:existing.status==="PENDING"?"This task is already awaiting review.": "This task has already been reviewed."},409);
+   const settings=await db.prepare("SELECT active FROM reward_category_settings WHERE category=?").bind(task.category).first();
+   if(!settings?.active)return json({error:"This task category is temporarily unavailable."},409);
+   const timer=Math.max(5,Math.min(3600,Number(task.timer_seconds)||30)),started=Date.now(),sid=id(),ready=new Date(started+timer*1000).toISOString();
+   await db.batch([
+    db.prepare("INSERT INTO reward_submissions(id,task_id,user_id,started_at,ready_at,reward_coins) VALUES (?,?,?,?,?,?)").bind(sid,task.id,user.id,new Date(started).toISOString(),ready,task.reward_coins),
+    db.prepare("INSERT INTO coin_escrow(id,submission_id,user_id,amount,status) VALUES (?,?,?,?,'HELD')").bind(id(),sid,user.id,task.reward_coins)
+   ]);
+   return json({submission_id:sid,ready_at:ready,timer_seconds:timer,destination_url:task.destination_url});
+  }
+  const submit=route.match(/^tasks\/([a-f0-9-]+)\/submit$/);
+  if(submit&&request.method==="POST"){
+   const sid=submit[1],s=await db.prepare("SELECT id,status,ready_at FROM reward_submissions WHERE id=? AND user_id=?").bind(sid,user.id).first();
+   if(!s)return json({error:"Task session not found."},404);
+   if(s.status!=="PENDING")return json({error:"This task has already been submitted."},409);
+   if(Date.now()<Date.parse(s.ready_at))return json({error:"The server-controlled task timer has not finished yet."},409);
+   await db.prepare("UPDATE reward_submissions SET submitted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='PENDING'").bind(sid,user.id).run();
+   return json({success:true,status:"PENDING",message:"Submitted for admin verification."});
+  }
+  if(route==="admin/tasks"&&request.method==="GET"){
+   if(!isAdmin)return json({error:"Admin access is not configured for this account."},403);
+   const rows=await db.prepare("SELECT id,title,category,platform,description,destination_url,reward_coins,timer_seconds,active,created_at FROM reward_tasks ORDER BY created_at DESC LIMIT 200").all();
+   const submissions=await db.prepare("SELECT s.id,s.task_id,s.user_id,u.email,t.title,t.platform,s.status,s.reward_coins,s.started_at,s.submitted_at,s.reviewed_at,s.review_reason FROM reward_submissions s JOIN users u ON u.id=s.user_id JOIN reward_tasks t ON t.id=s.task_id ORDER BY CASE s.status WHEN 'PENDING' THEN 0 ELSE 1 END,s.created_at DESC LIMIT 300").all();
+   return json({tasks:rows.results||[],submissions:submissions.results||[]});
+  }
+  if(route==="admin/tasks"&&request.method==="POST"){
+   if(!isAdmin)return json({error:"Admin access is not configured for this account."},403);
+   const b=await request.json().catch(()=>null),title=safeText(b?.title,120),category=safeText(b?.category,20),platform=safeText(b?.platform,20),description=safeText(b?.description,2000),destination=safeText(b?.destination_url,500),reward=Number(b?.reward_coins),timer=Number(b?.timer_seconds);
+   if(title.length<3||!categories.includes(category)||!platforms.includes(platform)||!safeDestination(platform,destination)||!Number.isSafeInteger(reward)||reward<1||reward>100000||!Number.isInteger(timer)||timer<5||timer>3600)return json({error:"Check task title, category, platform, official URL, reward and timer."},400);
+   const active=await db.prepare("SELECT active FROM reward_category_settings WHERE category=?").bind(category).first();
+   if(!active?.active)return json({error:"This task category is disabled."},409);
+   const tid=id();
+   await db.prepare("INSERT INTO reward_tasks(id,title,category,platform,description,destination_url,reward_coins,timer_seconds,created_by) VALUES (?,?,?,?,?,?,?,?,?)").bind(tid,title,category,platform,description,destination,reward,timer,who.email).run();
+   return json({success:true,task_id:tid},201);
+  }
+  const review=route.match(/^admin\/submissions\/([a-f0-9-]+)$/);
+  if(review&&request.method==="PUT"){
+   if(!isAdmin)return json({error:"Admin access is not configured for this account."},403);
+   const b=await request.json().catch(()=>null),status=safeText(b?.status,10),reason=safeText(b?.reason,500),s=await db.prepare("SELECT * FROM reward_submissions WHERE id=?").bind(review[1]).first();
+   if(!s||!["VALID","INVALID"].includes(status))return json({error:"Choose a valid submission and VALID or INVALID decision."},400);
+   if(s.status===status)return json({success:true,status,unchanged:true});
+   const w=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(s.user_id).first();
+   if(status==="VALID"){
+    if(s.status!=="PENDING")return json({error:"Only pending submissions can be approved."},409);
+    const balance=Number(w?.balance||0)+Number(s.reward_coins);
+    await db.batch([
+     db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(s.reward_coins,s.reward_coins,s.user_id),
+     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'TASK_REWARD',?,?,?,?)").bind(id(),s.user_id,s.reward_coins,balance,s.id,"Verified task reward"),
+     db.prepare("UPDATE reward_submissions SET status='VALID',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='AWARDED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(who.email,reason,s.id),
+     db.prepare("UPDATE coin_escrow SET status='AWARDED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id)
+    ]);
+   }else{
+    await db.batch([
+     db.prepare("UPDATE reward_submissions SET status='INVALID',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='RELEASED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(who.email,reason,s.id),
+     db.prepare("UPDATE coin_escrow SET status='RELEASED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id),
+     db.prepare("INSERT INTO fraud_records(id,user_id,submission_id,reason,severity) VALUES (?,?,?,?,?)").bind(id(),s.user_id,s.id,reason||"Task marked INVALID","REVIEW")
+    ]);
+   }
+   return json({success:true,status});
+  }
+  if(route==="admin/settings"&&request.method==="GET"){
+   if(!isAdmin)return json({error:"Admin access is not configured for this account."},403);
+   const settings=await db.prepare("SELECT * FROM reward_settings WHERE id=1").first(),cats=await db.prepare("SELECT * FROM reward_category_settings ORDER BY category").all();
+   return json({settings,categories:cats.results||[]});
+  }
+  if(route==="admin/settings"&&request.method==="PUT"){
+   if(!isAdmin)return json({error:"Admin access is not configured for this account."},403);
+   const b=await request.json().catch(()=>null),bonus=Number(b?.signup_bonus),timer=Number(b?.default_timer_seconds),rate=Number(b?.coin_rate);
+   if(!Number.isInteger(bonus)||bonus<0||bonus>100000||!Number.isInteger(timer)||timer<5||timer>3600||!Number.isFinite(rate)||rate<=0||rate>1000)return json({error:"Invalid reward settings."},400);
+   await db.prepare("UPDATE reward_settings SET signup_bonus=?,default_timer_seconds=?,coin_rate=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").bind(bonus,timer,rate).run();
+   if(Array.isArray(b.categories))for(const c of b.categories){if(!categories.includes(c.category))continue;await db.prepare("UPDATE reward_category_settings SET active=?,default_timer_seconds=?,updated_at=CURRENT_TIMESTAMP WHERE category=?").bind(c.active===false?0:1,Math.max(5,Math.min(3600,Number(c.default_timer_seconds)||timer)),c.category).run()}
+   return json({success:true});
+  }
+  return json({error:"Rewards API route not found."},404);
+ }catch(e){
+  const m=e.message||"SERVER_ERROR",status=m==="AUTH_REQUIRED"||m==="INVALID_TOKEN"?401:m==="ACCOUNT_SUSPENDED"?403:500;
+  return json({error:m==="AUTH_REQUIRED"?"Please sign in again.":m==="INVALID_TOKEN"?"Your session is invalid or expired.":m==="TOKEN_VERIFY_UNAVAILABLE"?"Authentication verification is temporarily unavailable.":m==="ACCOUNT_SUSPENDED"?"This account is suspended.":m==="ACCOUNT_NOT_FOUND"?"Account profile not found.":m},status);
+ }
+}
