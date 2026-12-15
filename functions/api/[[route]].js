@@ -81,7 +81,7 @@ export async function onRequest(context){
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -132,14 +132,20 @@ export async function onRequest(context){
     const usage=await db.prepare("SELECT facility_key,access_state,COUNT(*) AS accounts,SUM(used_units) AS total_used FROM facility_usage GROUP BY facility_key,access_state ORDER BY facility_key").all();
     return json({policies:policies.results||[],usage:usage.results||[]});
    }
+   if(route==="primary-admin/audit"&&request.method==="GET"){
+    const rows=await db.prepare("SELECT a.id,a.actor_id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.email AS actor_email FROM activity_log a LEFT JOIN users u ON u.id=a.actor_id WHERE a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED') ORDER BY a.created_at DESC LIMIT 100").all();
+    return json({events:rows.results||[]});
+   }
    if(route==="primary-admin/usage-policy"&&request.method==="PUT"){
     const body=await request.json().catch(()=>null),key=String(body?.facility_key||"");
     if(!body||!["campaigns","tasks"].includes(key))return json({error:"Choose a supported facility."},400);
     const enabled=body.enabled===true?1:0,autoPause=body.auto_pause===true?1:0;
     const windowSeconds=Number(body.window_seconds),maxUnits=Number(body.max_units);
+    const previous=await db.prepare("SELECT enabled,window_seconds,max_units,auto_pause FROM usage_policies WHERE facility_key=?").bind(key).first();
     if(!Number.isInteger(windowSeconds)||windowSeconds<60||windowSeconds>2678400)return json({error:"Usage window must be between 60 seconds and 31 days."},400);
     if(!Number.isInteger(maxUnits)||maxUnits<0||maxUnits>1000000000)return json({error:"Limit must be a whole number from 0 upward."},400);
     await db.prepare("INSERT INTO usage_policies (facility_key,enabled,window_seconds,max_units,auto_pause,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(facility_key) DO UPDATE SET enabled=excluded.enabled,window_seconds=excluded.window_seconds,max_units=excluded.max_units,auto_pause=excluded.auto_pause,updated_at=CURRENT_TIMESTAMP").bind(key,enabled,windowSeconds,maxUnits,autoPause).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"USAGE_POLICY_UPDATED","USAGE_POLICY",key,JSON.stringify({before:previous||null,after:{enabled,window_seconds:windowSeconds,max_units:maxUnits,auto_pause:autoPause}})).run();
     return json({success:true});
    }
    if(route==="primary-admin/users"&&request.method==="GET"){
@@ -198,9 +204,11 @@ export async function onRequest(context){
     const allowed=["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
     if(!body||!allowed.includes(key)||name.length<2||name.length>60)return json({error:"Invalid plan details."},400);
     const limits=body.limits;
+    const previous=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(key).first();
     if(!limits||typeof limits!=="object"||Array.isArray(limits)||Object.keys(limits).length>30)return json({error:"Plan limits must be a valid settings object."},400);
     for(const [k,v] of Object.entries(limits))if(!/^[a-z0-9_]{2,40}$/.test(k)||!Number.isInteger(v)||v<0||v>1000000000)return json({error:"Each plan limit must be a whole number from 0 upward."},400);
     await db.prepare("UPDATE plan_catalog SET display_name=?,limits_json=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE plan_key=?").bind(name,JSON.stringify(limits),body.active===false?0:1,key).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"PLAN_SETTINGS_UPDATED","PLAN",key,JSON.stringify({before:previous||null,after:{display_name:name,limits,active:body.active===false?0:1}})).run();
     return json({success:true});
    }
    return json({error:"Method not allowed."},405);
