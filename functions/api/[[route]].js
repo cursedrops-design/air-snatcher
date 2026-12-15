@@ -68,7 +68,7 @@ export async function onRequest(context){
   if(route==="bootstrap"&&request.method==="POST"){
    await db.prepare("INSERT OR IGNORE INTO users (id,email,display_name,role,status) VALUES (?,?,?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
   }
-  const user=await db.prepare("SELECT id,email,display_name,role,status,created_at FROM users WHERE id=?").bind(identity.id).first();
+  const user=await db.prepare("SELECT id,email,display_name,role,status,plan_key,created_at FROM users WHERE id=?").bind(identity.id).first();
   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
   if(identity.emailVerified&&identity.email&&identity.email!==user.email){
    try{await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();user.email=identity.email;}
