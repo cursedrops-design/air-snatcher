@@ -4,6 +4,12 @@ const validDateOnly=value=>{if(typeof value!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 let certCache={value:null,expires:0};
 let profileSchemaReady=false;
+let userCompatibilitySchemaReady=false;
+async function ensureUserCompatibilitySchema(db){
+ if(userCompatibilitySchemaReady)return;
+ try{await db.prepare("ALTER TABLE users ADD COLUMN updated_at TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+ userCompatibilitySchemaReady=true;
+}
 async function ensureProfileSchema(db){if(profileSchemaReady)return;try{await db.prepare("ALTER TABLE users ADD COLUMN username TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL").run();profileSchemaReady=true;}
 let usageProtectionSchemaReady=false;
 async function ensureUsageProtectionSchema(db){
@@ -94,10 +100,11 @@ export async function onRequest(context){
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
+  await ensureUserCompatibilitySchema(db);
   await ensureUsageProtectionSchema(db);
   if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
   if(route==="bootstrap"&&request.method==="POST"){
-   await db.prepare("INSERT OR IGNORE INTO users (id,email,display_name,role,status) VALUES (?,?,?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
+   await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
   }
   const user=await db.prepare("SELECT id,email,display_name,role,status,plan_key,created_at FROM users WHERE id=?").bind(identity.id).first();
   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
