@@ -103,11 +103,24 @@ export async function onRequest(context){
   }
   const campaignStatusMatch=route.match(/^campaigns\/([a-f0-9-]+)$/);
   if(campaignStatusMatch&&request.method==="PATCH"){
-   const campaignId=campaignStatusMatch[1],body=await request.json().catch(()=>null),status=body?.status;
-   if(!["DRAFT","ACTIVE","PAUSED","COMPLETED","ARCHIVED"].includes(status))return json({error:"Invalid campaign status."},400);
-   const result=await db.prepare("UPDATE campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(status,campaignId,user.id).run();
-   if(!result.meta?.changes)return json({error:"Campaign not found."},404);
-   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_STATUS_UPDATED","CAMPAIGN",campaignId,JSON.stringify({status})).run();
+   const campaignId=campaignStatusMatch[1],body=await request.json().catch(()=>null);
+   if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
+   const current=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
+   if(!current)return json({error:"Campaign not found."},404);
+   if(body.status!==undefined){
+    if(!["DRAFT","ACTIVE","PAUSED","COMPLETED","ARCHIVED"].includes(body.status))return json({error:"Invalid campaign status."},400);
+    await db.prepare("UPDATE campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(body.status,campaignId,user.id).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_STATUS_UPDATED","CAMPAIGN",campaignId,JSON.stringify({status:body.status})).run();
+   }else{
+    const name=String(body.name??current.name).trim(),objective=String(body.objective??current.objective??"").trim();
+    const channels=Array.isArray(body.channels)?[...new Set(body.channels.map(x=>String(x).trim()).filter(x=>["YouTube","Facebook","Instagram","X","Twitch","Reddit","Other"].includes(x)))]:JSON.parse(current.channels_json||"[]");
+    const start=body.start_date!==undefined?(body.start_date||null):current.start_date,end=body.end_date!==undefined?(body.end_date||null):current.end_date;
+    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
+    if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
+    if(start&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(start)||end&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
+    await db.prepare("UPDATE campaigns SET name=?,objective=?,channels_json=?,start_date=?,end_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(name,objective,JSON.stringify(channels),start,end,campaignId,user.id).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_UPDATED","CAMPAIGN",campaignId,JSON.stringify({name})).run();
+   }
    const campaign=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
    return json({campaign});
   }
@@ -116,11 +129,22 @@ export async function onRequest(context){
    const campaignId=taskMatch[1],taskId=taskMatch[2];
    const owned=await db.prepare("SELECT id FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
    if(!owned)return json({error:"Campaign not found."},404);
-   const body=await request.json().catch(()=>null),status=body?.status;
-   if(!["TODO","IN_PROGRESS","DONE"].includes(status))return json({error:"Invalid task status."},400);
-   const result=await db.prepare("UPDATE campaign_tasks SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND campaign_id=?").bind(status,taskId,campaignId).run();
-   if(!result.meta?.changes)return json({error:"Task not found."},404);
-   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_UPDATED","CAMPAIGN_TASK",taskId,JSON.stringify({campaign_id:campaignId,status})).run();
+   const body=await request.json().catch(()=>null);
+   if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
+   const current=await db.prepare("SELECT id,title,description,status,due_date FROM campaign_tasks WHERE id=? AND campaign_id=?").bind(taskId,campaignId).first();
+   if(!current)return json({error:"Task not found."},404);
+   if(body.status!==undefined){
+    if(!["TODO","IN_PROGRESS","DONE"].includes(body.status))return json({error:"Invalid task status."},400);
+    await db.prepare("UPDATE campaign_tasks SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND campaign_id=?").bind(body.status,taskId,campaignId).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_UPDATED","CAMPAIGN_TASK",taskId,JSON.stringify({campaign_id:campaignId,status:body.status})).run();
+   }else{
+    const title=String(body.title??current.title).trim(),description=String(body.description??current.description??"").trim(),due=body.due_date!==undefined?(body.due_date||null):current.due_date;
+    if(title.length<2||title.length>120)return json({error:"Task title must be between 2 and 120 characters."},400);
+    if(description.length>3000)return json({error:"Task description is too long."},400);
+    if(due&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(due))return json({error:"Please provide a valid due date."},400);
+    await db.prepare("UPDATE campaign_tasks SET title=?,description=?,due_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND campaign_id=?").bind(title,description,due,taskId,campaignId).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_EDITED","CAMPAIGN_TASK",taskId,JSON.stringify({campaign_id:campaignId,title})).run();
+   }
    const task=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE id=?").bind(taskId).first();
    return json({task});
   }
