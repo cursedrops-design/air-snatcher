@@ -45,27 +45,34 @@ function makeUsername(identity){const base=(identity.name||identity.email.split(
 async function firebaseUser(request,env){
  const auth=request.headers.get("Authorization")||"";
  if(!auth.startsWith("Bearer "))throw new Error("AUTH_REQUIRED");
- const token=auth.slice(7),parts=token.split(".");
- if(parts.length!==3)throw new Error("INVALID_TOKEN");
- const decode=s=>JSON.parse(atob(s.replace(/-/g,"+").replace(/_/g,"/")));
- const header=decode(parts[0]),claims=decode(parts[1]);
- const now=Math.floor(Date.now()/1000),project=env.FIREBASE_PROJECT_ID;
- if(!project||claims.aud!==project||claims.iss!==`https://securetoken.google.com/${project}`||!claims.sub||claims.exp<=now||claims.iat>now||claims.auth_time>now)throw new Error("INVALID_TOKEN");
- if(header.alg!=="RS256"||!header.kid)throw new Error("INVALID_TOKEN");
- if(Date.now()>certCache.expires){
-  const res=await fetch("https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com");
-  if(!res.ok)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
-  const cacheControl=res.headers.get("cache-control")||"",maxAge=Number((cacheControl.match(/max-age=(\d+)/)||[])[1]||3600);
-  certCache={value:await res.json(),expires:Date.now()+Math.min(maxAge,3600)*1000};
- }
- const cert=certCache.value?.[header.kid];if(!cert)throw new Error("INVALID_TOKEN");
- const pem=cert.replace(/-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s/g,"");
- const der=Uint8Array.from(atob(pem),c=>c.charCodeAt(0));
- const x509=await crypto.subtle.importKey("spki",await extractSpki(der),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]).catch(()=>null);
- if(!x509)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
- const data=new TextEncoder().encode(parts[0]+"."+parts[1]),sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
- if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",x509,sig,data))throw new Error("INVALID_TOKEN");
- return {id:claims.sub,email:(claims.email||"").toLowerCase(),emailVerified:claims.email_verified===true,name:claims.name||""};
+ const token=auth.slice(7);
+ if(!token||token.length>10000)throw new Error("INVALID_TOKEN");
+ const project=env.FIREBASE_PROJECT_ID,apiKey=env.FIREBASE_API_KEY;
+ if(!project||!apiKey)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
+ // Ask Firebase Authentication itself to validate the ID token. This avoids
+ // relying on custom X.509 parsing or outbound certificate-cache behavior.
+ let response;
+ try{
+  response=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(apiKey),{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({idToken:token})
+  });
+ }catch(e){throw new Error("TOKEN_VERIFY_UNAVAILABLE");}
+ if(response.status===400||response.status===401)throw new Error("INVALID_TOKEN");
+ if(!response.ok)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
+ let data;
+ try{data=await response.json();}catch(e){throw new Error("TOKEN_VERIFY_UNAVAILABLE");}
+ const account=Array.isArray(data.users)?data.users[0]:null;
+ if(!account||!account.localId||account.disabled===true)throw new Error("INVALID_TOKEN");
+ // The ID token must belong to this Firebase project; verify its audience too.
+ try{
+  const parts=token.split(".");
+  if(parts.length!==3)throw new Error();
+  const payload=JSON.parse(atob(parts[1].replace(/-/g,"+").replace(/_/g,"/")));
+  if(payload.aud!==project||payload.iss!==`https://securetoken.google.com/${project}`||payload.sub!==account.localId)throw new Error();
+ }catch(e){throw new Error("INVALID_TOKEN");}
+ return {id:account.localId,email:(account.email||"").toLowerCase(),emailVerified:account.emailVerified===true,name:account.displayName||""};
 }
 async function extractSpki(der){
  // Locate the SubjectPublicKeyInfo sequence inside the X.509 certificate.
