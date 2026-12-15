@@ -35,13 +35,13 @@ async function extractSpki(der){
  return der.slice(spki.start,spki.end);
 }
 export async function onRequest(context){
- const {request,env}=context,url=new URL(request.url),route=url.pathname.replace(/^\\/api\\/?/,"").replace(/\\/$/,"");
+ const {request,env}=context,url=new URL(request.url),route=url.pathname.replace(/^\/api\/?/,"").replace(/\/$/,"");
  if(request.method==="GET"&&route==="config"){
   const firebase={apiKey:env.FIREBASE_API_KEY,authDomain:env.FIREBASE_AUTH_DOMAIN,projectId:env.FIREBASE_PROJECT_ID,appId:env.FIREBASE_APP_ID,messagingSenderId:env.FIREBASE_MESSAGING_SENDER_ID,storageBucket:env.FIREBASE_STORAGE_BUCKET};
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
- if(!["me","bootstrap","campaigns"].includes(route)&&!/^campaigns\\/[a-f0-9-]+(?:\\/tasks)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -65,14 +65,14 @@ export async function onRequest(context){
    const start=body.start_date?String(body.start_date):null,end=body.end_date?String(body.end_date):null;
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
-   if(start&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(start)||end&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
+   if(start&&!/^\d{4}-\d{2}-\d{2}$/.test(start)||end&&!/^\d{4}-\d{2}-\d{2}$/.test(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
    const id=crypto.randomUUID();
    await db.prepare("INSERT INTO campaigns (id,owner_id,name,objective,channels_json,status,start_date,end_date) VALUES (?,?,?,?,?,'DRAFT',?,?)").bind(id,user.id,name,objective,JSON.stringify(channels),start,end).run();
    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_CREATED","CAMPAIGN",id,JSON.stringify({name})).run();
    const campaign=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(id,user.id).first();
    return json({campaign},201);
   }
-  const match=route.match(/^campaigns\\/([a-f0-9-]+)(\\/tasks)?$/),campaignId=match?.[1];
+  const match=route.match(/^campaigns\/([a-f0-9-]+)(\/tasks)?$/),campaignId=match?.[1];
   if(campaignId){
    const campaign=await db.prepare("SELECT id FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
    if(!campaign)return json({error:"Campaign not found."},404);
@@ -86,7 +86,7 @@ export async function onRequest(context){
     const title=String(body.title||"").trim(),description=String(body.description||"").trim(),due=body.due_date?String(body.due_date):null;
     if(title.length<2||title.length>120)return json({error:"Task title must be between 2 and 120 characters."},400);
     if(description.length>3000)return json({error:"Task description is too long."},400);
-    if(due&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(due))return json({error:"Please provide a valid due date."},400);
+    if(due&&!/^\d{4}-\d{2}-\d{2}$/.test(due))return json({error:"Please provide a valid due date."},400);
     const id=crypto.randomUUID();
     await db.prepare("INSERT INTO campaign_tasks (id,campaign_id,title,description,status,due_date) VALUES (?,?,?,?,'TODO',?)").bind(id,campaignId,title,description,due).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_CREATED","CAMPAIGN_TASK",id,JSON.stringify({campaign_id:campaignId,title})).run();
