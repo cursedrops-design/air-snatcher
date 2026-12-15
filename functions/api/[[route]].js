@@ -81,7 +81,7 @@ export async function onRequest(context){
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/entitlement"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/entitlement"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -145,6 +145,16 @@ export async function onRequest(context){
    if(route==="primary-admin/users"&&request.method==="GET"){
     const rows=await db.prepare("SELECT u.id,u.email,u.display_name,u.created_at,COALESCE(e.plan_key,u.plan_key,'FREE') AS plan_key,COALESCE(p.display_name,'Free') AS plan_name,COALESCE(e.status,'ACTIVE') AS entitlement_status,e.starts_at,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=COALESCE(e.plan_key,u.plan_key,'FREE') WHERE u.role='USER' ORDER BY u.created_at DESC LIMIT 200").all();
     return json({users:rows.results||[]});
+   }
+   if(route==="primary-admin/user-details"&&request.method==="GET"){
+    const targetId=String(url.searchParams.get("user_id")||"").trim();
+    if(!targetId||targetId.length>128)return json({error:"A valid user ID is required."},400);
+    const target=await db.prepare("SELECT u.id,u.email,u.display_name,u.status AS account_status,u.created_at,COALESCE(e.plan_key,u.plan_key,'FREE') AS plan_key,COALESCE(p.display_name,'Free') AS plan_name,COALESCE(e.status,'ACTIVE') AS entitlement_status,e.starts_at,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=COALESCE(e.plan_key,u.plan_key,'FREE') WHERE u.id=? AND u.role='USER'").bind(targetId).first();
+    if(!target)return json({error:"User account not found."},404);
+    const stats=await db.prepare("SELECT COUNT(DISTINCT c.id) AS campaigns,COUNT(t.id) AS tasks,SUM(CASE WHEN t.status='DONE' THEN 1 ELSE 0 END) AS completed_tasks,SUM(CASE WHEN t.id IS NOT NULL AND t.status<>'DONE' THEN 1 ELSE 0 END) AS open_tasks FROM campaigns c LEFT JOIN campaign_tasks t ON t.campaign_id=c.id WHERE c.owner_id=?").bind(targetId).first();
+    const campaigns=await db.prepare("SELECT c.id,c.name,c.status,c.created_at,COUNT(t.id) AS task_count,SUM(CASE WHEN t.status='DONE' THEN 1 ELSE 0 END) AS completed_task_count FROM campaigns c LEFT JOIN campaign_tasks t ON t.campaign_id=c.id WHERE c.owner_id=? GROUP BY c.id,c.name,c.status,c.created_at ORDER BY c.created_at DESC LIMIT 100").bind(targetId).all();
+    const facilities=await db.prepare("SELECT facility_key,window_start,used_units,limit_units,access_state,pause_reason,updated_at FROM facility_usage WHERE user_id=? ORDER BY updated_at DESC LIMIT 50").bind(targetId).all();
+    return json({user:target,stats:{campaigns:Number(stats?.campaigns||0),tasks:Number(stats?.tasks||0),completed_tasks:Number(stats?.completed_tasks||0),open_tasks:Number(stats?.open_tasks||0)},campaigns:campaigns.results||[],facilities:facilities.results||[]});
    }
    if(route==="primary-admin/entitlement"&&request.method==="PUT"){
     const body=await request.json().catch(()=>null),userId=String(body?.user_id||""),planKey=String(body?.plan_key||""),status=String(body?.status||"ACTIVE"),expiresRaw=body?.expires_at;
