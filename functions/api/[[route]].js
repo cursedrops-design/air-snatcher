@@ -26,7 +26,7 @@ async function firebaseUser(request,env){
  if(!x509)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
  const data=new TextEncoder().encode(parts[0]+"."+parts[1]),sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",x509,sig,data))throw new Error("INVALID_TOKEN");
- return {id:claims.sub,email:(claims.email||"").toLowerCase(),name:claims.name||""};
+ return {id:claims.sub,email:(claims.email||"").toLowerCase(),emailVerified:claims.email_verified===true,name:claims.name||""};
 }
 async function extractSpki(der){
  // Locate the SubjectPublicKeyInfo sequence inside the X.509 certificate.
@@ -54,6 +54,10 @@ export async function onRequest(context){
   }
   const user=await db.prepare("SELECT id,email,display_name,role,status,created_at FROM users WHERE id=?").bind(identity.id).first();
   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
+  if(identity.emailVerified&&identity.email&&identity.email!==user.email){
+   try{await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();user.email=identity.email;}
+   catch(e){if(/unique/i.test(e.message||""))return json({error:"This verified email address is already linked to another account. Contact support."},409);throw e;}
+  }
   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
   if(route==="me"&&request.method==="GET"||route==="bootstrap"&&request.method==="POST")return json({user});
   if(route==="profile"&&request.method==="GET"){
