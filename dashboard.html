@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f3f0"><title>Workspace | Air Snatcher</title>
+<link rel="icon" href="/as-logo.webp" type="image/webp">
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f4f3f0;color:#202124;font-family:Inter,ui-sans-serif,system-ui}
+.panel{background:#fff;border:1px solid #e7e5e0;border-radius:18px;box-shadow:0 8px 28px #28201608}
+.brand{font-weight:900;letter-spacing:.08em}.accent{color:#ef681f}.navlink{display:block;padding:11px 13px;border-radius:10px;color:#66615b;font-size:14px}.navlink.active{background:#fff0e6;color:#c84c0c;font-weight:750}
+</style>
+</head>
+<body>
+<div class="min-h-screen md:flex">
+<aside class="w-full md:w-64 bg-white border-r border-stone-200 p-5 md:min-h-screen">
+<a href="/" class="flex items-center gap-3 mb-9"><img src="/as-logo.webp" class="w-10 h-10 object-contain" alt="Air Snatcher"><span class="brand">AIR <span class="accent">SNATCHER</span><small class="block text-[10px] tracking-[.18em] text-stone-400 font-semibold">BUSINESS WORKSPACE</small></span></a>
+<div class="text-[10px] font-bold tracking-[.2em] text-stone-400 mb-2">WORKSPACE</div>
+<nav><a class="navlink active" href="/dashboard.html">Overview</a><a class="navlink" href="#campaigns">Campaigns</a><a class="navlink" href="#activity">Activity</a><a class="navlink" href="#settings">Account settings</a></nav>
+<div class="mt-10 text-xs text-stone-400 leading-6">Campaign planning and team tools will appear here as they are connected to your account.</div>
+</aside>
+<main class="flex-1 p-5 md:p-10 max-w-6xl">
+<header class="flex flex-wrap items-center justify-between gap-4 mb-9"><div><div class="text-xs uppercase tracking-[.2em] text-stone-400 font-bold">Your workspace</div><h1 class="text-3xl font-black mt-2">Overview</h1><p class="text-sm text-stone-500 mt-1">Your Air Snatcher account at a glance.</p></div><button id="signOut" class="border border-stone-300 bg-white rounded-xl px-4 py-2 text-sm font-semibold hover:bg-stone-50">Sign out</button></header>
+<div id="notice" class="panel p-5 text-sm text-stone-600">Loading your secure account…</div>
+<section id="workspace" class="hidden">
+<div class="panel p-6 mb-6"><div class="text-xs uppercase tracking-widest text-stone-400 font-bold">Signed in as</div><div id="displayName" class="text-2xl font-bold mt-2">—</div><div id="email" class="text-sm text-stone-500 mt-1">—</div><div class="mt-4 flex flex-wrap gap-2"><span id="role" class="rounded-full bg-stone-100 px-3 py-1 text-xs font-bold text-stone-600">USER</span><span id="status" class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">ACTIVE</span></div></div>
+<div class="grid md:grid-cols-2 gap-5">
+<div id="campaigns" class="panel p-6"><div class="text-xs uppercase tracking-widest text-stone-400 font-bold">Campaigns</div><h2 class="text-xl font-bold mt-3">Campaign workspace</h2><p class="text-sm text-stone-500 mt-2 leading-6">Your campaigns will be listed here once campaign management is connected to the backend.</p></div>
+<div id="activity" class="panel p-6"><div class="text-xs uppercase tracking-widest text-stone-400 font-bold">Activity</div><h2 class="text-xl font-bold mt-3">Recent activity</h2><p class="text-sm text-stone-500 mt-2 leading-6">Account and campaign activity will appear here when activity endpoints are available.</p></div>
+</div>
+<div id="settings" class="text-xs text-stone-400 mt-7">Account settings · Secure sign-in provided by Firebase.</div>
+</section>
+</main></div>
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import{getAuth,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+const $=id=>document.getElementById(id);let auth;
+$("signOut").addEventListener("click",async()=>{if(auth){await signOut(auth);location.replace("/login.html")}});
+async function load(u){try{const token=await u.getIdToken();const r=await fetch("/api/me",{headers:{Authorization:"Bearer "+token,Accept:"application/json"}});const d=await r.json();if(!r.ok)throw Error(d.error||"Unable to load account.");const p=d.user;if(p.role!=="USER"){location.replace("/admin.html");return}
+$("displayName").textContent=p.display_name||u.displayName||"Welcome";$("email").textContent=p.email||u.email||"";$("role").textContent=p.role;$("status").textContent=p.status;$("notice").classList.add("hidden");$("workspace").classList.remove("hidden");
+}catch(e){$("notice").textContent=e.message;if(/sign in|session|invalid token/i.test(e.message))setTimeout(()=>location.replace("/login.html"),1200)}}
+try{const r=await fetch("/api/config");const c=await r.json();if(!r.ok||!c.firebase?.apiKey)throw Error("Account sign-in is temporarily unavailable.");auth=getAuth(initializeApp(c.firebase));onAuthStateChanged(auth,u=>{if(!u){location.replace("/login.html");return}load(u)})}catch(e){$("notice").textContent=e.message}
+</script>
+</body></html>
