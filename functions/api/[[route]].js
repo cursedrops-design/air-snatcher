@@ -41,7 +41,7 @@ export async function onRequest(context){
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
- if(!["me","bootstrap","campaigns"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns","activity"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -53,6 +53,10 @@ export async function onRequest(context){
   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
   if(route==="me"&&request.method==="GET"||route==="bootstrap"&&request.method==="POST")return json({user});
   if(user.role!=="USER")return json({error:"This workspace action is not available for this account role."},403);
+  if(route==="activity"&&request.method==="GET"){
+   const rows=await db.prepare("SELECT id,action,entity_type,entity_id,details_json,created_at FROM activity_log WHERE actor_id=? ORDER BY created_at DESC LIMIT 30").bind(user.id).all();
+   return json({activity:rows.results||[]});
+  }
   if(route==="campaigns"&&request.method==="GET"){
    const rows=await db.prepare("SELECT c.id,c.name,c.objective,c.channels_json,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count FROM campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all();
    return json({campaigns:rows.results||[]});
