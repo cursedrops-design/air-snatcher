@@ -96,6 +96,7 @@ export async function onRequest(context){
    try{await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();user.email=identity.email;}
    catch(e){if(/unique/i.test(e.message||""))return json({error:"This verified email address is already linked to another account. Contact support."},409);throw e;}
   }
+  if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
   if(route==="primary-admin/bootstrap"&&request.method==="POST"){
    const configuredEmail=String(env.OWNER_EMAIL||"").trim().toLowerCase();
    const suppliedSecret=request.headers.get("X-Owner-Bootstrap-Secret")||"";
@@ -104,7 +105,6 @@ export async function onRequest(context){
    await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id,identity.email).run();
    return json({success:true,primary_admin:{email:identity.email,status:"ACTIVE"}});
   }
-  if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
   if(route==="me"&&request.method==="GET"){const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();return json({user:{...user,is_primary_super_admin:!!owner}});}
   if(route==="bootstrap"&&request.method==="POST")return json({user});
   if(route==="profile"&&request.method==="GET"){
