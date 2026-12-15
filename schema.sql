@@ -41,4 +41,41 @@ CREATE TABLE IF NOT EXISTS activity_log (
   details_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_activity_actor ON activity_log(actor_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_activity_actor ON activity_log(actor_id, created_at DESC);\n\n
+-- Additive plan and usage-protection foundation. Safe to apply to an existing D1 database.
+ALTER TABLE users ADD COLUMN plan_key TEXT NOT NULL DEFAULT 'FREE';
+CREATE TABLE IF NOT EXISTS plan_catalog (
+  plan_key TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  limits_json TEXT NOT NULL DEFAULT '{}',
+  active INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS user_entitlements (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  plan_key TEXT NOT NULL DEFAULT 'FREE',
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','PENDING','EXPIRED','SUSPENDED')),
+  starts_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS usage_policies (
+  facility_key TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  window_seconds INTEGER NOT NULL DEFAULT 86400,
+  max_units INTEGER NOT NULL DEFAULT 0,
+  auto_pause INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS facility_usage (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  facility_key TEXT NOT NULL,
+  window_start TEXT NOT NULL,
+  used_units INTEGER NOT NULL DEFAULT 0,
+  limit_units INTEGER NOT NULL DEFAULT 0,
+  access_state TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (access_state IN ('ACTIVE','PAUSED')),
+  pause_reason TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, facility_key, window_start)
+);
+CREATE INDEX IF NOT EXISTS idx_facility_usage_state ON facility_usage(user_id, access_state);
