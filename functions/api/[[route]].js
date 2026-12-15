@@ -1,3 +1,4 @@
+const validDateOnly=value=>{if(typeof value!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;const d=new Date(value+"T00:00:00.000Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value;};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 let certCache={value:null,expires:0};
 let profileSchemaReady=false;
@@ -164,7 +165,7 @@ export async function onRequest(context){
     const title=String(body.title??current.title).trim(),description=String(body.description??current.description??"").trim(),due=body.due_date!==undefined?(body.due_date||null):current.due_date;
     if(title.length<2||title.length>120)return json({error:"Task title must be between 2 and 120 characters."},400);
     if(description.length>3000)return json({error:"Task description is too long."},400);
-    if(due&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(due))return json({error:"Please provide a valid due date."},400);
+    if(due&&!validDateOnly(due))return json({error:"Please provide a valid due date."},400);
     await db.prepare("UPDATE campaign_tasks SET title=?,description=?,due_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND campaign_id=?").bind(title,description,due,taskId,campaignId).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_EDITED","CAMPAIGN_TASK",taskId,JSON.stringify({campaign_id:campaignId,title})).run();
    }
