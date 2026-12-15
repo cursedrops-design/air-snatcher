@@ -121,9 +121,9 @@ export async function onRequest(context){
    await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id,identity.email).run();
    return json({success:true,primary_admin:{email:identity.email,status:"ACTIVE"}});
   }
-  if(route==="me"&&request.method==="GET"){const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();const staff=await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();return json({user:{...user,is_owner:!!owner,is_primary_super_admin:!!owner,staff_role:staff?.status==='ACTIVE'?staff.role:null,staff_permissions:staff?.status==='ACTIVE'?JSON.parse(staff.permissions_json||'[]'):[]}});}
+  if(route==="me"&&request.method==="GET"){const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();const staff=await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();return json({user:{...user,is_owner:!!owner,is_primary_super_admin:!!owner,staff_role:staff?.role||null,staff_status:staff?.status||null,staff_permissions:staff?.status==='ACTIVE'?JSON.parse(staff.permissions_json||'[]'):[]}});}
   // Staff identities use the dedicated staff workspace, never standard user workspace APIs.
-  if(!route.startsWith("primary-admin/")){const staffOnly=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();if(staffOnly)return json({error:"Staff accounts must use the staff workspace. User workspace access is separate."},403);}
+  if(!route.startsWith("primary-admin/")){const staffOnly=await db.prepare("SELECT user_id,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();if(staffOnly)return json({error:staffOnly.status==="ACTIVE"?"Staff accounts must use the staff workspace. User workspace access is separate.":"This staff account is suspended. Contact the Primary Owner."},403);}
   if(route==="bootstrap"&&request.method==="POST")return json({user});
   if(route==="profile"&&request.method==="GET"){
    let profile=user;
