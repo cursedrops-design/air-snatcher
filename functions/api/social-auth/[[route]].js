@@ -90,7 +90,8 @@ async function providerFetch(db,provider,url,options){
  const resetRaw=response.headers.get("Ratelimit-Reset")??response.headers.get("X-Ratelimit-Reset");
  const remaining=remainingRaw===null?null:Number(remainingRaw),reset=resetRaw===null?null:Number(resetRaw);
  if(remaining!==null&&Number.isFinite(remaining)&&remaining<=0){
-  if(reset!==null&&Number.isFinite(reset)&&reset>now)pauseUntil=Math.min(reset,now+2592000);
+  if(provider==="reddit"&&reset!==null&&Number.isFinite(reset)&&reset>0)pauseUntil=now+Math.min(2592000,reset);
+  else if(reset!==null&&Number.isFinite(reset)&&reset>now)pauseUntil=Math.min(reset,now+2592000);
   pauseReason="Provider rate-limit remaining reached zero. "+(pauseUntil?"Paused until the provider reset time.":"Paused because reset time was not confirmed.");
  }
  const metaUsage=response.headers.get("X-App-Usage");
