@@ -25,6 +25,7 @@ async function schema(db){
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_coin_signup_bonus_once ON coin_transactions(user_id,transaction_type) WHERE transaction_type='SIGNUP_BONUS'",
  "CREATE TABLE IF NOT EXISTS social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'CONNECTED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))",
  "CREATE TABLE IF NOT EXISTS reward_tasks (id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,platform TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',destination_url TEXT NOT NULL,reward_coins INTEGER NOT NULL CHECK(reward_coins>0),timer_seconds INTEGER NOT NULL DEFAULT 30,active INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE INDEX IF NOT EXISTS idx_reward_tasks_campaign ON reward_tasks(campaign_id,active,created_at DESC)",
  "CREATE INDEX IF NOT EXISTS idx_reward_tasks_active ON reward_tasks(active,category,created_at DESC)",
  "CREATE TABLE IF NOT EXISTS reward_submissions (id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES reward_tasks(id),user_id TEXT NOT NULL REFERENCES users(id),status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','VALID','INVALID')),started_at TEXT NOT NULL,ready_at TEXT NOT NULL,submitted_at TEXT,reviewed_at TEXT,reviewed_by TEXT,review_reason TEXT NOT NULL DEFAULT '',reward_coins INTEGER NOT NULL,escrow_status TEXT NOT NULL DEFAULT 'HELD' CHECK(escrow_status IN ('HELD','RELEASED','AWARDED','REVERSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(task_id,user_id))",
  "CREATE INDEX IF NOT EXISTS idx_reward_submissions_review ON reward_submissions(status,created_at DESC)",
@@ -34,6 +35,7 @@ async function schema(db){
  "CREATE TABLE IF NOT EXISTS reward_settings (id INTEGER PRIMARY KEY CHECK(id=1),coin_rate REAL NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,signup_bonus INTEGER NOT NULL DEFAULT 10,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
  ];
  for(const sql of statements)await db.prepare(sql).run();
+ try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN campaign_id TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  for(const c of categories)await db.prepare("INSERT OR IGNORE INTO reward_category_settings(category,display_name,active,default_timer_seconds) VALUES (?,?,1,30)").bind(c,c[0]+c.slice(1).toLowerCase()).run();
  await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
 }
@@ -102,14 +104,16 @@ export async function onRequest({request,env}){
    return json({success:true});
   }
   if(route==="tasks"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,CASE WHEN s.id IS NULL THEN 'AVAILABLE' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at FROM reward_tasks t LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 ORDER BY t.created_at DESC").bind(user.id).all();
+   const today=new Date().toISOString().slice(0,10);
+   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,c.id AS campaign_id,c.name AS campaign_name,c.objective AS campaign_objective,c.tier AS campaign_tier,CASE WHEN s.id IS NULL THEN 'AVAILABLE' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 AND (t.campaign_id IS NULL OR (c.status='ACTIVE' AND (c.start_date IS NULL OR c.start_date<=?) AND (c.end_date IS NULL OR c.end_date>=?))) ORDER BY t.created_at DESC").bind(user.id,today,today).all();
    const settings=await db.prepare("SELECT category,display_name,active,default_timer_seconds FROM reward_category_settings").all();
    return json({tasks:rows.results||[],categories:settings.results||[]});
   }
   const start=route.match(/^tasks\/([a-f0-9-]+)\/start$/);
   if(start&&request.method==="POST"){
-   const task=await db.prepare("SELECT * FROM reward_tasks WHERE id=? AND active=1").bind(start[1]).first();
+   const task=await db.prepare("SELECT t.*,c.status AS campaign_status,c.start_date AS campaign_start_date,c.end_date AS campaign_end_date FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id WHERE t.id=? AND t.active=1").bind(start[1]).first();
    if(!task)return json({error:"Task is not available."},404);
+   if(task.campaign_id){const today=new Date().toISOString().slice(0,10);if(task.campaign_status!=="ACTIVE"||(task.campaign_start_date&&task.campaign_start_date>today)||(task.campaign_end_date&&task.campaign_end_date<today))return json({error:"This campaign is not currently active. Choose another available task."},409);}
    const existing=await db.prepare("SELECT id,status,ready_at FROM reward_submissions WHERE task_id=? AND user_id=?").bind(task.id,user.id).first();
    if(existing)return json({error:existing.status==="PENDING"?"This task is already awaiting review.": "This task has already been reviewed."},409);
    const settings=await db.prepare("SELECT active FROM reward_category_settings WHERE category=?").bind(task.category).first();
@@ -132,19 +136,24 @@ export async function onRequest({request,env}){
   }
   if(route==="admin/tasks"&&request.method==="GET"){
    if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
-   const rows=await db.prepare("SELECT id,title,category,platform,description,destination_url,reward_coins,timer_seconds,active,created_at FROM reward_tasks ORDER BY created_at DESC LIMIT 200").all();
-   const submissions=await db.prepare("SELECT s.id,s.task_id,s.user_id,u.email,t.title,t.platform,s.status,s.reward_coins,s.started_at,s.submitted_at,s.reviewed_at,s.review_reason FROM reward_submissions s JOIN users u ON u.id=s.user_id JOIN reward_tasks t ON t.id=s.task_id ORDER BY CASE s.status WHEN 'PENDING' THEN 0 ELSE 1 END,s.created_at DESC LIMIT 300").all();
-   return json({tasks:rows.results||[],submissions:submissions.results||[]});
+   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,t.active,t.campaign_id,t.created_at,c.name AS campaign_name,c.status AS campaign_status,u.email AS campaign_owner_email FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN users u ON u.id=c.owner_id ORDER BY t.created_at DESC LIMIT 200").all();
+   const submissions=await db.prepare("SELECT s.id,s.task_id,s.user_id,u.email,t.title,t.platform,t.campaign_id,c.name AS campaign_name,s.status,s.reward_coins,s.started_at,s.submitted_at,s.reviewed_at,s.review_reason FROM reward_submissions s JOIN users u ON u.id=s.user_id JOIN reward_tasks t ON t.id=s.task_id LEFT JOIN campaigns c ON c.id=t.campaign_id ORDER BY CASE s.status WHEN 'PENDING' THEN 0 ELSE 1 END,s.created_at DESC LIMIT 300").all();
+   const campaigns=await db.prepare("SELECT c.id,c.name,c.status,c.start_date,c.end_date,u.email AS owner_email FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='ACTIVE' AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) ORDER BY c.created_at DESC LIMIT 250").all();
+   return json({tasks:rows.results||[],submissions:submissions.results||[],campaigns:campaigns.results||[]});
   }
   if(route==="admin/tasks"&&request.method==="POST"){
    if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
-   const b=await request.json().catch(()=>null),title=safeText(b?.title,120),category=safeText(b?.category,20),platform=safeText(b?.platform,20),description=safeText(b?.description,2000),destination=safeText(b?.destination_url,500),reward=Number(b?.reward_coins),timer=Number(b?.timer_seconds);
+   const b=await request.json().catch(()=>null),title=safeText(b?.title,120),category=safeText(b?.category,20),platform=safeText(b?.platform,20),description=safeText(b?.description,2000),destination=safeText(b?.destination_url,500),reward=Number(b?.reward_coins),timer=Number(b?.timer_seconds),campaignId=safeText(b?.campaign_id,36);
    if(title.length<3||!categories.includes(category)||!platforms.includes(platform)||!safeDestination(platform,destination)||!Number.isSafeInteger(reward)||reward<1||reward>100000||!Number.isInteger(timer)||timer<5||timer>3600)return json({error:"Check task title, category, platform, official URL, reward and timer."},400);
+   if(campaignId&&!/^[a-f0-9-]{36}$/i.test(campaignId))return json({error:"Choose a valid campaign."},400);
+   let linkedCampaign=null;
+   if(campaignId){linkedCampaign=await db.prepare("SELECT c.id,c.name,c.owner_id,c.status,c.start_date,c.end_date FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE c.id=? AND c.status='ACTIVE' AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(campaignId).first();const today=new Date().toISOString().slice(0,10);if(!linkedCampaign)return json({error:"Only active campaigns owned by standard User accounts can receive creator promotion tasks."},409);if((linkedCampaign.start_date&&linkedCampaign.start_date>today)||(linkedCampaign.end_date&&linkedCampaign.end_date<today))return json({error:"The selected campaign is outside its active date range."},409);}
    const active=await db.prepare("SELECT active FROM reward_category_settings WHERE category=?").bind(category).first();
    if(!active?.active)return json({error:"This task category is disabled."},409);
    const tid=id();
-   await db.prepare("INSERT INTO reward_tasks(id,title,category,platform,description,destination_url,reward_coins,timer_seconds,created_by) VALUES (?,?,?,?,?,?,?,?,?)").bind(tid,title,category,platform,description,destination,reward,timer,who.email).run();
-   return json({success:true,task_id:tid},201);
+   await db.prepare("INSERT INTO reward_tasks(id,title,category,platform,description,destination_url,reward_coins,timer_seconds,created_by,campaign_id) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(tid,title,category,platform,description,destination,reward,timer,who.email,campaignId||null).run();
+   if(linkedCampaign)await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(id(),user.id,"CREATOR_TASK_LINKED_TO_CAMPAIGN","CAMPAIGN",campaignId,JSON.stringify({task_id:tid,task_title:title,campaign_name:linkedCampaign.name,reward_coins:reward})).run();
+   return json({success:true,task_id:tid,campaign_id:campaignId||null},201);
   }
   const review=route.match(/^admin\/submissions\/([a-f0-9-]+)$/);
   if(review&&request.method==="PUT"){
