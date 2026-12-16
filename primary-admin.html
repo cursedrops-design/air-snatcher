@@ -1,5 +1,34 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ec"><title>Owner Control Centre | Air Snatcher</title><script src="https://cdn.tailwindcss.com"></script><style>body{margin:0;background:#f4f3f0;color:#202124;font-family:Inter,system-ui,sans-serif}.owner-shell{min-height:100vh;display:flex}.owner-sidebar{width:258px;flex:0 0 258px;background:#fff;border-right:1px solid #e7e5e0;padding:25px 18px;position:sticky;top:0;height:100vh}.owner-brand{display:flex;align-items:center;gap:11px;margin:0 0 38px;text-decoration:none;color:#202124;font-weight:900;letter-spacing:.08em}.owner-brand img{width:42px;height:42px;object-fit:contain}.owner-brand small{display:block;color:#99928a;font-size:9px;letter-spacing:.18em;margin-top:3px}.owner-nav-label{font-size:10px;font-weight:800;letter-spacing:.2em;color:#aaa39b;margin:0 0 10px 10px}.owner-nav{display:block;padding:11px 13px;border-radius:10px;color:#66615b;text-decoration:none;font-size:14px;margin:3px 0}.owner-nav:hover,.owner-nav:focus{background:#ecfdf5;color:#047857;font-weight:750}.owner-content{flex:1;min-width:0;max-width:1440px;margin:0 auto;padding:28px clamp(18px,3vw,42px)}.panel{background:#fff;border:1px solid #e7e5e0;border-radius:18px;box-shadow:0 8px 28px #28201608}input,select,textarea{width:100%;border:1px solid #ded8ce;border-radius:10px;padding:10px;background:#fff}label{display:block;font-size:12px;font-weight:700;color:#71695f}button{border-radius:10px;padding:10px 15px;font-weight:700}.primary{background:#047857;color:#fff}.muted{color:#77716a}@media(max-width:760px){.owner-shell{display:block}.owner-sidebar{position:relative;width:100%;height:auto;padding:14px 16px;border-right:0;border-bottom:1px solid #e7e5e0}.owner-brand{margin:0 0 13px}.owner-nav-label{margin-left:3px}.owner-nav-wrap{display:flex;gap:5px;overflow-x:auto;padding-bottom:3px}.owner-nav{white-space:nowrap;margin:0;padding:9px 11px}.owner-content{padding:18px 12px}}
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f7f4ec"><title>Owner Control Centre | Air Snatcher</title><script src="https://cdn.tailwindcss.com">
+/* Workspace navigation: restore hash targets after async panels render. */
+(function(){
+  const resolveTarget=()=>{
+    const raw=decodeURIComponent((location.hash||"").slice(1));
+    if(!raw)return null;
+    return document.getElementById(raw);
+  };
+  let scheduled=false;
+  const restore=()=>{
+    scheduled=false;
+    const target=resolveTarget();
+    if(!target)return;
+    if(target.closest(".hidden,[hidden]"))return;
+    target.scrollIntoView({block:"start",behavior:"auto"});
+  };
+  const schedule=()=>{
+    if(scheduled)return;
+    scheduled=true;
+    requestAnimationFrame(()=>requestAnimationFrame(restore));
+  };
+  window.addEventListener("hashchange",schedule);
+  window.addEventListener("popstate",schedule);
+  window.addEventListener("pageshow",schedule);
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",schedule,{once:true});else schedule();
+  const observer=new MutationObserver(()=>{if(location.hash)schedule()});
+  observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["class","hidden"]});
+  window.addEventListener("load",schedule,{once:true});
+})();
+</script><style>body{margin:0;background:#f4f3f0;color:#202124;font-family:Inter,system-ui,sans-serif}.owner-shell{min-height:100vh;display:flex}.owner-sidebar{width:258px;flex:0 0 258px;background:#fff;border-right:1px solid #e7e5e0;padding:25px 18px;position:sticky;top:0;height:100vh}.owner-brand{display:flex;align-items:center;gap:11px;margin:0 0 38px;text-decoration:none;color:#202124;font-weight:900;letter-spacing:.08em}.owner-brand img{width:42px;height:42px;object-fit:contain}.owner-brand small{display:block;color:#99928a;font-size:9px;letter-spacing:.18em;margin-top:3px}.owner-nav-label{font-size:10px;font-weight:800;letter-spacing:.2em;color:#aaa39b;margin:0 0 10px 10px}.owner-nav{display:block;padding:11px 13px;border-radius:10px;color:#66615b;text-decoration:none;font-size:14px;margin:3px 0}.owner-nav:hover,.owner-nav:focus{background:#ecfdf5;color:#047857;font-weight:750}.owner-content{flex:1;min-width:0;max-width:1440px;margin:0 auto;padding:28px clamp(18px,3vw,42px)}.panel{background:#fff;border:1px solid #e7e5e0;border-radius:18px;box-shadow:0 8px 28px #28201608}input,select,textarea{width:100%;border:1px solid #ded8ce;border-radius:10px;padding:10px;background:#fff}label{display:block;font-size:12px;font-weight:700;color:#71695f}button{border-radius:10px;padding:10px 15px;font-weight:700}.primary{background:#047857;color:#fff}.muted{color:#77716a}@media(max-width:760px){.owner-shell{display:block}.owner-sidebar{position:relative;width:100%;height:auto;padding:14px 16px;border-right:0;border-bottom:1px solid #e7e5e0}.owner-brand{margin:0 0 13px}.owner-nav-label{margin-left:3px}.owner-nav-wrap{display:flex;gap:5px;overflow-x:auto;padding-bottom:3px}.owner-nav{white-space:nowrap;margin:0;padding:9px 11px}.owner-content{padding:18px 12px}}
 /* AIR SNATCHER LUXURY ROLE THEMES */
 body{background:radial-gradient(ellipse at 12% 0%,#d1fae5 0,transparent 38%),linear-gradient(135deg,#f0fdf4,#ecfdf5 48%,#f8fafc);color:#102c25}
 .owner-sidebar{background:linear-gradient(180deg,#062e26 0%,#064e3b 58%,#022c22 100%);border-right:1px solid #b78b3d;box-shadow:8px 0 30px #022c2218}
