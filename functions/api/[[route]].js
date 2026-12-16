@@ -14,6 +14,11 @@ async function ensureMembershipEnquirySchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS membership_enquiries (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,plan_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','CONTACTED','APPROVED','DECLINED')),message TEXT NOT NULL DEFAULT '',review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_enquiries_status_created ON membership_enquiries(status,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_enquiries_user_created ON membership_enquiries(user_id,created_at DESC)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS membership_enquiry_user_locks (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("INSERT OR IGNORE INTO membership_enquiry_user_locks (user_id) SELECT DISTINCT user_id FROM membership_enquiries").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS membership_payment_readiness (id INTEGER PRIMARY KEY CHECK(id=1),request_threshold INTEGER NOT NULL DEFAULT 300,triggered_at TEXT,acknowledged_at TEXT,payment_setup_status TEXT NOT NULL DEFAULT 'NOT_CONNECTED',methods_json TEXT NOT NULL DEFAULT '[]',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ const paymentMethods=[{key:"UPI",label:"UPI",connected:false},{key:"QR",label:"QR code payments",connected:false},{key:"NEFT",label:"NEFT bank transfer",connected:false},{key:"IMPS",label:"IMPS bank transfer",connected:false},{key:"CREDIT_CARD",label:"Credit cards",connected:false},{key:"DEBIT_CARD",label:"Debit cards",connected:false},{key:"VISA",label:"Visa",connected:false},{key:"MASTERCARD",label:"Mastercard",connected:false},{key:"NET_BANKING",label:"Net banking",connected:false},{key:"WALLETS",label:"Digital wallets",connected:false},{key:"PAYMENT_GATEWAY",label:"Third-party payment gateways",connected:false}];
+ await db.prepare("INSERT OR IGNORE INTO membership_payment_readiness (id,request_threshold,payment_setup_status,methods_json) VALUES (1,300,'NOT_CONNECTED',?)").bind(JSON.stringify(paymentMethods)).run();
  membershipEnquirySchemaReady=true;
 }
 let membershipBillingSchemaReady=false;
@@ -222,10 +227,13 @@ export async function onRequest(context){
    if(!validPlans.includes(planKey))return json({error:"Choose a valid paid membership plan."},400);
    const plan=await db.prepare("SELECT plan_key,display_name,active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
    if(plan&&Number(plan.active)!==1)return json({error:"This membership plan is not currently available."},409);
-   const pending=await db.prepare("SELECT id FROM membership_enquiries WHERE user_id=? AND plan_key=? AND status IN ('NEW','CONTACTED') LIMIT 1").bind(user.id,planKey).first();
-   if(pending)return json({error:"You already have an open enquiry for this plan. The Air Snatcher team will contact you after reviewing it."},409);
+   const existingEnquiry=await db.prepare("SELECT id,plan_key,status FROM membership_enquiries WHERE user_id=? LIMIT 1").bind(user.id).first();
+   if(existingEnquiry)return json({error:"You have already submitted your one-time membership request. One account can submit only one premium enquiry."},409);
+   const lock=await db.prepare("INSERT OR IGNORE INTO membership_enquiry_user_locks (user_id) VALUES (?)").bind(user.id).run();
+   if(Number(lock.meta?.changes||0)!==1)return json({error:"You have already submitted your one-time membership request. One account can submit only one premium enquiry."},409);
    const id=crypto.randomUUID(),message=String(body?.message||"").trim().slice(0,1000);
-   await db.prepare("INSERT INTO membership_enquiries (id,user_id,plan_key,message) VALUES (?,?,?,?)").bind(id,user.id,planKey,message).run();
+   try{await db.prepare("INSERT INTO membership_enquiries (id,user_id,plan_key,message) VALUES (?,?,?,?)").bind(id,user.id,planKey,message).run();}
+   catch(error){await db.prepare("DELETE FROM membership_enquiry_user_locks WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM membership_enquiries WHERE user_id=?)").bind(user.id,user.id).run();throw error;}
    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_ENQUIRY_CREATED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({plan_key:planKey})).run();
    return json({success:true,enquiry:{id,plan_key:planKey,status:"NEW"}},201);
   }
@@ -292,10 +300,22 @@ export async function onRequest(context){
      const rows=await db.prepare("SELECT e.id,e.user_id,e.plan_key,e.status,e.message,e.review_note,e.activated_at,e.created_at,e.updated_at,u.email,u.display_name,p.amount AS payment_amount,p.currency AS payment_currency,p.method AS payment_method,p.provider_reference AS payment_reference,p.status AS payment_status,p.verified_at AS payment_verified_at FROM membership_enquiries e JOIN users u ON u.id=e.user_id LEFT JOIN membership_payments p ON p.enquiry_id=e.id"+clause+" ORDER BY CASE e.status WHEN 'NEW' THEN 1 WHEN 'CONTACTED' THEN 2 WHEN 'APPROVED' THEN 3 ELSE 4 END,e.created_at DESC LIMIT 200").bind(...values).all();
      const counts=await db.prepare("SELECT status,COUNT(*) AS total FROM membership_enquiries GROUP BY status").all();
      const summary={total:0,NEW:0,CONTACTED:0,APPROVED:0,DECLINED:0};for(const row of counts.results||[]){summary[row.status]=Number(row.total||0);summary.total+=Number(row.total||0);}
-     return json({enquiries:rows.results||[],summary});
+     const applicantCount=await db.prepare("SELECT COUNT(*) AS total FROM membership_enquiry_user_locks").first();
+     let readiness=await db.prepare("SELECT request_threshold,triggered_at,acknowledged_at,payment_setup_status,methods_json FROM membership_payment_readiness WHERE id=1").first();
+     const uniqueApplicants=Number(applicantCount?.total||0),threshold=Number(readiness?.request_threshold||300);
+     if(uniqueApplicants>=threshold&&!readiness?.triggered_at){await db.prepare("UPDATE membership_payment_readiness SET triggered_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=1 AND triggered_at IS NULL").run();readiness=await db.prepare("SELECT request_threshold,triggered_at,acknowledged_at,payment_setup_status,methods_json FROM membership_payment_readiness WHERE id=1").first();}
+     let paymentMethods=[];try{paymentMethods=JSON.parse(readiness?.methods_json||"[]")}catch{}
+     const milestone={unique_applicants:uniqueApplicants,threshold,reached:uniqueApplicants>=threshold,alert_pending:!!readiness?.triggered_at&&!readiness?.acknowledged_at,triggered_at:readiness?.triggered_at||null,acknowledged_at:readiness?.acknowledged_at||null,payment_setup_status:readiness?.payment_setup_status||"NOT_CONNECTED",payment_methods:paymentMethods};
+     return json({enquiries:rows.results||[],summary,milestone});
     }
     if(request.method==="PATCH"){
-     const body=await request.json().catch(()=>null),id=String(body?.id||"").trim(),action=String(body?.action||"review").toLowerCase();
+     const body=await request.json().catch(()=>null),action=String(body?.action||"review").toLowerCase();
+     if(action==="acknowledge_milestone"){
+      await db.prepare("UPDATE membership_payment_readiness SET acknowledged_at=COALESCE(acknowledged_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP WHERE id=1 AND triggered_at IS NOT NULL").run();
+      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"VIP_PAYMENT_MILESTONE_ACKNOWLEDGED","PLATFORM_SETTING","membership_payment_readiness",JSON.stringify({threshold:300})).run();
+      return json({success:true,acknowledged:true});
+     }
+     const id=String(body?.id||"").trim();
      if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:"Choose a valid membership enquiry."},400);
      const existing=await db.prepare("SELECT id,user_id,plan_key,status FROM membership_enquiries WHERE id=?").bind(id).first();if(!existing)return json({error:"Membership enquiry not found."},404);
      if(action==="verify_payment"){
