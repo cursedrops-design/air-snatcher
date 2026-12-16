@@ -13,6 +13,8 @@ async function ensureCampaignReferralSchema(db){
  if(campaignReferralSchemaReady)return;
  await db.prepare("CREATE TABLE IF NOT EXISTS campaign_referral_clicks (campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE, visitor_token TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'direct', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(campaign_id,visitor_token))").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_referral_clicks_campaign ON campaign_referral_clicks(campaign_id,created_at)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS campaign_post_clicks (campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE, visitor_token TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'direct', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(campaign_id,visitor_token))").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_post_clicks_campaign ON campaign_post_clicks(campaign_id,created_at)").run();
  campaignReferralSchemaReady=true;
 }
 const validDateOnly=value=>{if(typeof value!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;const d=new Date(value+"T00:00:00.000Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value;};
@@ -135,6 +137,19 @@ export async function onRequest(context){
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
+ if(request.method==="POST"&&/^public\/campaigns\/[a-f0-9-]{36}\/post-click$/i.test(route)){
+  if(!env.AIR_SNATCHER_DB)return json({error:"Campaign service unavailable."},503);
+  const db=env.AIR_SNATCHER_DB,id=route.split("/")[2];
+  await ensureCampaignReferralSchema(db);
+  const campaign=await db.prepare("SELECT id,post_url FROM campaigns WHERE id=? AND status='ACTIVE'").bind(id).first();
+  if(!campaign||!campaign.post_url)return json({error:"This campaign has no active original post link."},404);
+  const body=await request.json().catch(()=>null),visitor=String(body?.visitor_token||"");
+  if(!/^[a-f0-9-]{36}$/i.test(visitor))return json({error:"Invalid visit token."},400);
+  const rawSource=String(body?.source||"direct").toLowerCase();
+  const source=["whatsapp","facebook","x"].includes(rawSource)?rawSource:"direct";
+  await db.prepare("INSERT OR IGNORE INTO campaign_post_clicks (campaign_id,visitor_token,source) VALUES (?,?,?)").bind(id,visitor,source).run();
+  return json({tracked:true});
+ }
  if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||request.method==="POST")){
   if(!env.AIR_SNATCHER_DB)return json({error:"Campaign service unavailable."},503);
   const db=env.AIR_SNATCHER_DB,id=route.split("/")[2];
@@ -146,7 +161,8 @@ export async function onRequest(context){
    const body=await request.json().catch(()=>null);
    const visitor=String(body?.visitor_token||"");
    if(!/^[a-f0-9-]{36}$/i.test(visitor))return json({error:"Invalid visit token."},400);
-   const source=String(body?.source||"direct").toLowerCase().replace(/[^a-z0-9_-]/g,"").slice(0,32)||"direct";
+   const rawSource=String(body?.source||"direct").toLowerCase();
+   const source=["whatsapp","facebook","x"].includes(rawSource)?rawSource:"direct";
    await db.prepare("INSERT OR IGNORE INTO campaign_referral_clicks (campaign_id,visitor_token,source) VALUES (?,?,?)").bind(id,visitor,source).run();
    return json({tracked:true});
   }
@@ -356,7 +372,7 @@ export async function onRequest(context){
   }
   if(route==="campaigns"&&request.method==="GET"){
    await ensureCampaignReferralSchema(db);
-   const rows=await db.prepare("SELECT c.id,c.name,c.objective,c.post_url,c.tier,c.channels_json,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_task_count,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id) AS referral_clicks FROM campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all();
+   const rows=await db.prepare("SELECT c.id,c.name,c.objective,c.post_url,c.tier,c.channels_json,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_task_count,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id) AS referral_clicks,(SELECT COUNT(*) FROM campaign_post_clicks pc WHERE pc.campaign_id=c.id) AS post_clicks,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='whatsapp') AS visits_whatsapp,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='facebook') AS visits_facebook,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='x') AS visits_x,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='direct') AS visits_direct FROM campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all();
    return json({campaigns:rows.results||[]});
   }
   if(route==="campaigns"&&request.method==="POST"){
