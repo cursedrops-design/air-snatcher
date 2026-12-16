@@ -83,10 +83,11 @@ async function providerFetch(db,provider,url,options){
   if(seconds>0)pauseUntil=now+Math.min(2592000,seconds);
   pauseReason="Provider returned HTTP 429. "+(pauseUntil?"Paused until the confirmed Retry-After window ends.":"Paused because no safe reset time was supplied.");
  }
- const remaining=Number(response.headers.get("Ratelimit-Remaining")??response.headers.get("X-Ratelimit-Remaining"));
- const reset=Number(response.headers.get("Ratelimit-Reset")??response.headers.get("X-Ratelimit-Reset"));
- if(Number.isFinite(remaining)&&remaining<=0){
-  if(Number.isFinite(reset)&&reset>now)pauseUntil=Math.min(reset,now+2592000);
+ const remainingRaw=response.headers.get("Ratelimit-Remaining")??response.headers.get("X-Ratelimit-Remaining");
+ const resetRaw=response.headers.get("Ratelimit-Reset")??response.headers.get("X-Ratelimit-Reset");
+ const remaining=remainingRaw===null?null:Number(remainingRaw),reset=resetRaw===null?null:Number(resetRaw);
+ if(remaining!==null&&Number.isFinite(remaining)&&remaining<=0){
+  if(reset!==null&&Number.isFinite(reset)&&reset>now)pauseUntil=Math.min(reset,now+2592000);
   pauseReason="Provider rate-limit remaining reached zero. "+(pauseUntil?"Paused until the provider reset time.":"Paused because reset time was not confirmed.");
  }
  const metaUsage=response.headers.get("X-App-Usage");
@@ -108,10 +109,9 @@ export async function onRequest({request,env}){
    const cfg=providerConfig(row.provider,env,url.origin+"/api/social-auth/callback");if(!cfg)return Response.redirect(url.origin+"/connect-accounts.html?error=not_configured",302);
    if(url.searchParams.get("error"))return Response.redirect(url.origin+"/connect-accounts.html?error=denied",302);
    const form=new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:cfg.redirect,client_id:cfg.id});
-   if(cfg.secret&&!["reddit","x"].includes(row.provider))form.set("client_secret",cfg.secret);if(row.code_verifier)form.set("code_verifier",row.code_verifier);
+   if(cfg.secret&&row.provider!=="reddit")form.set("client_secret",cfg.secret);if(row.code_verifier)form.set("code_verifier",row.code_verifier);
    const headers={"Content-Type":"application/x-www-form-urlencoded"};
    if(row.provider==="reddit"){headers.Authorization="Basic "+btoa(cfg.id+":"+(cfg.secret||""));headers["User-Agent"]="AirSnatcher/1.0";}
-   if(row.provider==="x"&&cfg.secret)headers.Authorization="Basic "+btoa(cfg.id+":"+cfg.secret);
    let tr;if(row.provider==="facebook"||row.provider==="instagram"){const tokenUrl=new URL(cfg.token);for(const [k,v] of form)tokenUrl.searchParams.set(k,v);tr=await fetch(tokenUrl.toString(),{method:"GET"});}else{tr=await fetch(cfg.token,{method:"POST",headers,body:form.toString()});}const td=await tr.json().catch(()=>({}));
    if(!tr.ok||!td.access_token)return Response.redirect(url.origin+"/connect-accounts.html?error=token",302);
    const profile=await getProfile(row.provider,td.access_token,env,db);
@@ -139,6 +139,7 @@ export async function onRequest({request,env}){
     if(!PROVIDERS.includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0||daily>100000000||monthly>100000000)return json({error:"Enter valid verified free daily and monthly limits."},400);
     if(enabled&&(!daily||!monthly))return json({error:"Both verified free daily and monthly limits are required before enabling fetching."},400);
     await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET enabled=excluded.enabled,daily_limit=excluded.daily_limit,monthly_limit=excluded.monthly_limit,updated_at=CURRENT_TIMESTAMP").bind(provider,enabled,daily,monthly).run();
+    if(body?.clear_pause===true)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
    }
    const w=quotaKeys(),policies=await db.prepare("SELECT * FROM social_api_quota_policies ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE window_key IN (?,?)").bind(w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all();
    return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],windows:w});
