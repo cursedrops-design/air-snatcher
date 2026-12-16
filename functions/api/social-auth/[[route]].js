@@ -16,6 +16,17 @@ async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS social_oauth_states (state TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL,code_verifier TEXT,expires_at INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_oauth_states_expiry ON social_oauth_states(expires_at)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL,provider_user_id TEXT NOT NULL,username TEXT NOT NULL DEFAULT '',display_name TEXT NOT NULL DEFAULT '',profile_url TEXT NOT NULL DEFAULT '',connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(provider,provider_user_id),UNIQUE(user_id,provider,provider_user_id))").run();
+ // Additive compatibility migration for older D1 databases where social_accounts predates connected_at.
+ const socialAccountColumns=await db.prepare("PRAGMA table_info(social_accounts)").all();
+ const socialColumnNames=new Set((socialAccountColumns.results||[]).map(c=>c.name));
+ if(!socialColumnNames.has("connected_at")){
+  try{await db.prepare("ALTER TABLE social_accounts ADD COLUMN connected_at TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+  await db.prepare("UPDATE social_accounts SET connected_at=CURRENT_TIMESTAMP WHERE connected_at IS NULL OR connected_at=''").run();
+ }
+ if(!socialColumnNames.has("updated_at")){
+  try{await db.prepare("ALTER TABLE social_accounts ADD COLUMN updated_at TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+  await db.prepare("UPDATE social_accounts SET updated_at=CURRENT_TIMESTAMP WHERE updated_at IS NULL OR updated_at=''").run();
+ }
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id,connected_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_oauth_tokens (account_id TEXT PRIMARY KEY REFERENCES social_accounts(id) ON DELETE CASCADE,access_token_enc TEXT NOT NULL,refresh_token_enc TEXT,expires_at INTEGER,scope TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_policies (provider TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,daily_limit INTEGER NOT NULL DEFAULT 0,monthly_limit INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -126,7 +137,7 @@ export async function onRequest({request,env}){
    const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=?").bind(row.provider,profile.id).first();
    if(existing&&existing.user_id!==row.user_id)return Response.redirect(url.origin+"/connect-accounts.html?error=linked_elsewhere",302);
    const id=existing?.id||crypto.randomUUID();
-   await db.prepare("INSERT INTO social_accounts (id,user_id,provider,provider_user_id,username,display_name,profile_url,updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider,provider_user_id) DO UPDATE SET username=excluded.username,display_name=excluded.display_name,profile_url=excluded.profile_url,updated_at=CURRENT_TIMESTAMP").bind(id,row.user_id,row.provider,profile.id,profile.username,profile.name,profile.url).run();
+   await db.prepare("INSERT INTO social_accounts (id,user_id,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(provider,provider_user_id) DO UPDATE SET username=excluded.username,display_name=excluded.display_name,profile_url=excluded.profile_url,updated_at=CURRENT_TIMESTAMP").bind(id,row.user_id,row.provider,profile.id,profile.username,profile.name,profile.url).run();
    const accessEnc=await seal(td.access_token,env),refreshEnc=td.refresh_token?await seal(td.refresh_token,env):null,expires=td.expires_in?Math.floor(Date.now()/1000)+Number(td.expires_in):null;
    await db.prepare("INSERT INTO social_oauth_tokens (account_id,access_token_enc,refresh_token_enc,expires_at,scope,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(account_id) DO UPDATE SET access_token_enc=excluded.access_token_enc,refresh_token_enc=COALESCE(excluded.refresh_token_enc,social_oauth_tokens.refresh_token_enc),expires_at=excluded.expires_at,scope=excluded.scope,updated_at=CURRENT_TIMESTAMP").bind(id,accessEnc,refreshEnc,expires,Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"")).run();
    return Response.redirect(url.origin+"/connect-accounts.html?connected="+encodeURIComponent(row.provider),302);
