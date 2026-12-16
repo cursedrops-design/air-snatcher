@@ -40,6 +40,37 @@ async function ensureCampaignReferralSchema(db){
 }
 const validDateOnly=value=>{if(typeof value!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;const d=new Date(value+"T00:00:00.000Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value;};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+
+async function ensureSocialAccountsCompatibility(db){
+ const readColumns=async()=>{const r=await db.prepare("PRAGMA table_info(social_accounts)").all();return new Set((r.results||[]).map(c=>c.name));};
+ let columns=await readColumns();
+ const additions=[
+  ["provider","TEXT NOT NULL DEFAULT ''"],
+  ["provider_user_id","TEXT NOT NULL DEFAULT ''"],
+  ["username","TEXT NOT NULL DEFAULT ''"],
+  ["display_name","TEXT NOT NULL DEFAULT ''"],
+  ["profile_url","TEXT NOT NULL DEFAULT ''"],
+  ["connected_at","TEXT"],
+  ["updated_at","TEXT"]
+ ];
+ for(const [name,definition] of additions){
+  if(!columns.has(name)){
+   try{await db.prepare("ALTER TABLE social_accounts ADD COLUMN "+name+" "+definition).run();}
+   catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+   columns=await readColumns();
+  }
+ }
+ const legacyPlatform=["platform","platform_name","network","social_platform"].find(name=>columns.has(name));
+ if(legacyPlatform){
+  const mapping="CASE lower(trim("+legacyPlatform+")) WHEN 'youtube' THEN 'youtube' WHEN 'facebook' THEN 'facebook' WHEN 'instagram' THEN 'instagram' WHEN 'twitch' THEN 'twitch' WHEN 'reddit' THEN 'reddit' WHEN 'bluesky' THEN 'bluesky' WHEN 'x' THEN 'x' WHEN 'twitter' THEN 'x' ELSE lower(trim("+legacyPlatform+")) END";
+  await db.prepare("UPDATE social_accounts SET provider="+mapping+" WHERE provider IS NULL OR provider=''").run();
+ }
+ const legacyExternalId=["platform_user_id","external_user_id","social_user_id"].find(name=>columns.has(name));
+ if(legacyExternalId) await db.prepare("UPDATE social_accounts SET provider_user_id="+legacyExternalId+" WHERE provider_user_id IS NULL OR provider_user_id=''").run();
+ await db.prepare("UPDATE social_accounts SET connected_at=COALESCE(NULLIF(connected_at,''),CURRENT_TIMESTAMP),updated_at=COALESCE(NULLIF(updated_at,''),CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id,connected_at DESC)").run();
+}
+
 let certCache={value:null,expires:0};
 let profileSchemaReady=false;
 let userCompatibilitySchemaReady=false;
@@ -215,6 +246,7 @@ export async function onRequest(context){
    if(!ownerGate&&!staffGate){
     await db.prepare("CREATE TABLE IF NOT EXISTS social_policy_acceptances (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,policy_version TEXT NOT NULL,accepted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL,provider_user_id TEXT NOT NULL,username TEXT NOT NULL DEFAULT '',display_name TEXT NOT NULL DEFAULT '',profile_url TEXT NOT NULL DEFAULT '',connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(provider,provider_user_id),UNIQUE(user_id,provider,provider_user_id))").run();
+    await ensureSocialAccountsCompatibility(db);
     const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(user.id).first();
     if(!accepted)return json({error:"Accept the Air Snatcher policy before using the User workspace.",code:"POLICY_ACCEPTANCE_REQUIRED"},403);
     const connected=await db.prepare("SELECT COUNT(*) AS total FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','reddit','bluesky')").bind(user.id).first();
