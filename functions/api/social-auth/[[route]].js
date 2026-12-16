@@ -47,14 +47,15 @@ async function getProfile(provider,access,env,db){
 }
 
 function quotaProvider(provider){return provider==="facebook"||provider==="instagram"?"meta":provider}
-function quotaKeys(){const d=new Date();return {day:d.toISOString().slice(0,10),month:d.toISOString().slice(0,7)}}
+function quotaKeys(provider){const d=new Date(),tz=provider==="youtube"?"America/Los_Angeles":"UTC",parts=new Intl.DateTimeFormat("en-US",{timeZone:tz,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(d),v=Object.fromEntries(parts.map(x=>[x.type,x.value]));return {day:v.year+"-"+v.month+"-"+v.day,month:v.year+"-"+v.month}}
+function nextPacificMidnight(){const d=new Date(),parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(d),v=Object.fromEntries(parts.map(x=>[x.type,Number(x.value)])),localAsUtc=Date.UTC(v.year,v.month-1,v.day,v.hour,v.minute,v.second),offset=localAsUtc-d.getTime(),nextLocal=Date.UTC(v.year,v.month-1,v.day+1,0,0,0);return Math.floor((nextLocal-offset)/1000)}
 async function checkProviderQuota(db,provider){
  const quotaKey=quotaProvider(provider);
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
  if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||Number(p.monthly_limit)<=0)return {allowed:false,reason:"Verified free daily and monthly limits are not configured. This platform is paused to prevent paid usage."};
  const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))return {allowed:false,reason:pause.pause_reason};
- const keys=quotaKeys();
+ const keys=quotaKeys(provider);
  for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],["monthly",keys.month,Number(p.monthly_limit)]]){
   const row=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(quotaKey,kind,key).first();
   if(Number(row?.used_units||0)>=limit)return {allowed:false,reason:"Free "+kind+" quota exhausted. Platform will resume when the quota window resets."};
@@ -96,7 +97,7 @@ async function providerFetch(db,provider,url,options){
  }
  const metaUsage=response.headers.get("X-App-Usage");
  if((provider==="facebook"||provider==="instagram")&&metaUsage){try{const m=JSON.parse(metaUsage);if(Math.max(Number(m.call_count||0),Number(m.total_time||0),Number(m.total_cputime||0))>=90){pauseUntil=null;pauseReason="Meta app usage reached the 90% safety threshold. Paused until the official usage window is verified clear.";}}catch{}}
- if(provider==="youtube"&&response.status===403){try{const body=await response.clone().json();const reasons=(body.error?.errors||[]).map(x=>x.reason);if(reasons.includes("quotaExceeded")||reasons.includes("dailyLimitExceeded")){pauseUntil=now+86400;pauseReason="YouTube free daily quota exhausted. Paused conservatively for 24 hours; requests resume only after this safety window.";}}catch{}}
+ if(provider==="youtube"&&response.status===403){try{const body=await response.clone().json();const reasons=(body.error?.errors||[]).map(x=>x.reason);if(reasons.includes("quotaExceeded")||reasons.includes("dailyLimitExceeded")){pauseUntil=nextPacificMidnight();pauseReason="YouTube free daily quota exhausted. Paused until the official midnight Pacific Time quota reset.";}}catch{}}
  if(pauseReason){await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET paused_until=excluded.paused_until,pause_reason=excluded.pause_reason,updated_at=CURRENT_TIMESTAMP").bind(quotaKey,pauseUntil,pauseReason).run();throw new Error("FREE_QUOTA_PAUSED: "+pauseReason)}
  return response;
 }
