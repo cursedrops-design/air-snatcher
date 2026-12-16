@@ -31,7 +31,7 @@ function providerConfig(p,env,redirect){
  twitch:{id:env.TWITCH_CLIENT_ID,secret:env.TWITCH_CLIENT_SECRET,auth:"https://id.twitch.tv/oauth2/authorize",token:"https://id.twitch.tv/oauth2/token",scope:"user:read:email",pkce:false},
  reddit:{id:env.REDDIT_CLIENT_ID,secret:env.REDDIT_CLIENT_SECRET,auth:"https://www.reddit.com/api/v1/authorize",token:"https://www.reddit.com/api/v1/access_token",scope:"identity",pkce:true}
  }[p];
- return cfg&&cfg.id?{...cfg,redirect}:null;
+ const secretRequired=!["x"].includes(p);return cfg&&cfg.id&&env.SOCIAL_TOKEN_ENCRYPTION_KEY&&env.SOCIAL_TOKEN_ENCRYPTION_KEY.length>=32&&(!secretRequired||cfg.secret)?{...cfg,redirect}:null;
 }
 async function getProfile(provider,access,env){
  let r,d;
