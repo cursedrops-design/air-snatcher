@@ -47,6 +47,18 @@ async function getProfile(provider,access,env,db){
 }
 
 function quotaKeys(){const d=new Date();return {day:d.toISOString().slice(0,10),month:d.toISOString().slice(0,7)}}
+async function checkProviderQuota(db,provider){
+ const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(provider).first();
+ if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||Number(p.monthly_limit)<=0)return {allowed:false,reason:"Verified free daily and monthly limits are not configured. This platform is paused to prevent paid usage."};
+ const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(provider).first();
+ if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))return {allowed:false,reason:pause.pause_reason};
+ const keys=quotaKeys();
+ for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],["monthly",keys.month,Number(p.monthly_limit)]]){
+  const row=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(provider,kind,key).first();
+  if(Number(row?.used_units||0)>=limit)return {allowed:false,reason:"Free "+kind+" quota exhausted. Platform will resume when the quota window resets."};
+ }
+ return {allowed:true};
+}
 async function providerFetch(db,provider,url,options){
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(provider).first();
  if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||Number(p.monthly_limit)<=0)throw new Error("FREE_QUOTA_PAUSED: Verified free daily and monthly limits are not configured. This provider is safely paused.");
@@ -149,5 +161,5 @@ export async function onRequest({request,env}){
    const result=await db.prepare("DELETE FROM social_accounts WHERE id=? AND user_id=?").bind(id,who.id).run();if(!(result.meta?.changes>0))return json({error:"Connected account not found."},404);return json({success:true});
   }
   return json({error:"Social account route not found."},404);
- }catch(e){const msg=e?.message||"Social account request failed.";const status=msg==="AUTH_REQUIRED"||msg==="INVALID_TOKEN"?401:msg==="AUTH_UNAVAILABLE"?503:500;return json({error:msg},status);}
+ }catch(e){const msg=e?.message||"Social account request failed.";if(action==="callback"&&msg.startsWith("FREE_QUOTA_PAUSED:"))return Response.redirect(url.origin+"/connect-accounts.html?error=quota_paused",302);const status=msg==="AUTH_REQUIRED"||msg==="INVALID_TOKEN"?401:msg==="AUTH_UNAVAILABLE"?503:msg.startsWith("FREE_QUOTA_PAUSED:")?429:500;return json({error:msg.replace("FREE_QUOTA_PAUSED: ","")},status);}
 }
