@@ -357,7 +357,7 @@ export async function onRequest(context){
     if(!validDate(from)||!validDate(to)||(from&&to&&from>to))return json({error:"Choose a valid date range."},400);
     const where=["a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED','STAFF_ROLE_ASSIGNED','STAFF_ROLE_REMOVED','CAMPAIGN_STATUS_UPDATED','CREATOR_TASK_LINKED_TO_CAMPAIGN','CAMPAIGN_REWARD_BUDGET_ALLOCATED','MEMBERSHIP_ENQUIRY_CREATED','MEMBERSHIP_ENQUIRY_REVIEWED')"],values=[];
     if(search){where.push("(u.email LIKE ? OR a.action LIKE ? OR a.entity_type LIKE ? OR a.entity_id LIKE ? OR a.details_json LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term,term);}
-    if(["USER_ACCOUNT_SUSPENDED","USER_ACCOUNT_REACTIVATED","USER_PLAN_ASSIGNED","USAGE_POLICY_UPDATED","PLAN_SETTINGS_UPDATED","STAFF_ROLE_ASSIGNED","STAFF_ROLE_REMOVED","CAMPAIGN_STATUS_UPDATED","MEMBERSHIP_ENQUIRY_CREATED","MEMBERSHIP_ENQUIRY_REVIEWED"].includes(action)){where.push("a.action=?");values.push(action);}
+    if(["USER_ACCOUNT_SUSPENDED","USER_ACCOUNT_REACTIVATED","USER_PLAN_ASSIGNED","USAGE_POLICY_UPDATED","PLAN_SETTINGS_UPDATED","STAFF_ROLE_ASSIGNED","STAFF_ROLE_REMOVED","CAMPAIGN_STATUS_UPDATED","CAMPAIGN_REWARD_BUDGET_ALLOCATED","MEMBERSHIP_ENQUIRY_CREATED","MEMBERSHIP_ENQUIRY_REVIEWED"].includes(action)){where.push("a.action=?");values.push(action);}
     if(from){where.push("date(a.created_at)>=date(?)");values.push(from);}
     if(to){where.push("date(a.created_at)<=date(?)");values.push(to);}
     const clause=where.join(" AND ");
