@@ -104,6 +104,16 @@ export async function onRequest(context){
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
   return json({firebase});
  }
+ if(request.method==="GET"&&/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)){
+  if(!env.AIR_SNATCHER_DB)return json({error:"Campaign service unavailable."},503);
+  const db=env.AIR_SNATCHER_DB;
+  await ensureCampaignExtrasSchema(db);
+  const id=route.split("/")[2];
+  const campaign=await db.prepare("SELECT id,name,objective,post_url,tier,channels_json,status,start_date,end_date,created_at FROM campaigns WHERE id=? AND status='ACTIVE'").bind(id).first();
+  if(!campaign)return json({error:"This campaign is not currently public."},404);
+  let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
+  return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"STANDARD",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
+ }
  if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
