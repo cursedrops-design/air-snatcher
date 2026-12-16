@@ -106,6 +106,30 @@ async function extractSpki(der){
 }
 export async function onRequest(context){
  const {request,env}=context,url=new URL(request.url),route=url.pathname.replace(/^\/api\/?/,"").replace(/\/$/,"");
+ if(request.method==="GET"&&route==="youtube/latest"){
+  const raw=url.searchParams.get("url")||"";
+  let channelUrl;try{channelUrl=new URL(raw)}catch{return json({error:"Enter a valid YouTube channel URL."},400)}
+  const host=channelUrl.hostname.toLowerCase().replace(/^www\\./,"");
+  if(!["youtube.com","m.youtube.com","youtu.be"].includes(host)||channelUrl.protocol!=="https:")return json({error:"Only HTTPS YouTube channel URLs are supported."},400);
+  if(host==="youtu.be")return json({error:"Please paste the channel URL, not an individual video link."},400);
+  let channelId=channelUrl.pathname.match(/^\\/channel\\/(UC[a-zA-Z0-9_-]{20,})/)?.[1]||null;
+  if(!channelId){
+   const page=await fetch(channelUrl.href,{headers:{"User-Agent":"Mozilla/5.0 (compatible; AirSnatcher/1.0)","Accept":"text/html"},redirect:"follow"});
+   if(!page.ok)return json({error:"YouTube channel page could not be opened. Try its /channel/UC… URL."},502);
+   const html=await page.text();
+   channelId=html.match(/"channelId"\\s*:\\s*"(UC[a-zA-Z0-9_-]{20,})"/)?.[1]||html.match(/"externalId"\\s*:\\s*"(UC[a-zA-Z0-9_-]{20,})"/)?.[1]||html.match(/<meta itemprop="channelId" content="(UC[a-zA-Z0-9_-]{20,})"/)?.[1]||null;
+  }
+  if(!channelId)return json({error:"Could not identify this channel. Paste its full YouTube channel URL (/channel/UC…)."},422);
+  const feed=await fetch("https://www.youtube.com/feeds/videos.xml?channel_id="+encodeURIComponent(channelId),{headers:{"User-Agent":"Mozilla/5.0 (compatible; AirSnatcher/1.0)","Accept":"application/atom+xml, application/xml, text/xml"}});
+  if(!feed.ok)return json({error:"YouTube did not provide the channel feed. Please try again later."},502);
+  const xml=await feed.text(),entry=xml.match(/<entry>([\\s\\S]*?)<\\/entry>/);
+  if(!entry)return json({error:"No public videos were found on this channel."},404);
+  const block=entry[1],get=(tag)=>{const m=block.match(new RegExp("<"+tag+"[^>]*>([\\\\s\\\\S]*?)<\\/"+tag+">"));return m?m[1].replace(/<!\\[CDATA\\[|\\]\\]>/g,"").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;/g,"'").trim():""};
+  const videoId=block.match(/<yt:videoId>([^<]+)<\\/yt:videoId>/)?.[1];
+  const title=get("title"),published=get("published");
+  if(!videoId||!title)return json({error:"YouTube's latest video feed was incomplete. Try again later."},502);
+  return new Response(JSON.stringify({video:{title,url:"https://www.youtube.com/watch?v="+videoId,thumbnail:"https://i.ytimg.com/vi/"+videoId+"/hqdefault.jpg",published_at:published||null}}),{headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"public, max-age=60","X-Content-Type-Options":"nosniff"}});
+ }
  if(request.method==="GET"&&route==="config"){
   const firebase={apiKey:env.FIREBASE_API_KEY,authDomain:env.FIREBASE_AUTH_DOMAIN,projectId:env.FIREBASE_PROJECT_ID,appId:env.FIREBASE_APP_ID,messagingSenderId:env.FIREBASE_MESSAGING_SENDER_ID,storageBucket:env.FIREBASE_STORAGE_BUCKET};
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
