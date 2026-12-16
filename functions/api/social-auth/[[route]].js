@@ -37,14 +37,42 @@ function providerConfig(p,env,redirect){
  }[p];
  const secretRequired=true;return cfg&&cfg.id&&env.SOCIAL_TOKEN_ENCRYPTION_KEY&&env.SOCIAL_TOKEN_ENCRYPTION_KEY.length>=32&&(!secretRequired||cfg.secret)?{...cfg,redirect}:null;
 }
-async function getProfile(provider,access,env){
+async function getProfile(provider,access,env,db){
  let r,d;
- if(provider==="youtube"){r=await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+access}});d=await r.json();const c=d.items?.[0];if(!r.ok||!c)throw new Error("No YouTube channel was returned for this Google account.");return {id:c.id,name:c.snippet?.title||"YouTube channel",username:c.snippet?.customUrl||c.id,url:"https://www.youtube.com/channel/"+c.id};}
- if(provider==="facebook"){r=await fetch("https://graph.facebook.com/me?fields=id,name&access_token="+encodeURIComponent(access));d=await r.json();if(!r.ok||!d.id)throw new Error(d.error?.message||"Facebook profile could not be read.");return {id:d.id,name:d.name||"Facebook account",username:d.name||d.id,url:"https://www.facebook.com/"+d.id};}
- if(provider==="instagram"){r=await fetch("https://graph.facebook.com/me/accounts?fields=id,name,instagram_business_account{id,username}&access_token="+encodeURIComponent(access));d=await r.json();const page=(d.data||[]).find(x=>x.instagram_business_account?.id);if(!r.ok||!page)throw new Error("No Instagram professional account linked to a Facebook Page was found. Link an Instagram Business or Creator account to a Facebook Page and try again.");const ig=page.instagram_business_account;return {id:ig.id,name:ig.username||"Instagram account",username:ig.username||ig.id,url:ig.username?"https://www.instagram.com/"+ig.username+"/":""};}
- if(provider==="twitch"){r=await fetch("https://api.twitch.tv/helix/users",{headers:{Authorization:"Bearer "+access,"Client-Id":env.TWITCH_CLIENT_ID}});d=await r.json();const u=d.data?.[0];if(!r.ok||!u)throw new Error("Twitch profile could not be read.");return {id:u.id,name:u.display_name||u.login,username:u.login,url:"https://www.twitch.tv/"+u.login};}
- r=await fetch("https://oauth.reddit.com/api/v1/me",{headers:{Authorization:"Bearer "+access,"User-Agent":"AirSnatcher/1.0"}});d=await r.json();if(!r.ok||!d.id)throw new Error(d.message||"Reddit profile could not be read.");return {id:d.id,name:d.name,username:d.name,url:"https://www.reddit.com/user/"+d.name+"/"};
+ if(provider==="youtube"){r=await providerFetch(db,provider,"https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+access}});d=await r.json();const c=d.items?.[0];if(!r.ok||!c)throw new Error("No YouTube channel was returned for this Google account.");return {id:c.id,name:c.snippet?.title||"YouTube channel",username:c.snippet?.customUrl||c.id,url:"https://www.youtube.com/channel/"+c.id};}
+ if(provider==="facebook"){r=await providerFetch(db,provider,"https://graph.facebook.com/me?fields=id,name&access_token="+encodeURIComponent(access));d=await r.json();if(!r.ok||!d.id)throw new Error(d.error?.message||"Facebook profile could not be read.");return {id:d.id,name:d.name||"Facebook account",username:d.name||d.id,url:"https://www.facebook.com/"+d.id};}
+ if(provider==="instagram"){r=await providerFetch(db,provider,"https://graph.facebook.com/me/accounts?fields=id,name,instagram_business_account{id,username}&access_token="+encodeURIComponent(access));d=await r.json();const page=(d.data||[]).find(x=>x.instagram_business_account?.id);if(!r.ok||!page)throw new Error("No Instagram professional account linked to a Facebook Page was found. Link an Instagram Business or Creator account to a Facebook Page and try again.");const ig=page.instagram_business_account;return {id:ig.id,name:ig.username||"Instagram account",username:ig.username||ig.id,url:ig.username?"https://www.instagram.com/"+ig.username+"/":""};}
+ if(provider==="twitch"){r=await providerFetch(db,provider,"https://api.twitch.tv/helix/users",{headers:{Authorization:"Bearer "+access,"Client-Id":env.TWITCH_CLIENT_ID}});d=await r.json();const u=d.data?.[0];if(!r.ok||!u)throw new Error("Twitch profile could not be read.");return {id:u.id,name:u.display_name||u.login,username:u.login,url:"https://www.twitch.tv/"+u.login};}
+ r=await providerFetch(db,provider,"https://oauth.reddit.com/api/v1/me",{headers:{Authorization:"Bearer "+access,"User-Agent":"AirSnatcher/1.0"}});d=await r.json();if(!r.ok||!d.id)throw new Error(d.message||"Reddit profile could not be read.");return {id:d.id,name:d.name,username:d.name,url:"https://www.reddit.com/user/"+d.name+"/"};
 }
+
+function quotaKeys(){const d=new Date();return {day:d.toISOString().slice(0,10),month:d.toISOString().slice(0,7)}}
+async function providerFetch(db,provider,url,options){
+ const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(provider).first();
+ if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||Number(p.monthly_limit)<=0)throw new Error("FREE_QUOTA_PAUSED: Verified free daily and monthly limits are not configured. This provider is safely paused.");
+ const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(provider).first();
+ if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))throw new Error("FREE_QUOTA_PAUSED: "+pause.pause_reason);
+ if(pause)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
+ const keys=quotaKeys();
+ for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],["monthly",keys.month,Number(p.monthly_limit)]]){
+  await db.prepare("INSERT OR IGNORE INTO social_api_quota_usage(provider,window_type,window_key,used_units) VALUES (?,?,?,0)").bind(provider,kind,key).run();
+  const u=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(provider,kind,key).first();
+  if(Number(u?.used_units||0)>=limit)throw new Error("FREE_QUOTA_PAUSED: Free "+kind+" quota exhausted. Requests will resume when this quota window resets.");
+ }
+ for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],["monthly",keys.month,Number(p.monthly_limit)]]){
+  const u=await db.prepare("UPDATE social_api_quota_usage SET used_units=used_units+1,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND window_type=? AND window_key=? AND used_units<?").bind(provider,kind,key,limit).run();
+  if(!(u.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Free quota reached. Requests are paused.");
+ }
+ const response=await fetch(url,options);
+ if(response.status===429){
+  const raw=response.headers.get("Retry-After"),seconds=raw&&/^[0-9]+$/.test(raw)?Math.min(2592000,Math.max(1,Number(raw))):null;
+  const until=seconds?now+seconds:null;
+  const reason="Provider returned HTTP 429. "+(until?"Paused until the confirmed Retry-After window ends.":"Paused because no safe reset time was supplied.");
+  await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET paused_until=excluded.paused_until,pause_reason=excluded.pause_reason,updated_at=CURRENT_TIMESTAMP").bind(provider,until,reason).run();
+ }
+ return response;
+}
+
 export async function onRequest({request,env}){
  const url=new URL(request.url),parts=url.pathname.replace(/^\/api\/social-auth\/?/,"").split("/").filter(Boolean),action=parts[0]||"";
  try{
@@ -63,7 +91,7 @@ export async function onRequest({request,env}){
    if(row.provider==="x"&&cfg.secret)headers.Authorization="Basic "+btoa(cfg.id+":"+cfg.secret);
    let tr;if(row.provider==="facebook"||row.provider==="instagram"){const tokenUrl=new URL(cfg.token);for(const [k,v] of form)tokenUrl.searchParams.set(k,v);tr=await fetch(tokenUrl.toString(),{method:"GET"});}else{tr=await fetch(cfg.token,{method:"POST",headers,body:form.toString()});}const td=await tr.json().catch(()=>({}));
    if(!tr.ok||!td.access_token)return Response.redirect(url.origin+"/connect-accounts.html?error=token",302);
-   const profile=await getProfile(row.provider,td.access_token,env);
+   const profile=await getProfile(row.provider,td.access_token,env,db);
    const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=?").bind(row.provider,profile.id).first();
    if(existing&&existing.user_id!==row.user_id)return Response.redirect(url.origin+"/connect-accounts.html?error=linked_elsewhere",302);
    const id=existing?.id||crypto.randomUUID();
@@ -80,6 +108,21 @@ export async function onRequest({request,env}){
   if(action==="policy"&&request.method==="POST"){
    const body=await request.json().catch(()=>null);if(body?.version!=="2026-12-16"||body?.accepted!==true)return json({error:"Please accept the current policy to continue."},400);
    await db.prepare("INSERT INTO social_policy_acceptances (user_id,policy_version,accepted_at) VALUES (?,? ,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET policy_version=excluded.policy_version,accepted_at=CURRENT_TIMESTAMP").bind(who.id,body.version).run();return json({accepted:true,version:body.version});
+  }
+  if(action==="owner-quotas"&&(request.method==="GET"||request.method==="POST")){
+   if(!owner)return json({error:"Primary Super Admin access required."},403);
+   if(request.method==="POST"){
+    const body=await request.json().catch(()=>null),provider=String(body?.provider||"").toLowerCase(),daily=Math.floor(Number(body?.daily_limit)),monthly=Math.floor(Number(body?.monthly_limit)),enabled=body?.enabled===true?1:0;
+    if(!PROVIDERS.includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0||daily>100000000||monthly>100000000)return json({error:"Enter valid verified free daily and monthly limits."},400);
+    if(enabled&&(!daily||!monthly))return json({error:"Both verified free daily and monthly limits are required before enabling fetching."},400);
+    await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET enabled=excluded.enabled,daily_limit=excluded.daily_limit,monthly_limit=excluded.monthly_limit,updated_at=CURRENT_TIMESTAMP").bind(provider,enabled,daily,monthly).run();
+   }
+   const w=quotaKeys(),policies=await db.prepare("SELECT * FROM social_api_quota_policies ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE window_key IN (?,?)").bind(w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all();
+   return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],windows:w});
+  }
+  if(action==="quota-status"&&request.method==="GET"){
+   const w=quotaKeys(),policies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE window_key IN (?,?)").bind(w.day,w.month).all(),pauses=await db.prepare("SELECT provider,paused_until,pause_reason FROM social_api_provider_pauses").all();
+   return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],windows:w});
   }
   if(action==="status"&&request.method==="GET"){
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
