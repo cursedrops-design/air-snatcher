@@ -316,7 +316,7 @@ export async function onRequest(context){
       if(!Number.isInteger(days)||days<1||days>3660)return json({error:"Membership duration must be between 1 and 3,660 days."},400);
       const startsAt=new Date(),expires=new Date(startsAt.getTime()+days*86400000),startsIso=startsAt.toISOString(),expiresIso=expires.toISOString();
       await db.prepare("UPDATE users SET plan_key=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(existing.plan_key,existing.user_id).run();
-      await db.prepare("INSERT INTO user_entitlements (user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?, 'ACTIVE',?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET plan_key=excluded.plan_key,status='ACTIVE',starts_at=excluded.starts_at,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(existing.user_id,existing.plan_key,startsIso,expiresIso).run();
+      await db.prepare("INSERT INTO user_entitlements (user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?, 'ACTIVE',CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET plan_key=excluded.plan_key,status='ACTIVE',starts_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(existing.user_id,existing.plan_key,expiresIso).run();
       await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PLAN_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({enquiry_id:id,plan_key:existing.plan_key,duration_days:days,starts_at:startsIso,expires_at:expiresIso,payment_reference:payment.provider_reference,amount:payment.amount,currency:payment.currency})).run();
       return json({success:true,id,user_id:existing.user_id,plan_key:existing.plan_key,starts_at:startsIso,expires_at:expiresIso});
      }
@@ -472,7 +472,7 @@ export async function onRequest(context){
    let catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
    if(!catalogPlan||!catalogPlan.active){planKey="FREE";catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
    let planLimits={};try{planLimits=JSON.parse(catalogPlan?.limits_json||"{}")}catch{}
-   const plan={key:planKey,name:catalogPlan?.display_name||(planKey==="FREE"?"Free":planKey),status:entitlement?"ACTIVE":(planKey==="FREE"?"ACTIVE":(entitlementRecord?.status||"ACTIVE")),starts_at:entitlement?.starts_at||entitlementRecord?.starts_at||null,expires_at:entitlement?.expires_at||entitlementRecord?.expires_at||null,limits:planLimits};
+   const plan={key:planKey,name:catalogPlan?.display_name||(planKey==="FREE"?"Free":planKey),status:entitlement?"ACTIVE":(entitlementRecord?.status||"ACTIVE"),starts_at:entitlement?.starts_at||entitlementRecord?.starts_at||null,expires_at:entitlement?.expires_at||entitlementRecord?.expires_at||null,limits:planLimits};
    const policies=await db.prepare("SELECT facility_key,window_seconds,max_units,auto_pause FROM usage_policies WHERE enabled=1 ORDER BY facility_key").all();
    const usage=await db.prepare("SELECT facility_key,window_start,used_units,limit_units,access_state,pause_reason,updated_at FROM facility_usage WHERE user_id=? ORDER BY updated_at DESC").bind(user.id).all();
    const usageByFacility=new Map((usage.results||[]).map(row=>[row.facility_key,row]));
