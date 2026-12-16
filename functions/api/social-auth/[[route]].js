@@ -76,12 +76,23 @@ async function providerFetch(db,provider,url,options){
   if(!(u.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Free quota reached. Requests are paused.");
  }
  const response=await fetch(url,options);
+ let pauseUntil=null,pauseReason="";
+ const retry=response.headers.get("Retry-After");
  if(response.status===429){
-  const raw=response.headers.get("Retry-After"),seconds=raw&&/^[0-9]+$/.test(raw)?Math.min(2592000,Math.max(1,Number(raw))):null;
-  const until=seconds?now+seconds:null;
-  const reason="Provider returned HTTP 429. "+(until?"Paused until the confirmed Retry-After window ends.":"Paused because no safe reset time was supplied.");
-  await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET paused_until=excluded.paused_until,pause_reason=excluded.pause_reason,updated_at=CURRENT_TIMESTAMP").bind(provider,until,reason).run();
+  let seconds=retry&&/^[0-9]+$/.test(retry)?Number(retry):retry?Math.ceil((Date.parse(retry)-Date.now())/1000):0;
+  if(seconds>0)pauseUntil=now+Math.min(2592000,seconds);
+  pauseReason="Provider returned HTTP 429. "+(pauseUntil?"Paused until the confirmed Retry-After window ends.":"Paused because no safe reset time was supplied.");
  }
+ const remaining=Number(response.headers.get("Ratelimit-Remaining")??response.headers.get("X-Ratelimit-Remaining"));
+ const reset=Number(response.headers.get("Ratelimit-Reset")??response.headers.get("X-Ratelimit-Reset"));
+ if(Number.isFinite(remaining)&&remaining<=0){
+  if(Number.isFinite(reset)&&reset>now)pauseUntil=Math.min(reset,now+2592000);
+  pauseReason="Provider rate-limit remaining reached zero. "+(pauseUntil?"Paused until the provider reset time.":"Paused because reset time was not confirmed.");
+ }
+ const metaUsage=response.headers.get("X-App-Usage");
+ if((provider==="facebook"||provider==="instagram")&&metaUsage){try{const m=JSON.parse(metaUsage);if(Math.max(Number(m.call_count||0),Number(m.total_time||0),Number(m.total_cputime||0))>=90){pauseUntil=null;pauseReason="Meta app usage reached the 90% safety threshold. Paused until the official usage window is verified clear.";}}catch{}}
+ if(provider==="youtube"&&response.status===403){try{const body=await response.clone().json();const reasons=(body.error?.errors||[]).map(x=>x.reason);if(reasons.includes("quotaExceeded")||reasons.includes("dailyLimitExceeded")){pauseUntil=now+86400;pauseReason="YouTube free daily quota exhausted. Paused conservatively for 24 hours; requests resume only after this safety window.";}}catch{}}
+ if(pauseReason)await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET paused_until=excluded.paused_until,pause_reason=excluded.pause_reason,updated_at=CURRENT_TIMESTAMP").bind(provider,pauseUntil,pauseReason).run();
  return response;
 }
 
@@ -139,7 +150,8 @@ export async function onRequest({request,env}){
   if(action==="status"&&request.method==="GET"){
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
    const rows=await db.prepare("SELECT a.id,a.provider,a.provider_user_id,a.username,a.display_name,a.profile_url,a.connected_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? ORDER BY a.connected_at").bind(who.id).all();
-   const providers=PROVIDERS.map(p=>({provider:p,configured:!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),connected:(rows.results||[]).filter(x=>x.provider===p)}));
+   const quotaPolicies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all();
+   const providers=PROVIDERS.map(p=>{const q=(quotaPolicies.results||[]).find(x=>x.provider===p);return {provider:p,configured:!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&Number(q?.daily_limit)>0&&Number(q?.monthly_limit)>0,connected:(rows.results||[]).filter(x=>x.provider===p)}});
    return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,connected_count:rows.results?.length||0,connected:rows.results||[],providers,privileged:!!owner||!!staff});
   }
   if(action==="start"&&request.method==="POST"){
@@ -147,6 +159,7 @@ export async function onRequest({request,env}){
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before connecting an account."},403);
    const body=await request.json().catch(()=>null),provider=String(body?.provider||"").toLowerCase();if(!PROVIDERS.includes(provider))return json({error:"Choose a supported platform."},400);
    const cfg=providerConfig(provider,env,url.origin+"/api/social-auth/callback");if(!cfg)return json({error:"This platform is not configured yet. Developer credentials are still required."},503);
+   const freeCheck=await checkProviderQuota(db,provider);if(!freeCheck.allowed)return json({error:freeCheck.reason,code:"FREE_QUOTA_PAUSED"},429);
    const state=b64url(crypto.getRandomValues(new Uint8Array(32))),verifier=cfg.pkce?b64url(crypto.getRandomValues(new Uint8Array(48))):null,challenge=verifier?b64url(await crypto.subtle.digest("SHA-256",enc(verifier))):null;
    await db.prepare("DELETE FROM social_oauth_states WHERE expires_at<=?").bind(Math.floor(Date.now()/1000)).run();
    await db.prepare("INSERT INTO social_oauth_states (state,user_id,provider,code_verifier,expires_at) VALUES (?,?,?,?,?)").bind(state,who.id,provider,verifier,Math.floor(Date.now()/1000)+600).run();
