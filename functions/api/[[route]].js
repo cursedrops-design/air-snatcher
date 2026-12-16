@@ -217,7 +217,7 @@ export async function onRequest(context){
     await db.prepare("CREATE TABLE IF NOT EXISTS social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL,provider_user_id TEXT NOT NULL,username TEXT NOT NULL DEFAULT '',display_name TEXT NOT NULL DEFAULT '',profile_url TEXT NOT NULL DEFAULT '',connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(provider,provider_user_id),UNIQUE(user_id,provider,provider_user_id))").run();
     const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(user.id).first();
     if(!accepted)return json({error:"Accept the Air Snatcher policy before using the User workspace.",code:"POLICY_ACCEPTANCE_REQUIRED"},403);
-    const connected=await db.prepare("SELECT COUNT(*) AS total FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=?").bind(user.id).first();
+    const connected=await db.prepare("SELECT COUNT(*) AS total FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','reddit','bluesky')").bind(user.id).first();
     if(Number(connected?.total||0)<1)return json({error:"Connect at least one supported social account to unlock the User workspace.",code:"SOCIAL_ACCOUNT_REQUIRED"},403);
    }
   }
