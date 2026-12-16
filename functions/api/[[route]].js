@@ -362,13 +362,13 @@ export async function onRequest(context){
   if(route==="campaigns"&&request.method==="POST"){
    const body=await request.json().catch(()=>null);
    if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
-   const name=String(body.name||"").trim(),objective=String(body.objective||"").trim(),postUrl=String(body.post_url||"").trim(),tier=String(body.tier||"STANDARD");
+   const name=String(body.name||"").trim(),objective=String(body.objective||"").trim(),postUrl=String(body.post_url||"").trim(),tier=String(body.tier||"FREE");
    const channels=parseCampaignChannels(body.channels);if(!channels)return json({error:"One or more campaign channels are invalid."},400);
    const start=body.start_date?String(body.start_date):null,end=body.end_date?String(body.end_date):null;
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
    if(postUrl&&(postUrl.length>500||!/^https:\/\//i.test(postUrl)))return json({error:"Please enter a valid HTTPS post or video URL."},400);
-   if(!["LOWER_BUDGET","STANDARD","PREMIUM"].includes(tier))return json({error:"Invalid campaign tier."},400);
+   if(!["FREE","LOWER_BUDGET","STANDARD","PREMIUM"].includes(tier))return json({error:"Invalid campaign tier."},400);
    if(start&&!validDateOnly(start)||end&&!validDateOnly(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
    const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND starts_at<=CURRENT_TIMESTAMP").bind(user.id).first();
    let effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
@@ -416,7 +416,7 @@ export async function onRequest(context){
     if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
     if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
     if(postUrl&&(postUrl.length>500||!/^https:\/\//i.test(postUrl)))return json({error:"Please enter a valid HTTPS post or video URL."},400);
-    if(!["LOWER_BUDGET","STANDARD","PREMIUM"].includes(tier))return json({error:"Invalid campaign tier."},400);
+    if(!["FREE","LOWER_BUDGET","STANDARD","PREMIUM"].includes(tier))return json({error:"Invalid campaign tier."},400);
     if(start&&!validDateOnly(start)||end&&!validDateOnly(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
     await db.prepare("UPDATE campaigns SET name=?,objective=?,post_url=?,tier=?,channels_json=?,start_date=?,end_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(name,objective,postUrl||null,tier,JSON.stringify(channels),start,end,campaignId,user.id).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_UPDATED","CAMPAIGN",campaignId,JSON.stringify({name})).run();
