@@ -96,8 +96,11 @@ async function providerFetch(db,provider,url,options){
   pauseReason="Provider rate-limit remaining reached zero. "+(pauseUntil?"Paused until the provider reset time.":"Paused because reset time was not confirmed.");
  }
  const metaUsage=response.headers.get("X-App-Usage");
- if((provider==="facebook"||provider==="instagram")&&metaUsage){try{const m=JSON.parse(metaUsage);if(Math.max(Number(m.call_count||0),Number(m.total_time||0),Number(m.total_cputime||0))>=90){pauseUntil=null;pauseReason="Meta app usage reached the 90% safety threshold. Paused until the official usage window is verified clear.";}}catch{}}
- if(provider==="youtube"&&response.status===403){try{const body=await response.clone().json();const reasons=(body.error?.errors||[]).map(x=>x.reason);if(reasons.includes("quotaExceeded")||reasons.includes("dailyLimitExceeded")){pauseUntil=nextPacificMidnight();pauseReason="YouTube free daily quota exhausted. Paused until the official midnight Pacific Time quota reset.";}}catch{}}
+ if(provider==="facebook"||provider==="instagram"){
+  if(metaUsage){try{const m=JSON.parse(metaUsage);if(Math.max(Number(m.call_count||0),Number(m.total_time||0),Number(m.total_cputime||0))>=90){pauseUntil=null;pauseReason="Meta app usage reached the 90% safety threshold. Paused until the official usage window is verified clear.";}}catch{}}
+  if(!response.ok){try{const body=await response.clone().json(),code=Number(body.error?.code);if(code===4||code===17){pauseUntil=null;pauseReason="Meta returned a documented app/user rate-limit error. Paused until the official usage window is verified clear.";}}catch{}}
+ }
+ if(provider==="youtube"&&response.status===403){try{const body=await response.clone().json();const reasons=(body.error?.errors||[]).map(x=>x.reason);if(reasons.includes("quotaExceeded")||reasons.includes("dailyLimitExceeded")){pauseUntil=nextPacificMidnight();pauseReason="YouTube free daily quota exhausted. Paused until the official midnight Pacific Time quota reset.";}else if(reasons.includes("rateLimitExceeded")||reasons.includes("userRateLimitExceeded")){pauseUntil=nextPacificMidnight();pauseReason="YouTube rate limit reached. Paused until the next official midnight Pacific Time quota window.";}}catch{}}
  if(pauseReason){await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET paused_until=excluded.paused_until,pause_reason=excluded.pause_reason,updated_at=CURRENT_TIMESTAMP").bind(quotaKey,pauseUntil,pauseReason).run();throw new Error("FREE_QUOTA_PAUSED: "+pauseReason)}
  return response;
 }
