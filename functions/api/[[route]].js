@@ -1,5 +1,13 @@
 const allowedCampaignChannels=["YouTube","Facebook","Instagram","X","Twitch","Reddit","Other"];
 function parseCampaignChannels(value,fallback=[]){if(value===undefined)return fallback;if(!Array.isArray(value))return null;const channels=[...new Set(value.map(x=>String(x).trim()))];return channels.some(x=>!allowedCampaignChannels.includes(x))?null:channels;}
+let campaignExtrasSchemaReady=false;
+async function ensureCampaignExtrasSchema(db){
+ if(campaignExtrasSchemaReady)return;
+ for(const [column,definition] of [["post_url","TEXT"],["tier","TEXT NOT NULL DEFAULT 'STANDARD'"]]){
+  try{await db.prepare("ALTER TABLE campaigns ADD COLUMN "+column+" "+definition).run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+ }
+ campaignExtrasSchemaReady=true;
+}
 const validDateOnly=value=>{if(typeof value!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;const d=new Date(value+"T00:00:00.000Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value;};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 let certCache={value:null,expires:0};
@@ -102,6 +110,7 @@ export async function onRequest(context){
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
   await ensureUserCompatibilitySchema(db);
   await ensureUsageProtectionSchema(db);
+  await ensureCampaignExtrasSchema(db);
   if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
   // Provision a D1 profile for every verified Firebase session, including
   // users who sign in before the signup bootstrap request has completed.
@@ -297,17 +306,19 @@ export async function onRequest(context){
    return json({activity:rows.results||[]});
   }
   if(route==="campaigns"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT c.id,c.name,c.objective,c.channels_json,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_task_count FROM campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all();
+   const rows=await db.prepare("SELECT c.id,c.name,c.objective,c.post_url,c.tier,c.channels_json,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_task_count FROM campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all();
    return json({campaigns:rows.results||[]});
   }
   if(route==="campaigns"&&request.method==="POST"){
    const body=await request.json().catch(()=>null);
    if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
-   const name=String(body.name||"").trim(),objective=String(body.objective||"").trim();
+   const name=String(body.name||"").trim(),objective=String(body.objective||"").trim(),postUrl=String(body.post_url||"").trim(),tier=String(body.tier||"STANDARD");
    const channels=parseCampaignChannels(body.channels);if(!channels)return json({error:"One or more campaign channels are invalid."},400);
    const start=body.start_date?String(body.start_date):null,end=body.end_date?String(body.end_date):null;
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
+   if(postUrl&&(postUrl.length>500||!/^https:\/\//i.test(postUrl)))return json({error:"Please enter a valid HTTPS post or video URL."},400);
+   if(!["LOWER_BUDGET","STANDARD","PREMIUM"].includes(tier))return json({error:"Invalid campaign tier."},400);
    if(start&&!validDateOnly(start)||end&&!validDateOnly(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
    const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND starts_at<=CURRENT_TIMESTAMP").bind(user.id).first();
    let effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
@@ -320,9 +331,9 @@ export async function onRequest(context){
    const usageReservation=await reserveFacilityUsage(db,user.id,"campaigns");
    if(!usageReservation.allowed)return json({error:"Campaign creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"campaigns",used:usageReservation.used,limit:usageReservation.limit},429);
    const id=crypto.randomUUID();
-   await db.prepare("INSERT INTO campaigns (id,owner_id,name,objective,channels_json,status,start_date,end_date) VALUES (?,?,?,?,?,'DRAFT',?,?)").bind(id,user.id,name,objective,JSON.stringify(channels),start,end).run();
+   await db.prepare("INSERT INTO campaigns (id,owner_id,name,objective,post_url,tier,channels_json,status,start_date,end_date) VALUES (?,?,?,?,?,?,?,'DRAFT',?,?)").bind(id,user.id,name,objective,postUrl||null,tier,JSON.stringify(channels),start,end).run();
    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_CREATED","CAMPAIGN",id,JSON.stringify({name})).run();
-   const campaign=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(id,user.id).first();
+   const campaign=await db.prepare("SELECT id,name,objective,post_url,tier,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(id,user.id).first();
    return json({campaign},201);
   }
   if(route==="campaigns"&&request.method==="DELETE"){
@@ -342,20 +353,22 @@ export async function onRequest(context){
   if(campaignStatusMatch&&request.method==="PATCH"){
    const campaignId=campaignStatusMatch[1],body=await request.json().catch(()=>null);
    if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
-   const current=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
+   const current=await db.prepare("SELECT id,name,objective,post_url,tier,channels_json,status,start_date,end_date FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
    if(!current)return json({error:"Campaign not found."},404);
    if(body.status!==undefined){
     if(!["DRAFT","ACTIVE","PAUSED","COMPLETED","ARCHIVED"].includes(body.status))return json({error:"Invalid campaign status."},400);
     await db.prepare("UPDATE campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(body.status,campaignId,user.id).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_STATUS_UPDATED","CAMPAIGN",campaignId,JSON.stringify({status:body.status})).run();
    }else{
-    const name=String(body.name??current.name).trim(),objective=String(body.objective??current.objective??"").trim();
+    const name=String(body.name??current.name).trim(),objective=String(body.objective??current.objective??"").trim(),postUrl=String(body.post_url??current.post_url??"").trim(),tier=String(body.tier??current.tier??"STANDARD");
     const channels=parseCampaignChannels(body.channels,JSON.parse(current.channels_json||"[]"));if(!channels)return json({error:"One or more campaign channels are invalid."},400);
     const start=body.start_date!==undefined?(body.start_date||null):current.start_date,end=body.end_date!==undefined?(body.end_date||null):current.end_date;
     if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
     if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
+    if(postUrl&&(postUrl.length>500||!/^https:\/\//i.test(postUrl)))return json({error:"Please enter a valid HTTPS post or video URL."},400);
+    if(!["LOWER_BUDGET","STANDARD","PREMIUM"].includes(tier))return json({error:"Invalid campaign tier."},400);
     if(start&&!validDateOnly(start)||end&&!validDateOnly(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
-    await db.prepare("UPDATE campaigns SET name=?,objective=?,channels_json=?,start_date=?,end_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(name,objective,JSON.stringify(channels),start,end,campaignId,user.id).run();
+    await db.prepare("UPDATE campaigns SET name=?,objective=?,post_url=?,tier=?,channels_json=?,start_date=?,end_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(name,objective,postUrl||null,tier,JSON.stringify(channels),start,end,campaignId,user.id).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_UPDATED","CAMPAIGN",campaignId,JSON.stringify({name})).run();
    }
    const campaign=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
