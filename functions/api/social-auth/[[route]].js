@@ -146,11 +146,11 @@ export async function onRequest({request,env}){
     await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET enabled=excluded.enabled,daily_limit=excluded.daily_limit,monthly_limit=excluded.monthly_limit,updated_at=CURRENT_TIMESTAMP").bind(provider,enabled,daily,monthly).run();
     if(body?.clear_pause===true)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
    }
-   const w=quotaKeys(),policies=await db.prepare("SELECT * FROM social_api_quota_policies ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE window_key IN (?,?)").bind(w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all();
+   const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT * FROM social_api_quota_policies ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all();
    return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],windows:w});
   }
   if(action==="quota-status"&&request.method==="GET"){
-   const w=quotaKeys(),policies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE window_key IN (?,?)").bind(w.day,w.month).all(),pauses=await db.prepare("SELECT provider,paused_until,pause_reason FROM social_api_provider_pauses").all();
+   const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT provider,paused_until,pause_reason FROM social_api_provider_pauses").all();
    return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],windows:w});
   }
   if(action==="status"&&request.method==="GET"){
