@@ -229,8 +229,10 @@ $("changeEmailForm").onsubmit=async e=>{e.preventDefault();const form=e.currentT
 $("profileForm").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),btn=e.currentTarget.querySelector("button");btn.disabled=true;$("profileNotice").textContent="Saving…";try{const d=await api("/api/profile",{method:"PATCH",body:JSON.stringify({display_name:f.get("display_name"),username:f.get("username")})});$("profileForm").elements.display_name.value=d.profile.display_name;$("profileForm").elements.username.value=d.profile.username;$("displayName").textContent=d.profile.display_name;$("profileNotice").textContent="Profile saved."}catch(err){$("profileNotice").textContent=err.message}finally{btn.disabled=false}};
 async function loadUsage(){
  const d=await api("/api/usage"),plan=d.plan||{},facilities=d.facilities||[];
- $("usagePlan").textContent=plan.name||"Free";
+ $("usagePlan").textContent=(plan.name||"Free")+(plan.status&&plan.status!=="ACTIVE"?" · "+plan.status:"");
  $("premiumEnquiry").classList.toggle("hidden",String(plan.key||"FREE").toUpperCase()!=="FREE");
+ const membershipMeta=(plan.membership_name||plan.name||"Free")+" membership · Status: "+(plan.status||"ACTIVE")+(plan.starts_at?" · Starts "+new Date(plan.starts_at).toLocaleDateString():"")+(plan.expires_at?" · Expires "+new Date(plan.expires_at).toLocaleDateString():" · No expiry scheduled");
+ $("usageMessage").innerHTML='<p>'+esc(membershipMeta)+'.</p><p class="mt-1">'+esc(d.usage_message||"Your facilities are available subject to current usage limits.")+'</p>';
  const limits=plan.limits||{},campaignLimit=Number.isInteger(limits.campaigns)?limits.campaigns:(plan.key==="FREE"?5:null),taskLimit=Number.isInteger(limits.tasks)?limits.tasks:null;
  const campaignUsed=campaignCache.length,taskUsed=campaignCache.reduce((sum,c)=>sum+Number(c.task_count||0),0);
  const limitCard=(label,used,limit)=>'<div class="rounded-xl border border-stone-200 bg-stone-50 p-3"><div class="text-xs font-semibold text-stone-500">'+label+'</div><div class="text-lg font-black mt-1">'+used+' / '+(limit===null?"Not configured":limit)+'</div></div>';
