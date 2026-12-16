@@ -38,7 +38,7 @@ async function getProfile(provider,access,env){
  if(provider==="youtube"){r=await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+access}});d=await r.json();const c=d.items?.[0];if(!r.ok||!c)throw new Error("No YouTube channel was returned for this Google account.");return {id:c.id,name:c.snippet?.title||"YouTube channel",username:c.snippet?.customUrl||c.id,url:"https://www.youtube.com/channel/"+c.id};}
  if(provider==="facebook"){r=await fetch("https://graph.facebook.com/me?fields=id,name&access_token="+encodeURIComponent(access));d=await r.json();if(!r.ok||!d.id)throw new Error(d.error?.message||"Facebook profile could not be read.");return {id:d.id,name:d.name||"Facebook account",username:d.name||d.id,url:"https://www.facebook.com/"+d.id};}
  if(provider==="instagram"){r=await fetch("https://graph.facebook.com/me/accounts?fields=id,name,instagram_business_account{id,username}&access_token="+encodeURIComponent(access));d=await r.json();const page=(d.data||[]).find(x=>x.instagram_business_account?.id);if(!r.ok||!page)throw new Error("No Instagram professional account linked to a Facebook Page was found. Link an Instagram Business or Creator account to a Facebook Page and try again.");const ig=page.instagram_business_account;return {id:ig.id,name:ig.username||"Instagram account",username:ig.username||ig.id,url:ig.username?"https://www.instagram.com/"+ig.username+"/":""};}
- if(provider==="x"){r=await fetch("https://api.x.com/2/users/me?user.fields= name,username,profile_image_url".replace("= ","="),{headers:{Authorization:"Bearer "+access}});d=await r.json();if(!r.ok||!d.data?.id)throw new Error(d.detail||"X profile could not be read.");return {id:d.data.id,name:d.data.name||d.data.username,username:d.data.username,url:"https://x.com/"+d.data.username};}
+ if(provider==="x"){r=await fetch("https://api.x.com/2/users/me?user.fields=name,username,profile_image_url,{headers:{Authorization:"Bearer "+access}});d=await r.json();if(!r.ok||!d.data?.id)throw new Error(d.detail||"X profile could not be read.");return {id:d.data.id,name:d.data.name||d.data.username,username:d.data.username,url:"https://x.com/"+d.data.username};}
  if(provider==="twitch"){r=await fetch("https://api.twitch.tv/helix/users",{headers:{Authorization:"Bearer "+access,"Client-Id":env.TWITCH_CLIENT_ID}});d=await r.json();const u=d.data?.[0];if(!r.ok||!u)throw new Error("Twitch profile could not be read.");return {id:u.id,name:u.display_name||u.login,username:u.login,url:"https://www.twitch.tv/"+u.login};}
  r=await fetch("https://oauth.reddit.com/api/v1/me",{headers:{Authorization:"Bearer "+access,"User-Agent":"AirSnatcher/1.0"}});d=await r.json();if(!r.ok||!d.id)throw new Error(d.message||"Reddit profile could not be read.");return {id:d.id,name:d.name,username:d.name,url:"https://www.reddit.com/user/"+d.name+"/"};
 }
@@ -54,7 +54,7 @@ export async function onRequest({request,env}){
    const cfg=providerConfig(row.provider,env,url.origin+"/api/social-auth/callback");if(!cfg)return Response.redirect(url.origin+"/connect-accounts.html?error=not_configured",302);
    if(url.searchParams.get("error"))return Response.redirect(url.origin+"/connect-accounts.html?error=denied",302);
    const form=new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:cfg.redirect,client_id:cfg.id});
-   if(cfg.secret)form.set("client_secret",cfg.secret);if(row.code_verifier)form.set("code_verifier",row.code_verifier);
+   if(cfg.secret&&!["reddit","x"].includes(row.provider))form.set("client_secret",cfg.secret);if(row.code_verifier)form.set("code_verifier",row.code_verifier);
    const headers={"Content-Type":"application/x-www-form-urlencoded"};
    if(row.provider==="reddit"){headers.Authorization="Basic "+btoa(cfg.id+":"+(cfg.secret||""));headers["User-Agent"]="AirSnatcher/1.0";}
    if(row.provider==="x"&&cfg.secret)headers.Authorization="Basic "+btoa(cfg.id+":"+cfg.secret);
@@ -80,7 +80,7 @@ export async function onRequest({request,env}){
   }
   if(action==="status"&&request.method==="GET"){
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
-   const rows=await db.prepare("SELECT id,provider,provider_user_id,username,display_name,profile_url,connected_at FROM social_accounts WHERE user_id=? ORDER BY connected_at").bind(who.id).all();
+   const rows=await db.prepare("SELECT a.id,a.provider,a.provider_user_id,a.username,a.display_name,a.profile_url,a.connected_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? ORDER BY a.connected_at").bind(who.id).all();
    const providers=PROVIDERS.map(p=>({provider:p,configured:!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),connected:(rows.results||[]).filter(x=>x.provider===p)}));
    return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,connected_count:rows.results?.length||0,connected:rows.results||[],providers,privileged:!!owner||!!staff});
   }
