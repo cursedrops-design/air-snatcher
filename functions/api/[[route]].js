@@ -16,6 +16,13 @@ async function ensureMembershipEnquirySchema(db){
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_enquiries_user_created ON membership_enquiries(user_id,created_at DESC)").run();
  membershipEnquirySchemaReady=true;
 }
+let membershipBillingSchemaReady=false;
+async function ensureMembershipBillingSchema(db){
+ if(membershipBillingSchemaReady)return;
+ await db.prepare("CREATE TABLE IF NOT EXISTS membership_payments (id TEXT PRIMARY KEY,enquiry_id TEXT NOT NULL UNIQUE REFERENCES membership_enquiries(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,plan_key TEXT NOT NULL,amount REAL NOT NULL CHECK(amount>0),currency TEXT NOT NULL,method TEXT NOT NULL,provider_reference TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'VERIFIED' CHECK(status IN ('VERIFIED','REFUNDED')),verified_by TEXT NOT NULL,verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_payments_user ON membership_payments(user_id,verified_at DESC)").run();
+ membershipBillingSchemaReady=true;
+}
 let campaignReferralSchemaReady=false;
 async function ensureCampaignReferralSchema(db){
  if(campaignReferralSchemaReady)return;
@@ -184,7 +191,7 @@ export async function onRequest(context){
   await ensureUserCompatibilitySchema(db);
   await ensureUsageProtectionSchema(db);
   await ensureCampaignExtrasSchema(db);
-  if(route==="membership-enquiries"||route==="primary-admin/membership-enquiries")await ensureMembershipEnquirySchema(db);
+  if(route==="membership-enquiries"||route==="primary-admin/membership-enquiries"||route==="primary-admin/entitlement"){await ensureMembershipEnquirySchema(db);await ensureMembershipBillingSchema(db);}
   if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
   // Provision a D1 profile for every verified Firebase session, including
   // users who sign in before the signup bootstrap request has completed.
@@ -281,15 +288,44 @@ export async function onRequest(context){
      if(["NEW","CONTACTED","APPROVED","DECLINED"].includes(status)){where.push("e.status=?");values.push(status);}
      if(search){where.push("(u.email LIKE ? OR u.display_name LIKE ? OR e.plan_key LIKE ? OR e.id LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term);}
      const clause=where.length?" WHERE "+where.join(" AND "):"";
-     const rows=await db.prepare("SELECT e.id,e.user_id,e.plan_key,e.status,e.message,e.review_note,e.created_at,e.updated_at,u.email,u.display_name FROM membership_enquiries e JOIN users u ON u.id=e.user_id"+clause+" ORDER BY CASE e.status WHEN 'NEW' THEN 1 WHEN 'CONTACTED' THEN 2 WHEN 'APPROVED' THEN 3 ELSE 4 END,e.created_at DESC LIMIT 200").bind(...values).all();
+     const rows=await db.prepare("SELECT e.id,e.user_id,e.plan_key,e.status,e.message,e.review_note,e.created_at,e.updated_at,u.email,u.display_name,p.amount AS payment_amount,p.currency AS payment_currency,p.method AS payment_method,p.provider_reference AS payment_reference,p.status AS payment_status,p.verified_at AS payment_verified_at FROM membership_enquiries e JOIN users u ON u.id=e.user_id LEFT JOIN membership_payments p ON p.enquiry_id=e.id"+clause+" ORDER BY CASE e.status WHEN 'NEW' THEN 1 WHEN 'CONTACTED' THEN 2 WHEN 'APPROVED' THEN 3 ELSE 4 END,e.created_at DESC LIMIT 200").bind(...values).all();
      const counts=await db.prepare("SELECT status,COUNT(*) AS total FROM membership_enquiries GROUP BY status").all();
      const summary={total:0,NEW:0,CONTACTED:0,APPROVED:0,DECLINED:0};for(const row of counts.results||[]){summary[row.status]=Number(row.total||0);summary.total+=Number(row.total||0);}
      return json({enquiries:rows.results||[],summary});
     }
     if(request.method==="PATCH"){
-     const body=await request.json().catch(()=>null),id=String(body?.id||"").trim(),status=String(body?.status||"").toUpperCase(),reviewNote=String(body?.review_note||"").trim().slice(0,1000);
-     if(!/^[a-f0-9-]{36}$/i.test(id)||!["NEW","CONTACTED","APPROVED","DECLINED"].includes(status))return json({error:"Choose a valid enquiry and review status."},400);
+     const body=await request.json().catch(()=>null),id=String(body?.id||"").trim(),action=String(body?.action||"review").toLowerCase();
+     if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:"Choose a valid membership enquiry."},400);
      const existing=await db.prepare("SELECT id,user_id,plan_key,status FROM membership_enquiries WHERE id=?").bind(id).first();if(!existing)return json({error:"Membership enquiry not found."},404);
+     if(action==="verify_payment"){
+      if(existing.status!=="APPROVED")return json({error:"Approve the membership enquiry before recording verified payment."},409);
+      const amount=Number(body.amount),currency=String(body.currency||"").trim().toUpperCase(),method=String(body.method||"").trim().slice(0,40),reference=String(body.reference||"").trim().slice(0,120);
+      if(!Number.isFinite(amount)||amount<=0||amount>1000000000||!/^([A-Z]{3})$/.test(currency)||method.length<2||reference.length<3)return json({error:"Enter a valid amount, 3-letter currency, payment method and transaction reference."},400);
+      try{await db.prepare("INSERT INTO membership_payments (id,enquiry_id,user_id,plan_key,amount,currency,method,provider_reference,status,verified_by,verified_at) VALUES (?,?,?,?,?,?,?,?,'VERIFIED',?,CURRENT_TIMESTAMP) ON CONFLICT(enquiry_id) DO UPDATE SET amount=excluded.amount,currency=excluded.currency,method=excluded.method,provider_reference=excluded.provider_reference,status='VERIFIED',verified_by=excluded.verified_by,verified_at=CURRENT_TIMESTAMP").bind(crypto.randomUUID(),id,existing.user_id,existing.plan_key,amount,currency,method,reference,user.id).run();}
+      catch(e){if(/unique/i.test(e.message||""))return json({error:"This transaction reference is already recorded against another payment."},409);throw e;}
+      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_VERIFIED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({user_id:existing.user_id,plan_key:existing.plan_key,amount,currency,method,reference})).run();
+      return json({success:true,id,payment_status:"VERIFIED"});
+     }
+     if(action==="activate"){
+      if(existing.status!=="APPROVED")return json({error:"Only an approved enquiry can be activated."},409);
+      const payment=await db.prepare("SELECT id,amount,currency,provider_reference,status FROM membership_payments WHERE enquiry_id=? AND user_id=?").bind(id,existing.user_id).first();
+      if(!payment||payment.status!=="VERIFIED")return json({error:"Verify and record payment before activating this membership."},409);
+      const plan=await db.prepare("SELECT active FROM plan_catalog WHERE plan_key=?").bind(existing.plan_key).first();
+      if(!plan||Number(plan.active)!==1)return json({error:"This membership plan is inactive. Activate it in Plan limits first."},409);
+      const days=Number(body.duration_days);
+      if(!Number.isInteger(days)||days<1||days>3660)return json({error:"Membership duration must be between 1 and 3,660 days."},400);
+      const startsAt=new Date(),expires=new Date(startsAt.getTime()+days*86400000),startsIso=startsAt.toISOString(),expiresIso=expires.toISOString();
+      await db.prepare("UPDATE users SET plan_key=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(existing.plan_key,existing.user_id).run();
+      await db.prepare("INSERT INTO user_entitlements (user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?, 'ACTIVE',?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET plan_key=excluded.plan_key,status='ACTIVE',starts_at=excluded.starts_at,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(existing.user_id,existing.plan_key,startsIso,expiresIso).run();
+      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PLAN_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({enquiry_id:id,plan_key:existing.plan_key,duration_days:days,starts_at:startsIso,expires_at:expiresIso,payment_reference:payment.provider_reference,amount:payment.amount,currency:payment.currency})).run();
+      return json({success:true,id,user_id:existing.user_id,plan_key:existing.plan_key,starts_at:startsIso,expires_at:expiresIso});
+     }
+     const status=String(body?.status||"").toUpperCase(),reviewNote=String(body?.review_note||"").trim().slice(0,1000);
+     if(!["NEW","CONTACTED","APPROVED","DECLINED"].includes(status))return json({error:"Choose a valid enquiry review status."},400);
+     if(status==="DECLINED"){
+      const active=await db.prepare("SELECT user_id FROM user_entitlements WHERE user_id=? AND plan_key=? AND status='ACTIVE'").bind(existing.user_id,existing.plan_key).first();
+      if(active)return json({error:"This plan is already active. Suspend or expire the entitlement separately before declining the enquiry."},409);
+     }
      await db.prepare("UPDATE membership_enquiries SET status=?,review_note=?,reviewed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,reviewNote,user.id,id).run();
      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_ENQUIRY_REVIEWED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({user_id:existing.user_id,plan_key:existing.plan_key,previous_status:existing.status,status})).run();
      return json({success:true,id,status});
@@ -388,6 +424,10 @@ export async function onRequest(context){
     if(!body||!userId||!allowed.includes(planKey)||!["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(status))return json({error:"Invalid user plan assignment."},400);
     const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(userId).first();
     if(!target)return json({error:"User account not found."},404);
+    if(planKey!=="FREE"&&status==="ACTIVE"){
+     const paid=await db.prepare("SELECT p.id FROM membership_payments p JOIN membership_enquiries e ON e.id=p.enquiry_id WHERE p.user_id=? AND p.plan_key=? AND p.status='VERIFIED' AND e.status='APPROVED' ORDER BY p.verified_at DESC LIMIT 1").bind(userId,planKey).first();
+     if(!paid)return json({error:"A verified payment linked to an approved membership enquiry is required before activating a paid plan."},409);
+    }
     const plan=await db.prepare("SELECT active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
     if(!plan||!plan.active)return json({error:"This plan is inactive. Activate it in Plan limits first."},409);
     let expiresAt=null;
@@ -425,13 +465,14 @@ export async function onRequest(context){
   const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && ownerAccount;
   if((user.role!=="USER"||ownerAccount)&&!ownerPreviewRead)return json({error:"This workspace action is read-only or unavailable for this account role."},403);
   if(route==="usage"&&request.method==="GET"){
+   await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE' AND expires_at IS NOT NULL AND expires_at<=CURRENT_TIMESTAMP").bind(user.id).run();
    const entitlementRecord=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at FROM user_entitlements e WHERE e.user_id=?").bind(user.id).first();
    const entitlement=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at FROM user_entitlements e WHERE e.user_id=? AND e.status='ACTIVE' AND e.starts_at<=CURRENT_TIMESTAMP AND (e.expires_at IS NULL OR e.expires_at>CURRENT_TIMESTAMP)").bind(user.id).first();
    let planKey=entitlement?.plan_key||(entitlementRecord?"FREE":(user.plan_key||"FREE"));
    let catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
    if(!catalogPlan||!catalogPlan.active){planKey="FREE";catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
    let planLimits={};try{planLimits=JSON.parse(catalogPlan?.limits_json||"{}")}catch{}
-   const plan={key:planKey,name:catalogPlan?.display_name||(planKey==="FREE"?"Free":planKey),status:entitlement?"ACTIVE":(planKey==="FREE"?"ACTIVE":(entitlementRecord?.status||"ACTIVE")),starts_at:entitlement?.starts_at||null,expires_at:entitlement?.expires_at||null,limits:planLimits};
+   const plan={key:planKey,name:catalogPlan?.display_name||(planKey==="FREE"?"Free":planKey),status:entitlement?"ACTIVE":(planKey==="FREE"?"ACTIVE":(entitlementRecord?.status||"ACTIVE")),starts_at:entitlement?.starts_at||entitlementRecord?.starts_at||null,expires_at:entitlement?.expires_at||entitlementRecord?.expires_at||null,limits:planLimits};
    const policies=await db.prepare("SELECT facility_key,window_seconds,max_units,auto_pause FROM usage_policies WHERE enabled=1 ORDER BY facility_key").all();
    const usage=await db.prepare("SELECT facility_key,window_start,used_units,limit_units,access_state,pause_reason,updated_at FROM facility_usage WHERE user_id=? ORDER BY updated_at DESC").bind(user.id).all();
    const usageByFacility=new Map((usage.results||[]).map(row=>[row.facility_key,row]));
