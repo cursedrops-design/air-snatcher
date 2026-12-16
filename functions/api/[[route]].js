@@ -3,7 +3,7 @@ function parseCampaignChannels(value,fallback=[]){if(value===undefined)return fa
 let campaignExtrasSchemaReady=false;
 async function ensureCampaignExtrasSchema(db){
  if(campaignExtrasSchemaReady)return;
- for(const [column,definition] of [["post_url","TEXT"],["tier","TEXT NOT NULL DEFAULT 'STANDARD'"]]){
+ for(const [column,definition] of [["post_url","TEXT"],["tier","TEXT NOT NULL DEFAULT 'FREE'"]]){
   try{await db.prepare("ALTER TABLE campaigns ADD COLUMN "+column+" "+definition).run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  }
  campaignExtrasSchemaReady=true;
@@ -151,7 +151,7 @@ export async function onRequest(context){
    return json({tracked:true});
   }
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
-  return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"STANDARD",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
+  return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
  if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
@@ -368,7 +368,7 @@ export async function onRequest(context){
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    if(objective.length>2000)return json({error:"Campaign objective is too long."},400);
    if(postUrl&&(postUrl.length>500||!/^https:\/\//i.test(postUrl)))return json({error:"Please enter a valid HTTPS post or video URL."},400);
-   if(!["FREE","LOWER_BUDGET","STANDARD","PREMIUM"].includes(tier))return json({error:"Invalid campaign tier."},400);
+   if(!["FREE","ELITE","PRO","PREMIUM","LOWER_BUDGET","STANDARD"].includes(tier))return json({error:"Invalid campaign tier."},400);
    if(start&&!validDateOnly(start)||end&&!validDateOnly(end)||start&&end&&end<start)return json({error:"Please provide valid campaign dates."},400);
    const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND starts_at<=CURRENT_TIMESTAMP").bind(user.id).first();
    let effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
@@ -410,7 +410,7 @@ export async function onRequest(context){
     await db.prepare("UPDATE campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(body.status,campaignId,user.id).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_STATUS_UPDATED","CAMPAIGN",campaignId,JSON.stringify({status:body.status})).run();
    }else{
-    const name=String(body.name??current.name).trim(),objective=String(body.objective??current.objective??"").trim(),postUrl=String(body.post_url??current.post_url??"").trim(),tier=String(body.tier??current.tier??"STANDARD");
+    const name=String(body.name??current.name).trim(),objective=String(body.objective??current.objective??"").trim(),postUrl=String(body.post_url??current.post_url??"").trim(),tier=String(body.tier??current.tier??"FREE");
     const channels=parseCampaignChannels(body.channels,JSON.parse(current.channels_json||"[]"));if(!channels)return json({error:"One or more campaign channels are invalid."},400);
     const start=body.start_date!==undefined?(body.start_date||null):current.start_date,end=body.end_date!==undefined?(body.end_date||null):current.end_date;
     if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
