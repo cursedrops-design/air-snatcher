@@ -114,6 +114,7 @@ body>div>aside{position:sticky;top:0;align-self:flex-start;height:100vh;overflow
  <div id="usageMessage" class="text-sm text-stone-600 mt-3">Checking available capacity…</div>
   <div id="planLimits" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4"></div>
  <div id="usageFacilities" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4"></div>
+ <div id="premiumEnquiry" class="hidden mt-5 rounded-2xl border border-amber-200 bg-gradient-to-r from-white to-amber-50 p-4 sm:p-5"><div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"><div><div class="text-xs font-black uppercase tracking-widest text-amber-700">Explore more capacity</div><h3 class="text-lg font-black text-slate-800 mt-1">Need more campaign reach?</h3><p class="text-sm text-slate-600 mt-1">Ask our team about Elite, Pro and Premium campaign options, available facilities and current pricing.</p><p class="text-xs text-slate-500 mt-2">Enquiry only — no payment or automatic plan change happens here.</p></div><a class="inline-flex shrink-0 items-center justify-center rounded-xl bg-slate-800 px-4 py-3 text-sm font-bold text-white hover:bg-slate-700" href="mailto:cursedrops@gmail.com?subject=Air%20Snatcher%20Premium%20Enquiry&body=Hello%20Air%20Snatcher%20team%2C%0A%0AI%20would%20like%20details%20about%20Elite%2C%20Pro%20and%20Premium%20campaign%20options%2C%20availability%20and%20pricing.%0A%0AThank%20you.">Request details</a></div></div>
  <p class="text-xs text-stone-400 mt-4">Usage availability depends on Air Snatcher capacity and connected platform limits, policies and API quotas.</p>
 </section>
 <section id="campaigns" class="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-5 items-start">
@@ -172,6 +173,7 @@ $("profileForm").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.cu
 async function loadUsage(){
  const d=await api("/api/usage"),plan=d.plan||{},facilities=d.facilities||[];
  $("usagePlan").textContent=plan.name||"Free";
+ $("premiumEnquiry").classList.toggle("hidden",String(plan.key||"FREE").toUpperCase()!=="FREE");
  const limits=plan.limits||{},campaignLimit=Number.isInteger(limits.campaigns)?limits.campaigns:(plan.key==="FREE"?5:null),taskLimit=Number.isInteger(limits.tasks)?limits.tasks:null;
  const campaignUsed=campaignCache.length,taskUsed=campaignCache.reduce((sum,c)=>sum+Number(c.task_count||0),0);
  const limitCard=(label,used,limit)=>'<div class="rounded-xl border border-stone-200 bg-stone-50 p-3"><div class="text-xs font-semibold text-stone-500">'+label+'</div><div class="text-lg font-black mt-1">'+used+' / '+(limit===null?"Not configured":limit)+'</div></div>';
