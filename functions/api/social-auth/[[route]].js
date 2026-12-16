@@ -25,8 +25,8 @@ function unb64(s){s=s.replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from
 function providerConfig(p,env,redirect){
  const cfg={
  youtube:{id:env.GOOGLE_CLIENT_ID,secret:env.GOOGLE_CLIENT_SECRET,auth:"https://accounts.google.com/o/oauth2/v2/auth",token:"https://oauth2.googleapis.com/token",scope:"openid email https://www.googleapis.com/auth/youtube.readonly",pkce:true},
- facebook:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v21.0/dialog/oauth",token:"https://graph.facebook.com/v21.0/oauth/access_token",scope:"public_profile,email",pkce:false},
- instagram:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v21.0/dialog/oauth",token:"https://graph.facebook.com/v21.0/oauth/access_token",scope:"public_profile,email,pages_show_list,instagram_basic",pkce:false},
+ facebook:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email",pkce:false},
+ instagram:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,instagram_basic",pkce:false},
  x:{id:env.X_CLIENT_ID,secret:env.X_CLIENT_SECRET,auth:"https://twitter.com/i/oauth2/authorize",token:"https://api.x.com/2/oauth2/token",scope:"users.read tweet.read offline.access",pkce:true},
  twitch:{id:env.TWITCH_CLIENT_ID,secret:env.TWITCH_CLIENT_SECRET,auth:"https://id.twitch.tv/oauth2/authorize",token:"https://id.twitch.tv/oauth2/token",scope:"user:read:email",pkce:false},
  reddit:{id:env.REDDIT_CLIENT_ID,secret:env.REDDIT_CLIENT_SECRET,auth:"https://www.reddit.com/api/v1/authorize",token:"https://www.reddit.com/api/v1/access_token",scope:"identity",pkce:true}
