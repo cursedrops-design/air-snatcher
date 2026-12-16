@@ -169,7 +169,7 @@ export async function onRequest(context){
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -224,6 +224,33 @@ export async function onRequest(context){
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
    const permissionByRoute={"primary-admin/usage":{"GET":"usage.view"},"primary-admin/audit":{"GET":"audit.view"},"primary-admin/plans":{"GET":"plans.view"},"primary-admin/users":{"GET":["users.view","users.status.manage","users.plan.manage"]},"primary-admin/user-details":{"GET":["users.view","users.status.manage","users.plan.manage"]},"primary-admin/usage-policy":{"PUT":"usage.manage"},"primary-admin/plan":{"PUT":"plans.manage"},"primary-admin/user-status":{"PUT":"users.status.manage"},"primary-admin/entitlement":{"PUT":"users.plan.manage"}};
    if(!ownerAccess){const required=permissionByRoute[route]?.[request.method],allowed=Array.isArray(required)?required.some(p=>staffPermissions.includes(p)):!!required&&staffPermissions.includes(required);if(!staffAccess||staffAccess.status!=="ACTIVE"||!allowed)return json({error:"You do not have permission to perform this action."},403);}
+   if(route==="primary-admin/campaigns"){
+    if(!ownerAccess)return json({error:"Campaign oversight is reserved for the Primary Super Admin."},403);
+    if(request.method==="GET"){
+     await ensureCampaignReferralSchema(db);
+     const page=Math.max(1,Math.min(100000,Number.parseInt(url.searchParams.get("page")||"1",10)||1)),pageSize=50,offset=(page-1)*pageSize;
+     const search=String(url.searchParams.get("q")||"").trim().slice(0,120),status=String(url.searchParams.get("status")||"").trim();
+     const where=["u.role='USER'","NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id)","NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)"],values=[];
+     if(search){where.push("(c.name LIKE ? OR c.id LIKE ? OR u.email LIKE ? OR u.display_name LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term);}
+     if(["DRAFT","ACTIVE","PAUSED","COMPLETED","ARCHIVED"].includes(status)){where.push("c.status=?");values.push(status);}
+     const clause=where.join(" AND ");
+     const count=await db.prepare("SELECT COUNT(*) AS total FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE "+clause).bind(...values).first();
+     const summaryRows=await db.prepare("SELECT c.status,COUNT(*) AS total FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) GROUP BY c.status").all();
+     const rows=await db.prepare("SELECT c.id,c.owner_id,c.name,c.objective,c.post_url,c.tier,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,u.email AS owner_email,u.display_name AS owner_name,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_task_count,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id) AS referral_clicks,(SELECT COUNT(*) FROM campaign_post_clicks pc WHERE pc.campaign_id=c.id) AS post_clicks FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE "+clause+" ORDER BY c.created_at DESC LIMIT ? OFFSET ?").bind(...values,pageSize,offset).all();
+     const summary={total:0,DRAFT:0,ACTIVE:0,PAUSED:0,COMPLETED:0,ARCHIVED:0};for(const row of summaryRows.results||[]){const n=Number(row.total||0);summary[row.status]=n;summary.total+=n;}
+     return json({campaigns:rows.results||[],page,page_size:pageSize,total:Number(count?.total||0),has_more:offset+pageSize<Number(count?.total||0),summary});
+    }
+    if(request.method==="PATCH"){
+     const body=await request.json().catch(()=>null),campaignId=String(body?.campaign_id||"").trim(),status=String(body?.status||"");
+     if(!/^[a-f0-9-]{36}$/i.test(campaignId)||!["DRAFT","ACTIVE","PAUSED","COMPLETED","ARCHIVED"].includes(status))return json({error:"Choose a valid campaign and status."},400);
+     const campaign=await db.prepare("SELECT c.id,c.name,c.owner_id FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE c.id=? AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(campaignId).first();
+     if(!campaign)return json({error:"Campaign not found."},404);
+     await db.prepare("UPDATE campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,campaignId).run();
+     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_STATUS_UPDATED","CAMPAIGN",campaignId,JSON.stringify({name:campaign.name,status,owner_id:campaign.owner_id,changed_by:"PRIMARY_SUPER_ADMIN"})).run();
+     return json({success:true,campaign_id:campaignId,status});
+    }
+    return json({error:"Method not allowed."},405);
+   }
    if(route==="primary-admin/team"){
     if(!ownerAccess)return json({error:"Only the Owner can manage staff roles and permissions."},403);
     if(request.method==="GET"){const rows=await db.prepare("SELECT s.user_id,u.email,u.display_name,s.role,s.permissions_json,s.status,s.created_at FROM staff_role_assignments s JOIN users u ON u.id=s.user_id ORDER BY CASE s.role WHEN 'PRIMARY_SUPER_ADMIN' THEN 1 WHEN 'SUPER_ADMIN' THEN 2 WHEN 'ADMIN' THEN 3 ELSE 4 END,s.created_at DESC").all();return json({team:(rows.results||[]).map(x=>({...x,permissions:JSON.parse(x.permissions_json||"[]")}))});}
