@@ -96,7 +96,7 @@ async function providerFetch(db,provider,url,options){
  const metaUsage=response.headers.get("X-App-Usage");
  if((provider==="facebook"||provider==="instagram")&&metaUsage){try{const m=JSON.parse(metaUsage);if(Math.max(Number(m.call_count||0),Number(m.total_time||0),Number(m.total_cputime||0))>=90){pauseUntil=null;pauseReason="Meta app usage reached the 90% safety threshold. Paused until the official usage window is verified clear.";}}catch{}}
  if(provider==="youtube"&&response.status===403){try{const body=await response.clone().json();const reasons=(body.error?.errors||[]).map(x=>x.reason);if(reasons.includes("quotaExceeded")||reasons.includes("dailyLimitExceeded")){pauseUntil=now+86400;pauseReason="YouTube free daily quota exhausted. Paused conservatively for 24 hours; requests resume only after this safety window.";}}catch{}}
- if(pauseReason)await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET paused_until=excluded.paused_until,pause_reason=excluded.pause_reason,updated_at=CURRENT_TIMESTAMP").bind(quotaKey,pauseUntil,pauseReason).run();
+ if(pauseReason){await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET paused_until=excluded.paused_until,pause_reason=excluded.pause_reason,updated_at=CURRENT_TIMESTAMP").bind(quotaKey,pauseUntil,pauseReason).run();throw new Error("FREE_QUOTA_PAUSED: "+pauseReason)}
  return response;
 }
 
