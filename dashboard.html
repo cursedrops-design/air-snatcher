@@ -256,6 +256,18 @@ const vipPlanInfo={FREE:{name:"Free",intro:"Entry membership for getting started
 let vipSelectedKey="";const vipShell=$("vipFlipShell"),vipModal=$("vipDetailsModal");
 $("vipExplore")?.addEventListener("click",()=>vipShell.classList.add("is-flipped"));$("vipBackToFront")?.addEventListener("click",()=>vipShell.classList.remove("is-flipped"));
 function showVipDetails(key){const p=vipPlanInfo[key];if(!p)return;vipSelectedKey=key;$("vipModalTitle").textContent=p.name;$("vipModalContent").innerHTML="<p>"+esc(p.intro)+"</p><ul>"+p.items.map(x=>"<li>"+esc(x)+"</li>").join("")+"</ul><div class='vip-limit-note'>Exact monthly price and numeric campaign/task limits are confirmed by the Air Snatcher team before activation. No charge is made from this screen.</div>";vipModal.classList.remove("hidden")}
-function selectVipPlan(key){const p=vipPlanInfo[key];if(!p)return;const subject=encodeURIComponent("Air Snatcher "+p.name+" Plan Enquiry"),body=encodeURIComponent("Hello Air Snatcher team,\n\nI would like to enquire about the "+p.name+" monthly plan. Please share the current price, exact campaign/task limits and activation steps.\n\nThank you.");window.location.href="mailto:cursedrops@gmail.com?subject="+subject+"&body="+body}
+async function selectVipPlan(key){
+ const p=vipPlanInfo[key];if(!p)return;
+ const noticeBox=$("vipSelectNotice");noticeBox.classList.remove("hidden","text-rose-700");noticeBox.textContent="";
+ if(key==="FREE"){noticeBox.textContent="Free membership is your starter tier. You can continue using your current workspace.";vipModal?.classList.add("hidden");return;}
+ const buttons=[...document.querySelectorAll("[data-vip-select],#vipModalSelect")];buttons.forEach(b=>{b.disabled=true;b.dataset.originalText=b.textContent;b.textContent="Submitting…"});
+ noticeBox.textContent="Submitting your membership enquiry…";
+ try{
+  await api("/api/membership-enquiries",{method:"POST",body:JSON.stringify({plan_key:key})});
+  noticeBox.textContent="Your "+p.name+" enquiry has been submitted. The Air Snatcher team will review it and contact you. No payment has been taken.";
+  vipModal?.classList.add("hidden");
+ }catch(e){noticeBox.textContent=e.message;noticeBox.classList.add("text-rose-700");}
+ finally{buttons.forEach(b=>{b.disabled=false;if(b.dataset.originalText){b.textContent=b.dataset.originalText;delete b.dataset.originalText;}});}
+}
 document.querySelectorAll("[data-vip-details]").forEach(b=>b.addEventListener("click",()=>showVipDetails(b.dataset.vipDetails)));document.querySelectorAll("[data-vip-select]").forEach(b=>b.addEventListener("click",()=>selectVipPlan(b.dataset.vipSelect)));$("vipModalSelect")?.addEventListener("click",()=>selectVipPlan(vipSelectedKey));vipModal?.querySelectorAll("[data-vip-close]").forEach(x=>x.addEventListener("click",()=>vipModal.classList.add("hidden")));document.addEventListener("keydown",e=>{if(e.key==="Escape")vipModal?.classList.add("hidden")});
 </script></body></html>

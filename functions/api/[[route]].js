@@ -8,6 +8,14 @@ async function ensureCampaignExtrasSchema(db){
  }
  campaignExtrasSchemaReady=true;
 }
+let membershipEnquirySchemaReady=false;
+async function ensureMembershipEnquirySchema(db){
+ if(membershipEnquirySchemaReady)return;
+ await db.prepare("CREATE TABLE IF NOT EXISTS membership_enquiries (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,plan_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','CONTACTED','APPROVED','DECLINED')),message TEXT NOT NULL DEFAULT '',review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_enquiries_status_created ON membership_enquiries(status,created_at DESC)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_enquiries_user_created ON membership_enquiries(user_id,created_at DESC)").run();
+ membershipEnquirySchemaReady=true;
+}
 let campaignReferralSchemaReady=false;
 async function ensureCampaignReferralSchema(db){
  if(campaignReferralSchemaReady)return;
@@ -169,13 +177,14 @@ export async function onRequest(context){
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
   await ensureUserCompatibilitySchema(db);
   await ensureUsageProtectionSchema(db);
   await ensureCampaignExtrasSchema(db);
+  if(route==="membership-enquiries"||route==="primary-admin/membership-enquiries")await ensureMembershipEnquirySchema(db);
   if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
   // Provision a D1 profile for every verified Firebase session, including
   // users who sign in before the signup bootstrap request has completed.
@@ -198,6 +207,20 @@ export async function onRequest(context){
   if(route==="me"&&request.method==="GET"){const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();const staff=await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();return json({user:{...user,is_owner:!!owner,is_primary_super_admin:!!owner,staff_role:staff?.role||null,staff_status:staff?.status||null,staff_permissions:staff?.status==='ACTIVE'?JSON.parse(staff.permissions_json||'[]'):[]}});}
   // Staff identities use the dedicated staff workspace, never standard user workspace APIs.
   if(!route.startsWith("primary-admin/")){const staffOnly=await db.prepare("SELECT user_id,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();if(staffOnly)return json({error:staffOnly.status==="ACTIVE"?"Staff accounts must use the staff workspace. User workspace access is separate.":"This staff account is suspended. Contact the Primary Owner."},403);}
+  if(route==="membership-enquiries"&&request.method==="POST"){
+   if(user.role!=="USER")return json({error:"Only standard User accounts can request a membership."},403);
+   const body=await request.json().catch(()=>null),planKey=String(body?.plan_key||"").trim().toUpperCase();
+   const validPlans=["PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
+   if(!validPlans.includes(planKey))return json({error:"Choose a valid paid membership plan."},400);
+   const plan=await db.prepare("SELECT plan_key,display_name,active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
+   if(plan&&Number(plan.active)!==1)return json({error:"This membership plan is not currently available."},409);
+   const pending=await db.prepare("SELECT id FROM membership_enquiries WHERE user_id=? AND plan_key=? AND status IN ('NEW','CONTACTED') LIMIT 1").bind(user.id,planKey).first();
+   if(pending)return json({error:"You already have an open enquiry for this plan. The Air Snatcher team will contact you after reviewing it."},409);
+   const id=crypto.randomUUID(),message=String(body?.message||"").trim().slice(0,1000);
+   await db.prepare("INSERT INTO membership_enquiries (id,user_id,plan_key,message) VALUES (?,?,?,?)").bind(id,user.id,planKey,message).run();
+   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_ENQUIRY_CREATED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({plan_key:planKey})).run();
+   return json({success:true,enquiry:{id,plan_key:planKey,status:"NEW"}},201);
+  }
   if(route==="bootstrap"&&request.method==="POST")return json({user});
   if(route==="profile"&&request.method==="GET"){
    let profile=user;
@@ -251,6 +274,28 @@ export async function onRequest(context){
     }
     return json({error:"Method not allowed."},405);
    }
+   if(route==="primary-admin/membership-enquiries"){
+    if(!ownerAccess)return json({error:"Membership enquiries are reserved for the Primary Super Admin."},403);
+    if(request.method==="GET"){
+     const status=String(url.searchParams.get("status")||"").trim().toUpperCase(),search=String(url.searchParams.get("q")||"").trim().slice(0,120),where=[],values=[];
+     if(["NEW","CONTACTED","APPROVED","DECLINED"].includes(status)){where.push("e.status=?");values.push(status);}
+     if(search){where.push("(u.email LIKE ? OR u.display_name LIKE ? OR e.plan_key LIKE ? OR e.id LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term);}
+     const clause=where.length?" WHERE "+where.join(" AND "):"";
+     const rows=await db.prepare("SELECT e.id,e.user_id,e.plan_key,e.status,e.message,e.review_note,e.created_at,e.updated_at,u.email,u.display_name FROM membership_enquiries e JOIN users u ON u.id=e.user_id"+clause+" ORDER BY CASE e.status WHEN 'NEW' THEN 1 WHEN 'CONTACTED' THEN 2 WHEN 'APPROVED' THEN 3 ELSE 4 END,e.created_at DESC LIMIT 200").bind(...values).all();
+     const counts=await db.prepare("SELECT status,COUNT(*) AS total FROM membership_enquiries GROUP BY status").all();
+     const summary={total:0,NEW:0,CONTACTED:0,APPROVED:0,DECLINED:0};for(const row of counts.results||[]){summary[row.status]=Number(row.total||0);summary.total+=Number(row.total||0);}
+     return json({enquiries:rows.results||[],summary});
+    }
+    if(request.method==="PATCH"){
+     const body=await request.json().catch(()=>null),id=String(body?.id||"").trim(),status=String(body?.status||"").toUpperCase(),reviewNote=String(body?.review_note||"").trim().slice(0,1000);
+     if(!/^[a-f0-9-]{36}$/i.test(id)||!["NEW","CONTACTED","APPROVED","DECLINED"].includes(status))return json({error:"Choose a valid enquiry and review status."},400);
+     const existing=await db.prepare("SELECT id,user_id,plan_key,status FROM membership_enquiries WHERE id=?").bind(id).first();if(!existing)return json({error:"Membership enquiry not found."},404);
+     await db.prepare("UPDATE membership_enquiries SET status=?,review_note=?,reviewed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,reviewNote,user.id,id).run();
+     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_ENQUIRY_REVIEWED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({user_id:existing.user_id,plan_key:existing.plan_key,previous_status:existing.status,status})).run();
+     return json({success:true,id,status});
+    }
+    return json({error:"Method not allowed."},405);
+   }
    if(route==="primary-admin/team"){
     if(!ownerAccess)return json({error:"Only the Owner can manage staff roles and permissions."},403);
     if(request.method==="GET"){const rows=await db.prepare("SELECT s.user_id,u.email,u.display_name,s.role,s.permissions_json,s.status,s.created_at FROM staff_role_assignments s JOIN users u ON u.id=s.user_id ORDER BY CASE s.role WHEN 'PRIMARY_SUPER_ADMIN' THEN 1 WHEN 'SUPER_ADMIN' THEN 2 WHEN 'ADMIN' THEN 3 ELSE 4 END,s.created_at DESC").all();return json({team:(rows.results||[]).map(x=>({...x,permissions:JSON.parse(x.permissions_json||"[]")}))});}
@@ -270,9 +315,9 @@ export async function onRequest(context){
     const from=String(url.searchParams.get("from")||"").trim(),to=String(url.searchParams.get("to")||"").trim();
     const validDate=v=>!v||(/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v);
     if(!validDate(from)||!validDate(to)||(from&&to&&from>to))return json({error:"Choose a valid date range."},400);
-    const where=["a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED','STAFF_ROLE_ASSIGNED','STAFF_ROLE_REMOVED','CAMPAIGN_STATUS_UPDATED')"],values=[];
+    const where=["a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED','STAFF_ROLE_ASSIGNED','STAFF_ROLE_REMOVED','CAMPAIGN_STATUS_UPDATED','MEMBERSHIP_ENQUIRY_CREATED','MEMBERSHIP_ENQUIRY_REVIEWED')"],values=[];
     if(search){where.push("(u.email LIKE ? OR a.action LIKE ? OR a.entity_type LIKE ? OR a.entity_id LIKE ? OR a.details_json LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term,term);}
-    if(["USER_ACCOUNT_SUSPENDED","USER_ACCOUNT_REACTIVATED","USER_PLAN_ASSIGNED","USAGE_POLICY_UPDATED","PLAN_SETTINGS_UPDATED","STAFF_ROLE_ASSIGNED","STAFF_ROLE_REMOVED","CAMPAIGN_STATUS_UPDATED"].includes(action)){where.push("a.action=?");values.push(action);}
+    if(["USER_ACCOUNT_SUSPENDED","USER_ACCOUNT_REACTIVATED","USER_PLAN_ASSIGNED","USAGE_POLICY_UPDATED","PLAN_SETTINGS_UPDATED","STAFF_ROLE_ASSIGNED","STAFF_ROLE_REMOVED","CAMPAIGN_STATUS_UPDATED","MEMBERSHIP_ENQUIRY_CREATED","MEMBERSHIP_ENQUIRY_REVIEWED"].includes(action)){where.push("a.action=?");values.push(action);}
     if(from){where.push("date(a.created_at)>=date(?)");values.push(from);}
     if(to){where.push("date(a.created_at)<=date(?)");values.push(to);}
     const clause=where.join(" AND ");
