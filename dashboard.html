@@ -231,7 +231,7 @@ async function loadUsage(){
  const d=await api("/api/usage"),plan=d.plan||{},facilities=d.facilities||[];
  $("usagePlan").textContent=(plan.name||"Free")+(plan.status&&plan.status!=="ACTIVE"?" · "+plan.status:"");
  $("premiumEnquiry").classList.toggle("hidden",String(plan.key||"FREE").toUpperCase()!=="FREE");
- const membershipMeta=plan.key==="FREE"?"Free membership":("Membership status: "+(plan.status||"ACTIVE")+(plan.starts_at?" · Starts "+new Date(plan.starts_at).toLocaleDateString():"")+(plan.expires_at?" · Expires "+new Date(plan.expires_at).toLocaleDateString():" · No expiry scheduled"));
+ const membershipMeta=(plan.membership_name||plan.name||"Free")+" membership · Status: "+(plan.status||"ACTIVE")+(plan.starts_at?" · Starts "+new Date(plan.starts_at).toLocaleDateString():"")+(plan.expires_at?" · Expires "+new Date(plan.expires_at).toLocaleDateString():" · No expiry scheduled");
  $("usageMessage").innerHTML='<p>'+esc(membershipMeta)+'.</p><p class="mt-1">'+esc(d.usage_message||"Your facilities are available subject to current usage limits.")+'</p>';
  const limits=plan.limits||{},campaignLimit=Number.isInteger(limits.campaigns)?limits.campaigns:(plan.key==="FREE"?5:null),taskLimit=Number.isInteger(limits.tasks)?limits.tasks:null;
  const campaignUsed=campaignCache.length,taskUsed=campaignCache.reduce((sum,c)=>sum+Number(c.task_count||0),0);
