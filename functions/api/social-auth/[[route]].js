@@ -21,7 +21,7 @@ async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_policies (provider TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,daily_limit INTEGER NOT NULL DEFAULT 0,monthly_limit INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_usage (provider TEXT NOT NULL,window_type TEXT NOT NULL,window_key TEXT NOT NULL,used_units INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(provider,window_type,window_key))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_provider_pauses (provider TEXT PRIMARY KEY,paused_until INTEGER,pause_reason TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
- for(const p of ["youtube","facebook","instagram","twitch","reddit","bluesky"]) await db.prepare("INSERT OR IGNORE INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit) VALUES (?,0,0,0)").bind(p).run();
+ for(const p of ["youtube","meta","twitch","reddit","bluesky"]) await db.prepare("INSERT OR IGNORE INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit) VALUES (?,0,0,0)").bind(p).run();
 }
 async function cryptoKey(env){const secret=env.SOCIAL_TOKEN_ENCRYPTION_KEY;if(!secret||secret.length<32)throw new Error("SOCIAL_TOKEN_ENCRYPTION_KEY must be configured with at least 32 characters.");const raw=await crypto.subtle.digest("SHA-256",enc(secret));return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"])}
 async function seal(value,env){const iv=crypto.getRandomValues(new Uint8Array(12)),key=await cryptoKey(env),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc(value));return b64url(iv)+"."+b64url(cipher)}
@@ -46,33 +46,36 @@ async function getProfile(provider,access,env,db){
  r=await providerFetch(db,provider,"https://oauth.reddit.com/api/v1/me",{headers:{Authorization:"Bearer "+access,"User-Agent":"AirSnatcher/1.0"}});d=await r.json();if(!r.ok||!d.id)throw new Error(d.message||"Reddit profile could not be read.");return {id:d.id,name:d.name,username:d.name,url:"https://www.reddit.com/user/"+d.name+"/"};
 }
 
+function quotaProvider(provider){return provider==="facebook"||provider==="instagram"?"meta":provider}
 function quotaKeys(){const d=new Date();return {day:d.toISOString().slice(0,10),month:d.toISOString().slice(0,7)}}
 async function checkProviderQuota(db,provider){
- const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(provider).first();
+ const quotaKey=quotaProvider(provider);
+ const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
  if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||Number(p.monthly_limit)<=0)return {allowed:false,reason:"Verified free daily and monthly limits are not configured. This platform is paused to prevent paid usage."};
- const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(provider).first();
+ const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))return {allowed:false,reason:pause.pause_reason};
  const keys=quotaKeys();
  for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],["monthly",keys.month,Number(p.monthly_limit)]]){
-  const row=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(provider,kind,key).first();
+  const row=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(quotaKey,kind,key).first();
   if(Number(row?.used_units||0)>=limit)return {allowed:false,reason:"Free "+kind+" quota exhausted. Platform will resume when the quota window resets."};
  }
  return {allowed:true};
 }
 async function providerFetch(db,provider,url,options){
- const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(provider).first();
+ const quotaKey=quotaProvider(provider);
+ const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
  if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||Number(p.monthly_limit)<=0)throw new Error("FREE_QUOTA_PAUSED: Verified free daily and monthly limits are not configured. This provider is safely paused.");
- const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(provider).first();
+ const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))throw new Error("FREE_QUOTA_PAUSED: "+pause.pause_reason);
- if(pause)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
+ if(pause)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).run();
  const keys=quotaKeys();
  for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],["monthly",keys.month,Number(p.monthly_limit)]]){
-  await db.prepare("INSERT OR IGNORE INTO social_api_quota_usage(provider,window_type,window_key,used_units) VALUES (?,?,?,0)").bind(provider,kind,key).run();
-  const u=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(provider,kind,key).first();
+  await db.prepare("INSERT OR IGNORE INTO social_api_quota_usage(provider,window_type,window_key,used_units) VALUES (?,?,?,0)").bind(quotaKey,kind,key).run();
+  const u=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(quotaKey,kind,key).first();
   if(Number(u?.used_units||0)>=limit)throw new Error("FREE_QUOTA_PAUSED: Free "+kind+" quota exhausted. Requests will resume when this quota window resets.");
  }
  for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],["monthly",keys.month,Number(p.monthly_limit)]]){
-  const u=await db.prepare("UPDATE social_api_quota_usage SET used_units=used_units+1,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND window_type=? AND window_key=? AND used_units<?").bind(provider,kind,key,limit).run();
+  const u=await db.prepare("UPDATE social_api_quota_usage SET used_units=used_units+1,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND window_type=? AND window_key=? AND used_units<?").bind(quotaKey,kind,key,limit).run();
   if(!(u.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Free quota reached. Requests are paused.");
  }
  const response=await fetch(url,options);
@@ -93,7 +96,7 @@ async function providerFetch(db,provider,url,options){
  const metaUsage=response.headers.get("X-App-Usage");
  if((provider==="facebook"||provider==="instagram")&&metaUsage){try{const m=JSON.parse(metaUsage);if(Math.max(Number(m.call_count||0),Number(m.total_time||0),Number(m.total_cputime||0))>=90){pauseUntil=null;pauseReason="Meta app usage reached the 90% safety threshold. Paused until the official usage window is verified clear.";}}catch{}}
  if(provider==="youtube"&&response.status===403){try{const body=await response.clone().json();const reasons=(body.error?.errors||[]).map(x=>x.reason);if(reasons.includes("quotaExceeded")||reasons.includes("dailyLimitExceeded")){pauseUntil=now+86400;pauseReason="YouTube free daily quota exhausted. Paused conservatively for 24 hours; requests resume only after this safety window.";}}catch{}}
- if(pauseReason)await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET paused_until=excluded.paused_until,pause_reason=excluded.pause_reason,updated_at=CURRENT_TIMESTAMP").bind(provider,pauseUntil,pauseReason).run();
+ if(pauseReason)await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET paused_until=excluded.paused_until,pause_reason=excluded.pause_reason,updated_at=CURRENT_TIMESTAMP").bind(quotaKey,pauseUntil,pauseReason).run();
  return response;
 }
 
@@ -136,7 +139,7 @@ export async function onRequest({request,env}){
    if(!owner)return json({error:"Primary Super Admin access required."},403);
    if(request.method==="POST"){
     const body=await request.json().catch(()=>null),provider=String(body?.provider||"").toLowerCase(),daily=Math.floor(Number(body?.daily_limit)),monthly=Math.floor(Number(body?.monthly_limit)),enabled=body?.enabled===true?1:0;
-    if(!PROVIDERS.includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0||daily>100000000||monthly>100000000)return json({error:"Enter valid verified free daily and monthly limits."},400);
+    if(!["youtube","meta","twitch","reddit","bluesky"].includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0||daily>100000000||monthly>100000000)return json({error:"Enter valid verified free daily and monthly limits."},400);
     if(enabled&&(!daily||!monthly))return json({error:"Both verified free daily and monthly limits are required before enabling fetching."},400);
     await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET enabled=excluded.enabled,daily_limit=excluded.daily_limit,monthly_limit=excluded.monthly_limit,updated_at=CURRENT_TIMESTAMP").bind(provider,enabled,daily,monthly).run();
     if(body?.clear_pause===true)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
