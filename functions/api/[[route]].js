@@ -279,10 +279,13 @@ export async function onRequest(context){
   const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && ownerAccount;
   if((user.role!=="USER"||ownerAccount)&&!ownerPreviewRead)return json({error:"This workspace action is read-only or unavailable for this account role."},403);
   if(route==="usage"&&request.method==="GET"){
-   const entitlement=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at,p.display_name,p.limits_json FROM user_entitlements e LEFT JOIN plan_catalog p ON p.plan_key=e.plan_key WHERE e.user_id=?").bind(user.id).first();
-   const planKey=entitlement?.plan_key||user.plan_key||"FREE";
-   const catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
-   const plan=entitlement?{key:planKey,name:entitlement.display_name||catalogPlan?.display_name||planKey,status:entitlement.status,starts_at:entitlement.starts_at,expires_at:entitlement.expires_at,limits:JSON.parse(entitlement.limits_json||catalogPlan?.limits_json||"{}")}:{key:planKey,name:catalogPlan?.display_name|| (planKey==="FREE"?"Free":planKey),status:"ACTIVE",limits:JSON.parse(catalogPlan?.limits_json||"{}")};
+   const entitlementRecord=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at FROM user_entitlements e WHERE e.user_id=?").bind(user.id).first();
+   const entitlement=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at FROM user_entitlements e WHERE e.user_id=? AND e.status='ACTIVE' AND e.starts_at<=CURRENT_TIMESTAMP AND (e.expires_at IS NULL OR e.expires_at>CURRENT_TIMESTAMP)").bind(user.id).first();
+   let planKey=entitlement?.plan_key||(entitlementRecord?"FREE":(user.plan_key||"FREE"));
+   let catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
+   if(!catalogPlan||!catalogPlan.active){planKey="FREE";catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
+   let planLimits={};try{planLimits=JSON.parse(catalogPlan?.limits_json||"{}")}catch{}
+   const plan={key:planKey,name:catalogPlan?.display_name||(planKey==="FREE"?"Free":planKey),status:entitlement?"ACTIVE":(planKey==="FREE"?"ACTIVE":(entitlementRecord?.status||"ACTIVE")),starts_at:entitlement?.starts_at||null,expires_at:entitlement?.expires_at||null,limits:planLimits};
    const policies=await db.prepare("SELECT facility_key,window_seconds,max_units,auto_pause FROM usage_policies WHERE enabled=1 ORDER BY facility_key").all();
    const usage=await db.prepare("SELECT facility_key,window_start,used_units,limit_units,access_state,pause_reason,updated_at FROM facility_usage WHERE user_id=? ORDER BY updated_at DESC").bind(user.id).all();
    const usageByFacility=new Map((usage.results||[]).map(row=>[row.facility_key,row]));
