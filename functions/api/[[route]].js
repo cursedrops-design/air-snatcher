@@ -355,7 +355,7 @@ export async function onRequest(context){
     const from=String(url.searchParams.get("from")||"").trim(),to=String(url.searchParams.get("to")||"").trim();
     const validDate=v=>!v||(/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v);
     if(!validDate(from)||!validDate(to)||(from&&to&&from>to))return json({error:"Choose a valid date range."},400);
-    const where=["a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED','STAFF_ROLE_ASSIGNED','STAFF_ROLE_REMOVED','CAMPAIGN_STATUS_UPDATED','CREATOR_TASK_LINKED_TO_CAMPAIGN','MEMBERSHIP_ENQUIRY_CREATED','MEMBERSHIP_ENQUIRY_REVIEWED')"],values=[];
+    const where=["a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED','STAFF_ROLE_ASSIGNED','STAFF_ROLE_REMOVED','CAMPAIGN_STATUS_UPDATED','CREATOR_TASK_LINKED_TO_CAMPAIGN','CAMPAIGN_REWARD_BUDGET_ALLOCATED','MEMBERSHIP_ENQUIRY_CREATED','MEMBERSHIP_ENQUIRY_REVIEWED')"],values=[];
     if(search){where.push("(u.email LIKE ? OR a.action LIKE ? OR a.entity_type LIKE ? OR a.entity_id LIKE ? OR a.details_json LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term,term);}
     if(["USER_ACCOUNT_SUSPENDED","USER_ACCOUNT_REACTIVATED","USER_PLAN_ASSIGNED","USAGE_POLICY_UPDATED","PLAN_SETTINGS_UPDATED","STAFF_ROLE_ASSIGNED","STAFF_ROLE_REMOVED","CAMPAIGN_STATUS_UPDATED","MEMBERSHIP_ENQUIRY_CREATED","MEMBERSHIP_ENQUIRY_REVIEWED"].includes(action)){where.push("a.action=?");values.push(action);}
     if(from){where.push("date(a.created_at)>=date(?)");values.push(from);}
