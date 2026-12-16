@@ -35,3 +35,36 @@ The Pages Function is in `functions/api/[[route]].js`. It provides:
 The Firebase web config values are public client configuration, not server secrets. Never put Firebase Admin private keys or service-account credentials in browser code. The first account is created with role `USER`; no user can self-assign administrator access. Assign `SUPER_ADMIN` only through a trusted, authenticated administrative process.
 
 The login/dashboard API is not operational until the D1 binding and Firebase variables above are configured in Cloudflare.
+
+
+## Mandatory social-account onboarding
+
+Standard User accounts must accept the current Terms/Privacy policy and connect at least one supported platform before accessing the User workspace. Primary Super Admin and staff workspaces remain separate. The gate is enforced in both the browser and the authenticated API; it does not rely on a client-side redirect alone.
+
+The OAuth implementation is additive and creates its own D1 tables at runtime. Existing users, campaigns, owner records and existing D1 data are not reset. OAuth access/refresh tokens are encrypted before storage using `SOCIAL_TOKEN_ENCRYPTION_KEY`; never expose this key or provider client secrets to browser code.
+
+### Cloudflare Pages environment secrets
+
+Configure these for Production (and Preview separately if you intend to test on preview URLs):
+
+- `SOCIAL_TOKEN_ENCRYPTION_KEY` — a high-entropy secret of at least 32 characters.
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` — YouTube channel access through Google OAuth.
+- `META_APP_ID`, `META_APP_SECRET` — Facebook and Instagram (Instagram connection requires a professional Instagram account linked to a Facebook Page and the permissions granted by Meta).
+- `X_CLIENT_ID` — X OAuth 2.0 client (PKCE is used; a client secret may also be configured if required by the app type).
+- `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`.
+- `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`.
+
+Register this exact OAuth callback URL in each provider's developer console:
+
+`https://air-snatcher.pages.dev/api/social-auth/callback`
+
+For a Cloudflare Pages preview, register that preview origin's matching callback URL as well. Do not enable a provider until its credentials, redirect URI, requested scopes and app review requirements are configured. Provider availability is automatically shown as unavailable until the required credentials and token-encryption secret exist.
+
+### Provider limitations
+
+- YouTube connects the channel selected by the Google account's OAuth consent.
+- Facebook connects the authorised Facebook profile.
+- Instagram currently connects an Instagram Business/Creator account linked to an authorised Facebook Page; it does not discover arbitrary personal Instagram accounts by email.
+- X, Twitch and Reddit connect the account explicitly authorised on that provider's consent screen.
+- A shared email address does not enumerate accounts on other platforms. Users must authorise each provider separately.
+- Tokens remain server-side and are not returned by the API. Disconnecting removes the saved account and encrypted token from Air Snatcher; users can also revoke access in the provider's own security settings.
