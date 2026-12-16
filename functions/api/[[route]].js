@@ -167,7 +167,7 @@ export async function onRequest(context){
   const body=await request.json().catch(()=>null),visitor=String(body?.visitor_token||"");
   if(!/^[a-f0-9-]{36}$/i.test(visitor))return json({error:"Invalid visit token."},400);
   const rawSource=String(body?.source||"direct").toLowerCase();
-  const source=["whatsapp","facebook","x"].includes(rawSource)?rawSource:"direct";
+  const source=["whatsapp","facebook","bluesky"].includes(rawSource)?rawSource:"direct";
   await db.prepare("INSERT OR IGNORE INTO campaign_post_clicks (campaign_id,visitor_token,source) VALUES (?,?,?)").bind(id,visitor,source).run();
   return json({tracked:true});
  }
