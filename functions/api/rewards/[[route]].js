@@ -34,15 +34,28 @@ async function schema(db){
  "CREATE TABLE IF NOT EXISTS reward_category_settings (category TEXT PRIMARY KEY,display_name TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS reward_settings (id INTEGER PRIMARY KEY CHECK(id=1),coin_rate REAL NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,signup_bonus INTEGER NOT NULL DEFAULT 10,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS campaign_reward_budgets (campaign_id TEXT PRIMARY KEY REFERENCES campaigns(id) ON DELETE CASCADE,allocated_coins INTEGER NOT NULL DEFAULT 0 CHECK(allocated_coins>=0),reserved_coins INTEGER NOT NULL DEFAULT 0 CHECK(reserved_coins>=0),spent_coins INTEGER NOT NULL DEFAULT 0 CHECK(spent_coins>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
- "CREATE TABLE IF NOT EXISTS campaign_reward_budget_transactions (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,amount INTEGER NOT NULL,allocated_after INTEGER NOT NULL,actor_id TEXT NOT NULL,description TEXT NOT NULL DEFAULT 'Budget allocation',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+ "CREATE TABLE IF NOT EXISTS campaign_reward_budget_transactions (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,amount INTEGER NOT NULL,allocated_after INTEGER NOT NULL,actor_id TEXT NOT NULL,description TEXT NOT NULL DEFAULT 'Budget allocation',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE TABLE IF NOT EXISTS campaign_reward_budget_releases (submission_id TEXT PRIMARY KEY REFERENCES reward_submissions(id) ON DELETE CASCADE,campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,amount INTEGER NOT NULL,reason TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
  ];
  for(const sql of statements)await db.prepare(sql).run();
  try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN campaign_budget_reserved INTEGER NOT NULL DEFAULT 0").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+ try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN session_state TEXT NOT NULL DEFAULT 'ACTIVE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
 
  try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN campaign_id TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_reward_tasks_campaign ON reward_tasks(campaign_id,active,created_at DESC)").run();
  for(const c of categories)await db.prepare("INSERT OR IGNORE INTO reward_category_settings(category,display_name,active,default_timer_seconds) VALUES (?,?,1,30)").bind(c,c[0]+c.slice(1).toLowerCase()).run();
  await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
+}
+async function releaseExpiredCampaignReservations(db){
+ const expired=await db.prepare("SELECT s.id,s.reward_coins,t.campaign_id FROM reward_submissions s JOIN reward_tasks t ON t.id=s.task_id WHERE s.status='PENDING' AND s.submitted_at IS NULL AND s.session_state='ACTIVE' AND s.campaign_budget_reserved=1 AND julianday(s.started_at)<=julianday('now','-2 hours') ORDER BY s.started_at ASC LIMIT 50").all();
+ for(const row of expired.results||[]){
+  await db.batch([
+   db.prepare("UPDATE reward_submissions SET session_state='EXPIRED',campaign_budget_reserved=0,review_reason='Session expired after 2 hours without submission; campaign reward reserve released.',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND submitted_at IS NULL AND session_state='ACTIVE' AND campaign_budget_reserved=1 AND julianday(started_at)<=julianday('now','-2 hours')").bind(row.id),
+   db.prepare("INSERT OR IGNORE INTO campaign_reward_budget_releases (submission_id,campaign_id,amount,reason) SELECT s.id,t.campaign_id,s.reward_coins,'AUTO_EXPIRED' FROM reward_submissions s JOIN reward_tasks t ON t.id=s.task_id WHERE s.id=? AND s.session_state='EXPIRED' AND s.campaign_budget_reserved=0").bind(row.id),
+   db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=MAX(0,reserved_coins-?),updated_at=CURRENT_TIMESTAMP WHERE campaign_id=? AND changes()>0").bind(row.reward_coins,row.campaign_id),
+   db.prepare("UPDATE coin_escrow SET status='RELEASED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=? AND status='HELD'").bind(row.id)
+  ]);
+ }
 }
 async function ensureUser(db,who){
  const info=await db.prepare("PRAGMA table_info(users)").all();
@@ -84,6 +97,7 @@ export async function onRequest({request,env}){
   if(!env.AIR_SNATCHER_DB)return json({error:"D1 binding AIR_SNATCHER_DB is not configured."},503);
   const who=await identityFrom(request,env),db=env.AIR_SNATCHER_DB;
   await schema(db);
+  await releaseExpiredCampaignReservations(db);
   const isPrimaryOwner=await ownerAllowed(db,who.id);
   const staffRecord=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();
   const isManagementRoute=ownerRoute||route.startsWith("admin/");
@@ -110,7 +124,7 @@ export async function onRequest({request,env}){
   }
   if(route==="tasks"&&request.method==="GET"){
    const today=new Date().toISOString().slice(0,10);
-   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,c.id AS campaign_id,c.name AS campaign_name,c.objective AS campaign_objective,c.tier AS campaign_tier,CASE WHEN s.id IS NULL THEN 'AVAILABLE' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at,CASE WHEN t.campaign_id IS NULL THEN NULL ELSE MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) END AS campaign_budget_available FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=t.campaign_id LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 AND (t.campaign_id IS NULL OR (c.status='ACTIVE' AND (c.start_date IS NULL OR c.start_date<=?) AND (c.end_date IS NULL OR c.end_date>=?) AND (s.id IS NOT NULL OR COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)>=t.reward_coins))) ORDER BY t.created_at DESC").bind(user.id,today,today).all();
+   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,c.id AS campaign_id,c.name AS campaign_name,c.objective AS campaign_objective,c.tier AS campaign_tier,CASE WHEN s.id IS NULL THEN 'AVAILABLE' WHEN s.session_state='EXPIRED' THEN 'EXPIRED' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at,s.session_state,CASE WHEN t.campaign_id IS NULL THEN NULL ELSE MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) END AS campaign_budget_available FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=t.campaign_id LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 AND (t.campaign_id IS NULL OR (c.status='ACTIVE' AND (c.start_date IS NULL OR c.start_date<=?) AND (c.end_date IS NULL OR c.end_date>=?) AND (s.id IS NOT NULL OR COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)>=t.reward_coins))) ORDER BY t.created_at DESC").bind(user.id,today,today).all();
    const settings=await db.prepare("SELECT category,display_name,active,default_timer_seconds FROM reward_category_settings").all();
    return json({tasks:rows.results||[],categories:settings.results||[]});
   }
@@ -119,22 +133,33 @@ export async function onRequest({request,env}){
    const task=await db.prepare("SELECT t.*,c.status AS campaign_status,c.start_date AS campaign_start_date,c.end_date AS campaign_end_date FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id WHERE t.id=? AND t.active=1").bind(start[1]).first();
    if(!task)return json({error:"Task is not available."},404);
    if(task.campaign_id){const today=new Date().toISOString().slice(0,10);if(task.campaign_status!=="ACTIVE"||(task.campaign_start_date&&task.campaign_start_date>today)||(task.campaign_end_date&&task.campaign_end_date<today))return json({error:"This campaign is not currently active. Choose another available task."},409);}
-   const existing=await db.prepare("SELECT id,status,ready_at FROM reward_submissions WHERE task_id=? AND user_id=?").bind(task.id,user.id).first();
-   if(existing)return json({error:existing.status==="PENDING"?"This task is already awaiting review.": "This task has already been reviewed."},409);
+   const existing=await db.prepare("SELECT id,status,ready_at,session_state,submitted_at FROM reward_submissions WHERE task_id=? AND user_id=?").bind(task.id,user.id).first();
+   if(existing&&!(existing.status==="PENDING"&&existing.session_state==="EXPIRED"&&!existing.submitted_at))return json({error:existing.status==="PENDING"?"This task is already awaiting review.": "This task has already been reviewed."},409);
    const settings=await db.prepare("SELECT active FROM reward_category_settings WHERE category=?").bind(task.category).first();
    if(!settings?.active)return json({error:"This task category is temporarily unavailable."},409);
-   const timer=Math.max(5,Math.min(3600,Number(task.timer_seconds)||30)),started=Date.now(),sid=id(),ready=new Date(started+timer*1000).toISOString();
+   const timer=Math.max(5,Math.min(3600,Number(task.timer_seconds)||30)),started=Date.now(),sid=existing?.id||id(),ready=new Date(started+timer*1000).toISOString();
    if(task.campaign_id){const reserve=await db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=reserved_coins+?,updated_at=CURRENT_TIMESTAMP WHERE campaign_id=? AND allocated_coins-reserved_coins-spent_coins>=?").bind(task.reward_coins,task.campaign_id,task.reward_coins).run();if(!(reserve.meta?.changes>0))return json({error:"This campaign has insufficient available reward budget. Please choose another task."},409);}
-   try{await db.batch([
-    db.prepare("INSERT INTO reward_submissions(id,task_id,user_id,started_at,ready_at,reward_coins,campaign_budget_reserved) VALUES (?,?,?,?,?,?,?)").bind(sid,task.id,user.id,new Date(started).toISOString(),ready,task.reward_coins,task.campaign_id?1:0),
-    db.prepare("INSERT INTO coin_escrow(id,submission_id,user_id,amount,status) VALUES (?,?,?,?,'HELD')").bind(id(),sid,user.id,task.reward_coins)
-   ]);}catch(err){if(task.campaign_id)await db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=MAX(0,reserved_coins-?),updated_at=CURRENT_TIMESTAMP WHERE campaign_id=?").bind(task.reward_coins,task.campaign_id).run();throw err;}
+   try{
+    if(existing){
+     const results=await db.batch([
+      db.prepare("UPDATE reward_submissions SET started_at=?,ready_at=?,submitted_at=NULL,reviewed_at=NULL,reviewed_by=NULL,review_reason='',reward_coins=?,campaign_budget_reserved=?,session_state='ACTIVE',escrow_status='HELD',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND session_state='EXPIRED' AND submitted_at IS NULL").bind(new Date(started).toISOString(),ready,task.reward_coins,task.campaign_id?1:0,sid),
+      db.prepare("UPDATE coin_escrow SET amount=?,status='HELD',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(task.reward_coins,sid)
+     ]);
+     if(!(results[0]?.meta?.changes>0))throw new Error("This expired task could not be restarted. Refresh the task list and try again.");
+    }else{
+     await db.batch([
+      db.prepare("INSERT INTO reward_submissions(id,task_id,user_id,started_at,ready_at,reward_coins,campaign_budget_reserved) VALUES (?,?,?,?,?,?,?)").bind(sid,task.id,user.id,new Date(started).toISOString(),ready,task.reward_coins,task.campaign_id?1:0),
+      db.prepare("INSERT INTO coin_escrow(id,submission_id,user_id,amount,status) VALUES (?,?,?,?,'HELD')").bind(id(),sid,user.id,task.reward_coins)
+     ]);
+    }
+   }catch(err){if(task.campaign_id)await db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=MAX(0,reserved_coins-?),updated_at=CURRENT_TIMESTAMP WHERE campaign_id=?").bind(task.reward_coins,task.campaign_id).run();throw err;}
    return json({submission_id:sid,ready_at:ready,timer_seconds:timer,destination_url:task.destination_url});
   }
   const submit=route.match(/^tasks\/([a-f0-9-]+)\/submit$/);
   if(submit&&request.method==="POST"){
-   const sid=submit[1],s=await db.prepare("SELECT id,status,ready_at FROM reward_submissions WHERE id=? AND user_id=?").bind(sid,user.id).first();
+   const sid=submit[1],s=await db.prepare("SELECT id,status,ready_at,session_state FROM reward_submissions WHERE id=? AND user_id=?").bind(sid,user.id).first();
    if(!s)return json({error:"Task session not found."},404);
+   if(s.session_state==="EXPIRED")return json({error:"This task session expired. Return to the task list and start it again."},409);
    if(s.status!=="PENDING")return json({error:"This task has already been submitted."},409);
    if(Date.now()<Date.parse(s.ready_at))return json({error:"The server-controlled task timer has not finished yet."},409);
    await db.prepare("UPDATE reward_submissions SET submitted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='PENDING'").bind(sid,user.id).run();
@@ -143,7 +168,7 @@ export async function onRequest({request,env}){
   if(route==="admin/tasks"&&request.method==="GET"){
    if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
    const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,t.active,t.campaign_id,t.created_at,c.name AS campaign_name,c.status AS campaign_status,u.email AS campaign_owner_email,COALESCE(b.allocated_coins,0) AS campaign_budget_allocated,COALESCE(b.reserved_coins,0) AS campaign_budget_reserved,COALESCE(b.spent_coins,0) AS campaign_budget_spent FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN users u ON u.id=c.owner_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=t.campaign_id ORDER BY t.created_at DESC LIMIT 200").all();
-   const submissions=await db.prepare("SELECT s.id,s.task_id,s.user_id,u.email,t.title,t.platform,t.campaign_id,c.name AS campaign_name,s.status,s.reward_coins,s.started_at,s.submitted_at,s.reviewed_at,s.review_reason FROM reward_submissions s JOIN users u ON u.id=s.user_id JOIN reward_tasks t ON t.id=s.task_id LEFT JOIN campaigns c ON c.id=t.campaign_id ORDER BY CASE s.status WHEN 'PENDING' THEN 0 ELSE 1 END,s.created_at DESC LIMIT 300").all();
+   const submissions=await db.prepare("SELECT s.id,s.task_id,s.user_id,u.email,t.title,t.platform,t.campaign_id,c.name AS campaign_name,s.status,s.session_state,s.reward_coins,s.started_at,s.submitted_at,s.reviewed_at,s.review_reason FROM reward_submissions s JOIN users u ON u.id=s.user_id JOIN reward_tasks t ON t.id=s.task_id LEFT JOIN campaigns c ON c.id=t.campaign_id ORDER BY CASE WHEN s.status='PENDING' AND s.session_state!='EXPIRED' THEN 0 WHEN s.session_state='EXPIRED' THEN 1 ELSE 2 END,s.created_at DESC LIMIT 300").all();
    const campaigns=await db.prepare("SELECT c.id,c.name,c.status,c.start_date,c.end_date,u.email AS owner_email,COALESCE(b.allocated_coins,0) AS allocated_coins,COALESCE(b.reserved_coins,0) AS reserved_coins,COALESCE(b.spent_coins,0) AS spent_coins,MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) AS available_coins FROM campaigns c JOIN users u ON u.id=c.owner_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=c.id WHERE c.status='ACTIVE' AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) ORDER BY c.created_at DESC LIMIT 250").all();
    return json({tasks:rows.results||[],submissions:submissions.results||[],campaigns:campaigns.results||[]});
   }
@@ -170,6 +195,7 @@ export async function onRequest({request,env}){
    const w=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(s.user_id).first();
    const taskCampaign=await db.prepare("SELECT campaign_id FROM reward_tasks WHERE id=?").bind(s.task_id).first();
    if(status==="VALID"){
+    if(s.session_state==="EXPIRED")return json({error:"This task session expired and its campaign budget was released. The creator must restart the task before submitting."},409);
     if(s.status!=="PENDING")return json({error:"Only pending submissions can be approved."},409);
     const balance=Number(w?.balance||0)+Number(s.reward_coins);
     await db.batch([
