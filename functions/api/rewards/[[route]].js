@@ -37,6 +37,8 @@ async function schema(db){
  "CREATE TABLE IF NOT EXISTS campaign_reward_budget_transactions (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,amount INTEGER NOT NULL,allocated_after INTEGER NOT NULL,actor_id TEXT NOT NULL,description TEXT NOT NULL DEFAULT 'Budget allocation',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
  ];
  for(const sql of statements)await db.prepare(sql).run();
+ try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN campaign_budget_reserved INTEGER NOT NULL DEFAULT 0").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+
  try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN campaign_id TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_reward_tasks_campaign ON reward_tasks(campaign_id,active,created_at DESC)").run();
  for(const c of categories)await db.prepare("INSERT OR IGNORE INTO reward_category_settings(category,display_name,active,default_timer_seconds) VALUES (?,?,1,30)").bind(c,c[0]+c.slice(1).toLowerCase()).run();
@@ -124,7 +126,7 @@ export async function onRequest({request,env}){
    const timer=Math.max(5,Math.min(3600,Number(task.timer_seconds)||30)),started=Date.now(),sid=id(),ready=new Date(started+timer*1000).toISOString();
    if(task.campaign_id){const reserve=await db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=reserved_coins+?,updated_at=CURRENT_TIMESTAMP WHERE campaign_id=? AND allocated_coins-reserved_coins-spent_coins>=?").bind(task.reward_coins,task.campaign_id,task.reward_coins).run();if(!(reserve.meta?.changes>0))return json({error:"This campaign has insufficient available reward budget. Please choose another task."},409);}
    try{await db.batch([
-    db.prepare("INSERT INTO reward_submissions(id,task_id,user_id,started_at,ready_at,reward_coins) VALUES (?,?,?,?,?,?)").bind(sid,task.id,user.id,new Date(started).toISOString(),ready,task.reward_coins),
+    db.prepare("INSERT INTO reward_submissions(id,task_id,user_id,started_at,ready_at,reward_coins,campaign_budget_reserved) VALUES (?,?,?,?,?,?,?)").bind(sid,task.id,user.id,new Date(started).toISOString(),ready,task.reward_coins,task.campaign_id?1:0),
     db.prepare("INSERT INTO coin_escrow(id,submission_id,user_id,amount,status) VALUES (?,?,?,?,'HELD')").bind(id(),sid,user.id,task.reward_coins)
    ]);}catch(err){if(task.campaign_id)await db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=MAX(0,reserved_coins-?),updated_at=CURRENT_TIMESTAMP WHERE campaign_id=?").bind(task.reward_coins,task.campaign_id).run();throw err;}
    return json({submission_id:sid,ready_at:ready,timer_seconds:timer,destination_url:task.destination_url});
@@ -175,7 +177,7 @@ export async function onRequest({request,env}){
      db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'TASK_REWARD',?,?,?,?)").bind(id(),s.user_id,s.reward_coins,balance,s.id,"Verified task reward"),
      db.prepare("UPDATE reward_submissions SET status='VALID',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='AWARDED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(who.email,reason,s.id),
      db.prepare("UPDATE coin_escrow SET status='AWARDED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id),
-      ...(taskCampaign?.campaign_id?[db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=MAX(0,reserved_coins-?),spent_coins=spent_coins+?,updated_at=CURRENT_TIMESTAMP WHERE campaign_id=?").bind(s.reward_coins,s.reward_coins,taskCampaign.campaign_id)]:[])
+      ...(taskCampaign?.campaign_id&&s.campaign_budget_reserved?[db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=MAX(0,reserved_coins-?),spent_coins=spent_coins+?,updated_at=CURRENT_TIMESTAMP WHERE campaign_id=?").bind(s.reward_coins,s.reward_coins,taskCampaign.campaign_id)]:[])
     ]);
    }else{
     if(s.status==="VALID"){
@@ -187,14 +189,14 @@ export async function onRequest({request,env}){
       db.prepare("UPDATE reward_submissions SET status='INVALID',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='REVERSED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(who.email,reason,s.id),
       db.prepare("UPDATE coin_escrow SET status='REVERSED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id),
       db.prepare("INSERT INTO fraud_records(id,user_id,submission_id,reason,severity) VALUES (?,?,?,?,?)").bind(id(),s.user_id,s.id,reason||"Previously approved task marked INVALID","HIGH"),
-       ...(taskCampaign?.campaign_id?[db.prepare("UPDATE campaign_reward_budgets SET spent_coins=MAX(0,spent_coins-?),updated_at=CURRENT_TIMESTAMP WHERE campaign_id=?").bind(s.reward_coins,taskCampaign.campaign_id)]:[])
+       ...(taskCampaign?.campaign_id&&s.campaign_budget_reserved?[db.prepare("UPDATE campaign_reward_budgets SET spent_coins=MAX(0,spent_coins-?),updated_at=CURRENT_TIMESTAMP WHERE campaign_id=?").bind(s.reward_coins,taskCampaign.campaign_id)]:[])
      ]);
     }else{
      await db.batch([
       db.prepare("UPDATE reward_submissions SET status='INVALID',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='RELEASED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(who.email,reason,s.id),
       db.prepare("UPDATE coin_escrow SET status='RELEASED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id),
       db.prepare("INSERT INTO fraud_records(id,user_id,submission_id,reason,severity) VALUES (?,?,?,?,?)").bind(id(),s.user_id,s.id,reason||"Task marked INVALID","REVIEW"),
-       ...(taskCampaign?.campaign_id?[db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=MAX(0,reserved_coins-?),updated_at=CURRENT_TIMESTAMP WHERE campaign_id=?").bind(s.reward_coins,taskCampaign.campaign_id)]:[])
+       ...(taskCampaign?.campaign_id&&s.campaign_budget_reserved?[db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=MAX(0,reserved_coins-?),updated_at=CURRENT_TIMESTAMP WHERE campaign_id=?").bind(s.reward_coins,taskCampaign.campaign_id)]:[])
      ]);
     }
    }
