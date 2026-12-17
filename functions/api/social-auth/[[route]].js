@@ -285,8 +285,14 @@ export async function onRequest({request,env}){
    if(!owner)return json({error:"Primary Super Admin access required."},403);
    if(request.method==="POST"){
     const body=await request.json().catch(()=>null),provider=String(body?.provider||"").toLowerCase(),daily=Math.floor(Number(body?.daily_limit)),monthly=Math.floor(Number(body?.monthly_limit)),enabled=body?.enabled===true?1:0;
-    if(!["youtube","meta","twitch","bluesky","mastodon"].includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0||daily>100000000||monthly>100000000)return json({error:"Enter valid verified free daily and monthly limits."},400);
-    if(enabled&&(!daily||(provider!=="youtube"&&!monthly)||(provider==="youtube"&&monthly!==0)))return json({error:provider==="youtube"?"YouTube uses its official daily quota allocation; monthly cap must remain 0.":"Both verified free daily and monthly limits are required before enabling fetching."},400);
+    if(!["youtube","meta","twitch","bluesky","mastodon"].includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0)return json({error:"Enter valid free-quota settings."},400);
+    if(provider==="youtube"){
+     if(daily>10000||monthly!==0)return json({error:"YouTube is limited to its official 10,000-unit daily allocation; a monthly cap is not applicable."},400);
+     if(enabled&&daily===0)return json({error:"Set a positive daily safety cap before enabling YouTube requests."},400);
+    }else{
+     if(enabled||daily!==0||monthly!==0)return json({error:"This provider must remain paused until its official free-usage and reset signals are verified and enforced. Invented caps cannot enable API requests."},409);
+     if(body?.clear_pause===true)return json({error:"This provider has no verified reset workflow yet. Its pause cannot be cleared manually."},409);
+    }
     const policyUpdate=await db.prepare("UPDATE social_api_quota_policies SET enabled=?,daily_limit=?,monthly_limit=?,updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(enabled,daily,monthly,provider).run();
     if(!(policyUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)").bind(provider,enabled,daily,monthly).run();
     if(body?.clear_pause===true)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
