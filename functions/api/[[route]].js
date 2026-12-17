@@ -251,7 +251,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -625,6 +625,29 @@ if(route==="primary-admin/support-tickets"){
     ]);
     const c=campaignStats.results?.[0]||{},p=publishStats||{},s=scheduleStats||{},t=taskStats||{};
     return json({metrics:{campaigns:Number(c.total||0),active_campaigns:Number(c.active||0),completed_campaigns:Number(c.completed||0),referral_visits:Number(referralStats?.total||0),tasks:Number(t.total||0),completed_tasks:Number(t.completed||0),publish_attempts:Number(p.total||0),published_posts:Number(p.published||0),queued_posts:Number(s.queued||0),failed_schedules:Number(s.failed||0)},providers:providers.results||[],top_campaigns:topCampaigns.results||[],account_delivery:accountDelivery.results||[],campaign_delivery:campaignDelivery.results||[],generated_at:new Date().toISOString(),metric_note:"Counts reflect recorded referral visits, task records, publishing attempts and schedule statuses. Impressions, reach and sales are not inferred."});
+   }
+   if(route==="primary-admin/post-approvals"){
+    if(!ownerAccess)return json({error:"Publishing approval review is reserved for the Primary Super Admin."},403);
+    await db.prepare("CREATE TABLE IF NOT EXISTS social_post_approvals (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,library_id TEXT NOT NULL,title TEXT NOT NULL,content_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),reviewer_id TEXT,review_note TEXT NOT NULL DEFAULT '',submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewed_at TEXT)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_post_approvals_user_submitted ON social_post_approvals(user_id,submitted_at DESC)").run();
+    if(request.method==="GET"){
+     const status=String(url.searchParams.get("status")||"PENDING").toUpperCase(),filter=["PENDING","APPROVED","REJECTED","ALL"].includes(status)?status:"PENDING";
+     const rows=await db.prepare("SELECT a.id,a.user_id,a.library_id,a.title,a.content_json,a.status,a.review_note,a.submitted_at,a.reviewed_at,u.email AS user_email,u.display_name AS user_name FROM social_post_approvals a JOIN users u ON u.id=a.user_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND (?='ALL' OR a.status=?) ORDER BY CASE WHEN a.status='PENDING' THEN 0 ELSE 1 END,a.submitted_at DESC LIMIT 200").bind(filter,filter).all();
+     return json({approvals:(rows.results||[]).map(row=>({...row,content:(()=>{try{return JSON.parse(row.content_json)}catch{return {}}})()}))});
+    }
+    if(request.method==="PUT"){
+     const body=await request.json().catch(()=>null),id=String(body?.id||""),status=String(body?.status||"").toUpperCase(),note=String(body?.review_note||"").trim().slice(0,1000);
+     if(!/^[a-f0-9-]{36}$/i.test(id)||!["APPROVED","REJECTED"].includes(status))return json({error:"Choose a valid approval and approve or reject it."},400);
+     const row=await db.prepare("SELECT id,user_id,title,status FROM social_post_approvals WHERE id=?").bind(id).first();
+     if(!row)return json({error:"Approval request not found."},404);
+     if(row.status!=="PENDING")return json({error:"This approval request has already been reviewed."},409);
+     await db.batch([
+      db.prepare("UPDATE social_post_approvals SET status=?,reviewer_id=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(status,user.id,note,id),
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"POST_APPROVAL_"+status,"SOCIAL_POST_APPROVAL",id,JSON.stringify({user_id:row.user_id,title:row.title,review_note:note}))
+     ]);
+     return json({success:true,id,status});
+    }
+    return json({error:"Method not allowed."},405);
    }
    if(route==="primary-admin/scheduled-posts"){
     if(!ownerAccess)return json({error:"Scheduled-post oversight is reserved for the Primary Super Admin."},403);
