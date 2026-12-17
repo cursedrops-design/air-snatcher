@@ -487,11 +487,13 @@ export async function onRequest({request,env}){
      let body,headers={Authorization:request.headers.get("Authorization")||""};
      if(provider==="youtube"){
       body=new FormData();
-      for(const [key,value] of Object.entries(payload))if(["title","description","privacy_status","campaign_id"].includes(key)&&value!==undefined&&value!==null)body.set(key,String(value));
+      for(const [key,value] of Object.entries(payload))if(["title","description","privacy","publish_at","campaign_id"].includes(key)&&value!==undefined&&value!==null)body.set(key,String(value));
       body.set("account_id",accountId);
       const video=form.get("video");if(video instanceof File&&video.size>0)body.set("video",video,video.name);
      }else{
       const data={...payload,account_id:accountId};
+      const override=payload.platform_overrides&&typeof payload.platform_overrides==="object"?String(payload.platform_overrides[provider]||"").trim():"";
+      if(override){if(provider==="instagram")data.caption=override;else data.message=override;}
       if(provider==="facebook"&&target.page_id)data.page_id=String(target.page_id);
       body=JSON.stringify(data);headers["Content-Type"]="application/json";
      }
