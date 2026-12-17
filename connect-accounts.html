@@ -9,84 +9,66 @@ async function api(path,opts={}){const u=auth.currentUser;if(!u)throw Error("Ple
 function render(data){
  $("list").innerHTML="";
  for(const p of (data.providers||[]).filter(item=>PROVIDERS.includes(item.provider))){
-  const account=p.connected?.[0],el=document.createElement("div");
-  el.className="rounded-2xl border border-stone-200 p-4 flex items-center gap-3";
+  const accounts=Array.isArray(p.connected)?p.connected:[];
+  const group=document.createElement("section");group.className="sm:col-span-2 rounded-2xl border border-stone-200 p-4 bg-white";
+  const head=document.createElement("div");head.className="flex items-center gap-3";
   const logo=document.createElement("img");logo.src=logos[p.provider];logo.alt=names[p.provider]+" logo";logo.width=30;logo.height=30;logo.className="w-8 h-8 object-contain";
-  const info=document.createElement("div");info.className="min-w-0 flex-1";
+  const titleWrap=document.createElement("div");titleWrap.className="min-w-0 flex-1";
   const title=document.createElement("div");title.className="font-bold";title.textContent=names[p.provider];
-  const sub=document.createElement("div");sub.className="text-xs muted mt-1";sub.textContent=account?(account.display_name||account.username||"Connected"):(p.provider==="bluesky"?"Connect with your handle and a Bluesky App Password. The password is never stored.":!p.configured?"Setup pending · credentials required":account?"Connected":"Ready to authorize · API activity follows free-quota safety");
-  info.append(title,sub);
-  const b=document.createElement("button");b.type="button";b.className="rounded-xl px-4 py-2 text-sm font-bold "+(account?"border border-stone-300":"connect");
-  b.textContent=account?"Disconnect":p.provider==="bluesky"?"Enter App Password":"Connect";
-  b.disabled=!account&&(!p.configured&&p.provider!=="bluesky");
-  b.addEventListener("click",async()=>{
-   if(b.disabled)return;
-   b.disabled=true;
-   try{
-    if(account){await api("/api/social-auth/disconnect",{method:"POST",body:JSON.stringify({account_id:account.id})});await refresh()}
-    else if(p.provider==="bluesky"){form.classList.toggle("hidden");b.disabled=false;return}
-    else{const payload={provider:p.provider};if(p.provider==="mastodon"){const instance=prompt("Enter your Mastodon server domain (for example, mastodon.social):");if(!instance){b.disabled=false;return}payload.instance_url=instance.trim()}const d=await api("/api/social-auth/start",{method:"POST",body:JSON.stringify(payload)});if(!d.authorization_url)throw Error("The platform did not return an authorisation URL.");location.assign(d.authorization_url)}
-   }catch(e){notice(e.message);b.disabled=false}
+  const subtitle=document.createElement("div");subtitle.className="text-xs muted mt-1";subtitle.textContent=accounts.length?accounts.length+" account"+(accounts.length===1?"":"s")+" connected":"No account connected yet";
+  titleWrap.append(title,subtitle);head.append(logo,titleWrap);
+  const add=document.createElement("button");add.type="button";add.className="rounded-xl px-4 py-2 text-sm font-bold connect";add.textContent=accounts.length?"+ Add another account":(p.provider==="bluesky"?"Connect":"Connect account");
+  add.disabled=!p.configured&&p.provider!=="bluesky";
+  add.title=add.disabled?"Platform setup is not configured yet":"Connect another "+names[p.provider]+" account";
+  head.append(add);group.append(head);
+  const list=document.createElement("div");list.className="grid gap-2 mt-4";
+  for(const account of accounts){
+   const row=document.createElement("div");row.className="rounded-xl border border-stone-200 bg-stone-50 p-3 flex flex-wrap items-center gap-3";
+   const details=document.createElement("div");details.className="min-w-0 flex-1";
+   const accountName=document.createElement("div");accountName.className="font-semibold text-sm";accountName.textContent=account.display_name||account.username||names[p.provider]+" account";
+   const handle=document.createElement("div");handle.className="text-xs muted mt-1";handle.textContent=account.username||account.profile_url||"Connected account";
+   details.append(accountName,handle);
+   const disconnect=document.createElement("button");disconnect.type="button";disconnect.className="rounded-lg px-3 py-2 text-xs font-bold border border-stone-300 bg-white";disconnect.textContent="Disconnect";
+   disconnect.addEventListener("click",async()=>{disconnect.disabled=true;try{await api("/api/social-auth/disconnect",{method:"POST",body:JSON.stringify({account_id:account.id})});notice(names[p.provider]+" account disconnected.");await refresh()}catch(e){notice(e.message);disconnect.disabled=false}});
+   row.append(details,disconnect);list.append(row);
+   if(p.provider==="facebook"){
+    const tools=document.createElement("div");tools.className="rounded-xl border border-blue-100 bg-blue-50/40 p-3";
+    const heading=document.createElement("div");heading.className="font-bold text-sm";heading.textContent="Pages for "+(account.display_name||account.username||"this Facebook account");
+    const load=document.createElement("button");load.type="button";load.className="mt-3 rounded-lg px-3 py-2 text-xs font-bold connect";load.textContent="Fetch managed Pages";
+    const result=document.createElement("div");result.className="mt-3 grid gap-2 text-sm";
+    load.onclick=async()=>{load.disabled=true;load.textContent="Fetching…";result.textContent="";try{const d=await api("/api/social-auth/facebook/pages?account_id="+encodeURIComponent(account.id));if(!d.pages?.length){result.textContent="No managed Pages were returned for this account.";return}for(const page of d.pages){const item=document.createElement("div");item.className="rounded-lg bg-white border border-stone-200 p-3";const n=document.createElement("div");n.className="font-semibold";n.textContent=page.name;const a=document.createElement("a");a.href=page.url;a.target="_blank";a.rel="noopener noreferrer";a.className="text-xs text-blue-700 underline";a.textContent="Open Page";item.append(n,a);result.append(item)}}catch(e){result.textContent=e.message}finally{load.disabled=false;load.textContent="Refresh managed Pages"}};
+    tools.append(heading,load,result);list.append(tools);
+   }
+  }
+  add.addEventListener("click",async()=>{
+   if(add.disabled)return;
+   if(p.provider==="bluesky"){showBlueskyForm(group,p);return}
+   const payload={provider:p.provider};
+   if(p.provider==="mastodon"){const instance=prompt("Enter your Mastodon server domain (for example, mastodon.social):");if(!instance)return;payload.instance_url=instance.trim()}
+   add.disabled=true;const old=add.textContent;add.textContent="Opening…";
+   try{const d=await api("/api/social-auth/start",{method:"POST",body:JSON.stringify(payload)});if(!d.authorization_url)throw Error("The platform did not return an authorisation URL.");location.assign(d.authorization_url)}
+   catch(e){notice(e.message);add.disabled=false;add.textContent=old}
   });
-  if(p.provider==="bluesky"&&!account){
-   const form=document.createElement("form");form.className="hidden mt-3 grid gap-2";form.autocomplete="off";
-   const handle=document.createElement("input");handle.type="text";handle.name="handle";handle.placeholder="Bluesky handle (e.g. name.bsky.social)";handle.autocomplete="off";handle.required=true;handle.maxLength=253;handle.className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm";
-   const appPassword=document.createElement("input");appPassword.type="password";appPassword.name="app_password";appPassword.placeholder="Bluesky App Password";appPassword.autocomplete="new-password";appPassword.required=true;appPassword.maxLength=128;appPassword.className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm";
-   const submit=document.createElement("button");submit.type="submit";submit.className="rounded-xl px-4 py-2 text-sm font-bold connect";submit.textContent="Verify and connect";
-   const hint=document.createElement("div");hint.className="text-xs muted";hint.textContent="Create an App Password in Bluesky Settings → Privacy and Security → App Passwords. Do not enter your main account password.";
-   form.append(handle,appPassword,submit,hint);info.append(form);
-   form.addEventListener("submit",async event=>{event.preventDefault();submit.disabled=true;submit.textContent="Verifying…";try{
-    const d=await api("/api/social-auth/bluesky/connect",{method:"POST",body:JSON.stringify({handle:handle.value.trim(),app_password:appPassword.value})});
-    appPassword.value="";handle.value="";notice("Bluesky account connected successfully.");await refresh();
-   }catch(e){appPassword.value="";notice(e.message);submit.disabled=false;submit.textContent="Verify and connect"}});
-  }
-  el.append(logo,info,b);$("list").append(el);
-  if(p.provider==="facebook"&&account){
-   const tools=document.createElement("div");tools.className="sm:col-span-2 rounded-2xl border border-blue-100 bg-blue-50/40 p-4";
-   const heading=document.createElement("div");heading.className="font-bold text-sm";heading.textContent="Facebook Pages · Insights · Publishing";
-   const load=document.createElement("button");load.type="button";load.className="mt-3 rounded-xl px-4 py-2 text-sm font-bold connect";load.textContent="Fetch my managed Pages";
-   const result=document.createElement("div");result.className="mt-3 grid gap-3";
-   load.onclick=async()=>{load.disabled=true;load.textContent="Fetching Pages…";result.textContent="";try{
-    const data=await api("/api/social-auth/facebook/pages?account_id="+encodeURIComponent(account.id));
-    if(!data.pages?.length){result.textContent="No managed Facebook Pages were returned for this account.";return}
-    for(const page of data.pages){
-     const card=document.createElement("div");card.className="rounded-xl bg-white border border-stone-200 p-3";
-     const name=document.createElement("div");name.className="font-bold";name.textContent=page.name;
-     const meta=document.createElement("div");meta.className="text-xs muted mt-1";meta.textContent=page.category||"Facebook Page";
-     const actions=document.createElement("div");actions.className="flex flex-wrap gap-2 mt-3";
-     const insight=document.createElement("button");insight.type="button";insight.className="rounded-lg border border-stone-300 px-3 py-2 text-xs font-bold";insight.textContent="Fetch insights";
-     const publish=document.createElement("button");publish.type="button";publish.className="rounded-lg connect px-3 py-2 text-xs font-bold";publish.textContent="Publish post";
-     const output=document.createElement("pre");output.className="mt-2 text-xs whitespace-pre-wrap break-words text-stone-600";
-     const campaign=document.createElement("select");campaign.className="mt-3 w-full rounded-lg border border-stone-300 p-2 text-sm";const noCampaign=document.createElement("option");noCampaign.value="";noCampaign.textContent="Publish outside a campaign";campaign.append(noCampaign);
-     const message=document.createElement("textarea");message.className="mt-3 w-full rounded-lg border border-stone-300 p-2 text-sm";message.rows=3;message.placeholder="Write a post for this Facebook Page…";
-     try{const cdata=await api("/api/campaigns");for(const c of (cdata.campaigns||[])){let channels=[];try{channels=JSON.parse(c.channels_json||"[]")}catch{}if(c.status==="ACTIVE"&&channels.map(x=>String(x).toLowerCase()).includes("facebook")){const option=document.createElement("option");option.value=c.id;option.textContent="Campaign: "+c.name;campaign.append(option)}}}catch{}
-     insight.onclick=async()=>{insight.disabled=true;output.textContent="Loading insights…";try{const x=await api("/api/social-auth/facebook/insights?account_id="+encodeURIComponent(account.id)+"&page_id="+encodeURIComponent(page.id));output.textContent=JSON.stringify(x.insights,null,2)}catch(e){output.textContent=e.message}finally{insight.disabled=false}};
-     publish.onclick=async()=>{if(!message.value.trim()){output.textContent="Write a post message first.";return}publish.disabled=true;output.textContent="Publishing…";try{const x=await api("/api/social-auth/facebook/publish",{method:"POST",body:JSON.stringify({account_id:account.id,page_id:page.id,message:message.value.trim(),campaign_id:campaign.value||null})});output.textContent=x.published?"Published successfully: "+x.post_url:"Facebook did not confirm publishing."}catch(e){output.textContent=e.message}finally{publish.disabled=false}};
-     actions.append(insight,publish);card.append(name,meta,campaign,message,actions,output);result.append(card);
-    }
-    if(data.has_more){const note=document.createElement("div");note.className="text-xs muted";note.textContent="More than 100 Pages are available; pagination will be added in a later pass.";result.append(note)}
-   }catch(e){result.textContent=e.message}finally{load.disabled=false;load.textContent="Refresh managed Pages"}};
-   tools.append(heading,load,result);$("list").append(tools);
-  }
+  group.append(list);
+  if(p.provider==="bluesky"){const formWrap=document.createElement("div");formWrap.id="blueskyAddForm";formWrap.className="hidden mt-3";group.append(formWrap);group._blueskyForm=formWrap}
+  $("list").append(group);
  }
- $("count").textContent=data.connected_count+" of "+PROVIDERS.length+" platforms connected · optional";
+ $("count").textContent=data.connected_count+" connected account"+(Number(data.connected_count)===1?"":"s")+" across "+PROVIDERS.length+" platforms";
  const continueButton=$("continue");
  continueButton.disabled=false;
- async function proceedToWorkspace(button){
-  const skipButton=$("skip"),continueBtn=$("continue");
-  skipButton.disabled=true;continueBtn.disabled=true;
-  const original=button.textContent;button.textContent="Saving…";
-  try{
-   await api("/api/social-auth/skip",{method:"POST",body:JSON.stringify({})});
-   button.textContent="Opening workspace…";
-   location.assign("/dashboard.html");
-  }catch(e){
-   button.textContent=original;skipButton.disabled=false;continueBtn.disabled=false;
-   notice("Could not save your setup choice: "+e.message+". Please try again.");
-  }
- }
- continueButton.onclick=()=>proceedToWorkspace(continueButton);
- $("skip").onclick=()=>proceedToWorkspace($("skip"));
+ async function proceedToWorkspace(button){const skipButton=$("skip"),continueBtn=$("continue");skipButton.disabled=true;continueBtn.disabled=true;const original=button.textContent;button.textContent="Saving…";try{await api("/api/social-auth/skip",{method:"POST",body:JSON.stringify({})});button.textContent="Opening workspace…";location.assign("/dashboard.html")}catch(e){button.textContent=original;skipButton.disabled=false;continueBtn.disabled=false;notice("Could not save your setup choice: "+e.message+". Please try again.")}}
+ continueButton.onclick=()=>proceedToWorkspace(continueButton);$("skip").onclick=()=>proceedToWorkspace($("skip"));
+}
+function showBlueskyForm(group,p){
+ const wrap=group._blueskyForm;if(!wrap)return;wrap.classList.remove("hidden");wrap.innerHTML="";
+ const form=document.createElement("form");form.className="grid gap-2";form.autocomplete="off";
+ const handle=document.createElement("input");handle.type="text";handle.placeholder="Bluesky handle (e.g. name.bsky.social)";handle.autocomplete="off";handle.required=true;handle.maxLength=253;handle.className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm";
+ const password=document.createElement("input");password.type="password";password.placeholder="Bluesky App Password";password.autocomplete="new-password";password.required=true;password.maxLength=128;password.className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm";
+ const submit=document.createElement("button");submit.type="submit";submit.className="rounded-xl px-4 py-2 text-sm font-bold connect";submit.textContent="Verify and add account";
+ const hint=document.createElement("div");hint.className="text-xs muted";hint.textContent="Use a Bluesky App Password, not your main password. It is not retained after verification.";
+ const cancel=document.createElement("button");cancel.type="button";cancel.className="text-xs underline text-stone-500 justify-self-start";cancel.textContent="Cancel";cancel.onclick=()=>wrap.classList.add("hidden");
+ form.append(handle,password,submit,hint,cancel);wrap.append(form);
+ form.addEventListener("submit",async event=>{event.preventDefault();submit.disabled=true;submit.textContent="Verifying…";try{await api("/api/social-auth/bluesky/connect",{method:"POST",body:JSON.stringify({handle:handle.value.trim(),app_password:password.value})});password.value="";notice("Bluesky account connected successfully.");await refresh()}catch(e){password.value="";notice(e.message);submit.disabled=false;submit.textContent="Verify and add account"}});
 }
 async function refresh(){
  const d=await api("/api/social-auth/status");
