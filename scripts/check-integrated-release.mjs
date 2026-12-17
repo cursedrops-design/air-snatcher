@@ -101,7 +101,7 @@ if(!socialAuth.includes('Instagram photo publishing permissions are granted.')||
 if(!dashboard.includes('id="instagramPublishForm"')||!dashboard.includes('/api/social-auth/instagram/publish')||!dashboard.includes('id="instagramPublishCampaign"')||!dashboard.includes('Check & publish photo'))throw new Error("Dashboard must provide Instagram photo publishing and media processing.");
 if(!socialAuth.includes('const allowed=new Set(["facebook","instagram","bluesky","mastodon"])')||!socialAuth.includes("safePublicHttpsUrl(imageUrl)")||!socialAuth.includes("instagram_content_publish"))throw new Error("Instagram scheduling must enforce public HTTPS media URLs and verified publishing permission.");
 if(!dashboard.includes('id="multiAccountImageUrl"')||!dashboard.includes('image_url:$("multiAccountImageUrl").value')||!dashboard.includes("payload.image_url")||!dashboard.includes("Open Instagram photo"))throw new Error("Multi-account publishing and scheduled-post editing must preserve Instagram photo URLs.");
-if(!dashboard.includes('["facebook","instagram","bluesky","mastodon"]')||!dashboard.includes("Instagram photo URL (required when Instagram is selected)"))throw new Error("Instagram must be selectable for multi-account and scheduled publishing.");
+if(!dashboard.includes('["youtube","facebook","instagram","bluesky","mastodon"]')||!dashboard.includes("Instagram photo URL (public HTTPS URL required for Instagram)")||!dashboard.includes("Choose platforms and accounts"))throw new Error("Unified publisher must expose selectable connected accounts across supported platforms and enforce Instagram media requirements.");
 
 
 
