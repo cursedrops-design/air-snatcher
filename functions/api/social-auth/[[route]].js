@@ -86,7 +86,7 @@ async function unseal(value,env){if(!value||!value.includes("."))throw new Error
 function blueskyJwtExpiry(token){try{const p=JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));return Number.isFinite(p.exp)?p.exp:null}catch{return null}}
 async function pauseBlueskyForRateLimit(db,response,activity){
  const now=Math.floor(Date.now()/1000),retry=response.headers.get("Retry-After");let until=null;
- if(retry){const seconds=/^\\d+$/.test(retry)?Number(retry):Math.ceil((Date.parse(retry)-Date.now())/1000);if(seconds>0)until=now+Math.min(2592000,seconds);}
+ if(retry){const seconds=/^\d+$/.test(retry)?Number(retry):Math.ceil((Date.parse(retry)-Date.now())/1000);if(seconds>0)until=now+Math.min(2592000,seconds);}
  const reason="Bluesky returned HTTP 429 during "+activity+". "+(until?"Requests are paused until the reported Retry-After window ends.":"No safe Retry-After reset was supplied; Bluesky requests remain paused.");
  const result=await db.prepare("UPDATE social_api_provider_pauses SET paused_until=?,pause_reason=?,updated_at=CURRENT_TIMESTAMP WHERE provider='bluesky'").bind(until,reason).run();
  if(!(result.meta?.changes>0))await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES ('bluesky',?,?,CURRENT_TIMESTAMP)").bind(until,reason).run();
