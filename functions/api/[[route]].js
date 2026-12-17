@@ -524,7 +524,8 @@ if(route==="primary-admin/support-tickets"){
       await db.batch([
        db.prepare("INSERT INTO platform_announcements (id,title,message,category,created_by,recipient_count) VALUES (?,?,?,'IMPORTANT',?,1)").bind(announcementId,title,message,user.id),
        db.prepare("INSERT INTO platform_notifications (id,user_id,announcement_id,title,message,category) VALUES (?,?,?, ?,?,'IMPORTANT')").bind(crypto.randomUUID(),prior.user_id,announcementId,title,message),
-       db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),prior.user_id,"SUPPORT_REQUEST_UPDATED","SUPPORT_TICKET",id,JSON.stringify({status,reply_received:!!(reply&&reply!==String(prior.owner_reply||""))}))
+       db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),prior.user_id,"SUPPORT_REQUEST_UPDATED","SUPPORT_TICKET",id,JSON.stringify({status,reply_received:!!(reply&&reply!==String(prior.owner_reply||""))})),
+       db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SUPPORT_TICKET_UPDATED","SUPPORT_TICKET",id,JSON.stringify({user_id:prior.user_id,status,reply_sent:!!(reply&&reply!==String(prior.owner_reply||""))}))
       ]);
      }
      }
