@@ -122,6 +122,32 @@ async function cryptoKey(env){const secret=env.SOCIAL_TOKEN_ENCRYPTION_KEY;if(!s
 async function seal(value,env){const iv=crypto.getRandomValues(new Uint8Array(12)),key=await cryptoKey(env),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc(value));return b64url(iv)+"."+b64url(cipher)}
 function unb64(s){s=s.replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
 async function unseal(value,env){if(!value||!value.includes("."))throw new Error("Stored provider application credentials are unavailable.");const [iv,cipher]=value.split(".");const key=await cryptoKey(env);const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(iv)},key,unb64(cipher));return new TextDecoder().decode(plain)}
+async function freshProviderAccessToken(db,env,provider,accountId,row){
+ const now=Math.floor(Date.now()/1000),expires=Number(row?.expires_at||0);
+ if(!row?.access_token_enc)throw new Error("TOKEN_RECONNECT_REQUIRED: The connected account token is unavailable. Reconnect this account.");
+ if(!expires||expires>now+120)return unseal(row.access_token_enc,env);
+ if(!["youtube","twitch"].includes(provider)||!row.refresh_token_enc)throw new Error("TOKEN_RECONNECT_REQUIRED: This platform access token has expired. Reconnect the account to continue.");
+ const previousRefresh=String(row.refresh_token_enc),refresh=await unseal(previousRefresh,env),cfg=providerConfig(provider,env,"");
+ if(!cfg?.id||!cfg?.secret)throw new Error("TOKEN_REFRESH_TEMPORARY: Provider refresh credentials are not configured.");
+ const form=new URLSearchParams({grant_type:"refresh_token",refresh_token:refresh,client_id:cfg.id,client_secret:cfg.secret});
+ let response;try{response=await fetch(cfg.token,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:form.toString()})}catch{throw new Error("TOKEN_REFRESH_TEMPORARY: Could not reach the provider token service. Try again shortly.");}
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok||!result.access_token){
+  const latest=await db.prepare("SELECT access_token_enc,refresh_token_enc,expires_at FROM social_oauth_tokens WHERE account_id=?").bind(accountId).first();
+  if(latest&&latest.refresh_token_enc!==previousRefresh&&Number(latest.expires_at||0)>now+120)return unseal(latest.access_token_enc,env);
+  if(response.status===429||response.status>=500)throw new Error("TOKEN_REFRESH_TEMPORARY: Provider token refresh is temporarily unavailable. Try again later.");
+  throw new Error("TOKEN_RECONNECT_REQUIRED: Provider rejected the saved refresh token. Reconnect this account.");
+ }
+ const nextRefresh=String(result.refresh_token||refresh),accessEnc=await seal(String(result.access_token),env),refreshEnc=nextRefresh===refresh?previousRefresh:await seal(nextRefresh,env),expiresAt=now+Math.max(60,Number(result.expires_in)||3600),scope=Array.isArray(result.scope)?result.scope.join(" "):String(result.scope||"");
+ const updated=await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=?,expires_at=?,scope=CASE WHEN ?='' THEN scope ELSE ? END,updated_at=CURRENT_TIMESTAMP WHERE account_id=? AND refresh_token_enc=?").bind(accessEnc,refreshEnc,expiresAt,scope,scope,accountId,previousRefresh).run();
+ if(!(updated.meta?.changes>0)){
+  const latest=await db.prepare("SELECT access_token_enc,expires_at FROM social_oauth_tokens WHERE account_id=?").bind(accountId).first();
+  if(latest&&Number(latest.expires_at||0)>now+60)return unseal(latest.access_token_enc,env);
+  throw new Error("TOKEN_REFRESH_TEMPORARY: Another refresh is in progress. Retry the request shortly.");
+ }
+ return String(result.access_token);
+}
+
 
 function blueskyJwtExpiry(token){try{const p=JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));return Number.isFinite(p.exp)?p.exp:null}catch{return null}}
 async function pauseBlueskyForRateLimit(db,response,activity){
@@ -498,7 +524,7 @@ export async function onRequest({request,env}){
    if(!accountId)return json({error:"Choose a connected Twitch account."},400);
    const row=await db.prepare("SELECT a.provider_user_id,a.username,a.display_name,t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='twitch'").bind(accountId,who.id).first();
    if(!row)return json({error:"Connected Twitch account not found."},404);
-   const access=await unseal(row.access_token_enc,env),channelId=String(row.provider_user_id||"");
+   const access=await freshProviderAccessToken(db,env,"twitch",row.id,row),channelId=String(row.provider_user_id||"");
    if(!/^\d{1,30}$/.test(channelId))return json({error:"Twitch channel identity is invalid. Reconnect the account and try again."},409);
    const response=await providerFetch(db,"twitch","https://api.twitch.tv/helix/streams?user_id="+encodeURIComponent(channelId),{headers:{Authorization:"Bearer "+access,"Client-Id":env.TWITCH_CLIENT_ID}});
    const data=await response.json().catch(()=>({}));
@@ -512,7 +538,7 @@ export async function onRequest({request,env}){
    const accountId=String(url.searchParams.get("account_id")||"");
    const row=await db.prepare("SELECT a.id,t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
    if(!row)return json({error:"Connect a Facebook account first."},404);
-   const access=await unseal(row.access_token_enc,env);
+   const access=await freshProviderAccessToken(db,env,"facebook",row.id,row);
    const response=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/me/accounts?fields=id,name,category,link,tasks&limit=100",{headers:{Authorization:"Bearer "+access}});
    const data=await response.json().catch(()=>({}));
    if(!response.ok)return json({error:data.error?.message||"Facebook Pages could not be fetched."},502);
@@ -525,7 +551,7 @@ export async function onRequest({request,env}){
    if(!accountId||!pageId)return json({error:"Facebook account and Page are required."},400);
    const row=await db.prepare("SELECT t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
    if(!row)return json({error:"Facebook account not found."},404);
-   const userToken=await unseal(row.access_token_enc,env);
+   const userToken=await freshProviderAccessToken(db,env,"facebook",row.id,row);
    const pagesResponse=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/me/accounts?fields=id,access_token&limit=100",{headers:{Authorization:"Bearer "+userToken}});
    const pagesData=await pagesResponse.json().catch(()=>({}));
    if(!pagesResponse.ok)return json({error:pagesData.error?.message||"Facebook Page access could not be verified."},502);
@@ -556,7 +582,7 @@ export async function onRequest({request,env}){
     if(!row)return json({error:"Connected Instagram account not found. Reconnect the account and try again."},404);
     const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean);
     if(!scopes.includes("instagram_basic")||!scopes.includes("instagram_content_publish"))return json({error:"This Instagram connection lacks publishing permissions. Disconnect and reconnect, then approve Instagram publishing access."},403);
-    const access=await unseal(row.access_token_enc,env),igId=String(row.provider_user_id||"");
+    const access=await freshProviderAccessToken(db,env,"instagram",row.id,row),igId=String(row.provider_user_id||"");
     if(!/^\d{5,30}$/.test(igId))return json({error:"The connected Instagram professional account ID is invalid. Reconnect the account."},409);
     if(!creationId){
      const containerForm=new URLSearchParams({image_url:imageUrl,caption});
@@ -598,7 +624,7 @@ export async function onRequest({request,env}){
     const ids=items.map(item=>item.remote_post_id).filter(Boolean);
     if(!ids.length)continue;
     try{
-     const access=await unseal(account.access_token_enc,env),query=new URLSearchParams({part:"snippet,status",id:ids.join(",")});
+     const access=await freshProviderAccessToken(db,env,"youtube",account.id,account),query=new URLSearchParams({part:"snippet,status",id:ids.join(",")});
      const response=await providerFetch(db,"youtube","https://www.googleapis.com/youtube/v3/videos?"+query.toString(),{headers:{Authorization:"Bearer "+access}},1);
      const data=await response.json().catch(()=>({}));
      if(!response.ok)throw new Error(data.error?.message||"YouTube could not return scheduled video status.");
@@ -635,7 +661,7 @@ export async function onRequest({request,env}){
    if(!row)return json({error:"Connected YouTube account not found."},404);
    const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean);
    if(!scopes.includes("https://www.googleapis.com/auth/youtube.upload"))return json({error:"Reconnect YouTube and approve the official youtube.upload permission before publishing."},403);
-   const access=await unseal(row.access_token_enc,env);
+   const access=await freshProviderAccessToken(db,env,"youtube",row.id,row);
    const metadata={snippet:{title,description,categoryId:"22"},status:{privacyStatus:privacy,...(publishAt?{publishAt}: {})}};
    // YouTube videos.insert has an official 1,600-unit quota cost. Reserve the full cost before upload.
    const initiation=await providerFetch(db,"youtube","https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json","X-Upload-Content-Type":file.type,"X-Upload-Content-Length":String(file.size)},body:JSON.stringify(metadata)},1600);
@@ -666,7 +692,7 @@ export async function onRequest({request,env}){
    }
    const row=await db.prepare("SELECT t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
    if(!row)return json({error:"Facebook account not found."},404);
-   const userToken=await unseal(row.access_token_enc,env);
+   const userToken=await freshProviderAccessToken(db,env,"facebook",row.id,row);
    const pagesResponse=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/me/accounts?fields=id,access_token&limit=100",{headers:{Authorization:"Bearer "+userToken}});
    const pagesData=await pagesResponse.json().catch(()=>({}));
    if(!pagesResponse.ok)return json({error:pagesData.error?.message||"Facebook Page access could not be verified."},502);
@@ -725,7 +751,7 @@ export async function onRequest({request,env}){
   if(action==="status"&&request.method==="GET"){
    const skipped=await db.prepare("SELECT user_id FROM social_onboarding_preferences WHERE user_id=?").bind(who.id).first();
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
-   const rows=await db.prepare("SELECT a.id,a.provider,a.provider_user_id,a.username,a.display_name,a.profile_url,a.connected_at,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
+   const rows=await db.prepare("SELECT a.id,a.provider,a.provider_user_id,a.username,a.display_name,a.profile_url,a.connected_at,t.scope,t.expires_at,CASE WHEN t.refresh_token_enc IS NOT NULL THEN 1 ELSE 0 END AS has_refresh_token FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
    const quotaPolicies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all();
    const connected=(rows.results||[]).map(row=>{
     const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean),provider=row.provider;
@@ -736,7 +762,10 @@ export async function onRequest({request,env}){
     if(provider==="twitch"){publishingAvailable=false;publishingReason="Twitch channel insights are supported. Twitch does not offer general-purpose API publishing for ordinary channel posts/videos.";}
     if(provider==="bluesky"){const blueskyEnabled=Number((quotaPolicies.results||[]).find(x=>x.provider==="bluesky")?.enabled)===1;publishingAvailable=blueskyEnabled;publishingReason=blueskyEnabled?"Connected Bluesky session can publish posts under the owner-enabled free-access policy.":"Bluesky publishing is paused by the Primary Super Admin; no provider requests will be sent.";}
     if(provider==="mastodon"){publishingAvailable=scopes.includes("write:statuses");publishingReason=publishingAvailable?"Mastodon status publishing permission is granted.":"Reconnect Mastodon and approve write:statuses permission.";}
-    return {...row,scope:undefined,permissions:scopes,connection_status:"CONNECTED",verification_status:"VERIFIED",publishing_available:publishingAvailable,publishing_reason:publishingReason};
+    const expiresAt=Number(row.expires_at||0),now=Math.floor(Date.now()/1000),tokenStatus=!expiresAt?"UNKNOWN":expiresAt<=now?(["youtube","twitch"].includes(provider)&&Number(row.has_refresh_token)===1?"REFRESHABLE":"RECONNECT_REQUIRED"):expiresAt<=now+7*86400?"EXPIRING_SOON":"VALID";
+    if(tokenStatus==="RECONNECT_REQUIRED"){publishingAvailable=false;publishingReason="The saved access token has expired. Reconnect this account to restore publishing.";}
+    if(tokenStatus==="REFRESHABLE")publishingReason+=" Access token refresh is available automatically.";
+    return {...row,scope:undefined,has_refresh_token:undefined,permissions:scopes,token_status:tokenStatus,connection_status:"CONNECTED",verification_status:"VERIFIED",publishing_available:publishingAvailable,publishing_reason:publishingReason};
    });
    const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||(p==="bluesky"?!!env.SOCIAL_TOKEN_ENCRYPTION_KEY&&env.SOCIAL_TOKEN_ENCRYPTION_KEY.length>=32:!!providerConfig(p,env,url.origin+"/api/social-auth/callback")),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["meta","twitch","mastodon","bluesky"].includes(quotaKey)),connected:connected.filter(x=>x.provider===p)}});
    return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:connected.length,connected,providers,privileged:!!owner||!!staff});
@@ -845,7 +874,7 @@ export async function onRequest({request,env}){
    try{instance=new URL(instanceText)}catch{return json({error:"The connected Mastodon server address is invalid. Reconnect this account."},409)}
    const host=instance.hostname.toLowerCase(),hostParts=host.split("."),isIpv4=hostParts.length===4&&hostParts.every(part=>part!==""&&Number.isInteger(Number(part))&&Number(part)>=0&&Number(part)<=255);
    if(instance.protocol!=="https:"||!host.includes(".")||instance.username||instance.password||instance.port&&instance.port!=="443"||instance.pathname!=="/"||instance.search||instance.hash||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||isIpv4||host.includes(":"))return json({error:"The connected Mastodon server is not a supported public HTTPS host."},409);
-   const access=await unseal(row.access_token_enc,env);
+   const access=await freshProviderAccessToken(db,env,"mastodon",row.id,row);
    const response=await providerFetch(db,"mastodon",instance.origin+"/api/v1/statuses",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({status:statusText,visibility:"public"})});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||!result.id||!result.url)return json({error:result.error||"Mastodon did not confirm that the status was published."},502);
@@ -884,5 +913,5 @@ export async function onRequest({request,env}){
    const result=await db.prepare("DELETE FROM social_accounts WHERE id=? AND user_id=?").bind(id,who.id).run();if(!(result.meta?.changes>0))return json({error:"Connected account not found."},404);return json({success:true});
   }
   return json({error:"Social account route not found."},404);
- }catch(e){const msg=e?.message||"Social account request failed.";if(action==="callback"&&msg.startsWith("FREE_QUOTA_PAUSED:"))return Response.redirect(url.origin+"/connect-accounts.html?error=quota_paused",302);const status=msg==="AUTH_REQUIRED"||msg==="INVALID_TOKEN"?401:msg==="AUTH_UNAVAILABLE"?503:msg.startsWith("FREE_QUOTA_PAUSED:")?429:500;return json({error:msg.replace("FREE_QUOTA_PAUSED: ","")},status);}
+ }catch(e){const msg=e?.message||"Social account request failed.";if(action==="callback"&&msg.startsWith("FREE_QUOTA_PAUSED:"))return Response.redirect(url.origin+"/connect-accounts.html?error=quota_paused",302);const reconnect=msg.startsWith("TOKEN_RECONNECT_REQUIRED:"),temporary=msg.startsWith("TOKEN_REFRESH_TEMPORARY:"),status=msg==="AUTH_REQUIRED"||msg==="INVALID_TOKEN"||reconnect?401:msg==="AUTH_UNAVAILABLE"||temporary?503:msg.startsWith("FREE_QUOTA_PAUSED:")?429:500;return json({error:msg.replace("FREE_QUOTA_PAUSED: ","").replace("TOKEN_RECONNECT_REQUIRED: ","").replace("TOKEN_REFRESH_TEMPORARY: ",""),...(reconnect?{code:"SOCIAL_RECONNECT_REQUIRED"}:temporary?{code:"SOCIAL_TOKEN_REFRESH_TEMPORARY"}:{})},status);}
 }
