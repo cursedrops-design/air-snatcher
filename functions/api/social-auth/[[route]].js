@@ -333,6 +333,9 @@ export async function onRequest({request,env}){
    if(configured.length<32)return json({error:"Campaign scheduler secret is not configured."},503);
    if(!constantTimeTextEqual(supplied,configured))return json({error:"Scheduler authentication failed."},401);
    if(!env.FIREBASE_SERVICE_ACCOUNT_EMAIL||!env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY)return json({error:"Firebase service-account credentials are not configured for scheduled publishing."},503);
+   await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+   await db.prepare("CREATE INDEX IF NOT EXISTS idx_platform_notifications_user_created ON platform_notifications(user_id,created_at DESC)").run();
    const nowSeconds=Math.floor(Date.now()/1000),nowIso=new Date(nowSeconds*1000).toISOString();
    // An expired lease is not automatically republished: a provider may have accepted a post before a timeout.
    await db.prepare("UPDATE social_publish_schedules SET status='FAILED',last_error=COALESCE(last_error,'Scheduler lease expired. Check per-account publishing history before retrying to avoid duplicate posts.'),finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE status='PROCESSING' AND lease_until<=?").bind(nowSeconds).run();
@@ -379,16 +382,24 @@ export async function onRequest({request,env}){
      const nextTargets=confirmedProviderPause?targets.filter(target=>!successfulKeys.has(String(target.provider||"")+":"+String(target.account_id||""))):targets;
      const nextPayload={...payload};
      if(confirmedProviderPause&&!Array.isArray(nextPayload.original_targets))nextPayload.original_targets=targets;
+     const announcementId=crypto.randomUUID(),notificationId=crypto.randomUUID();
+     const notificationTitle=status==="PUBLISHED"?"Scheduled post published":status==="PARTIAL"?"Scheduled post partially published":confirmedProviderPause?"Scheduled post paused by provider limit":"Scheduled post failed";
+     const notificationMessage=status==="PUBLISHED"?"Your scheduled post was published successfully to "+success+" account(s).":status==="PARTIAL"?"Your scheduled post was published to "+success+" of "+total+" selected account(s). Review publishing history for account-level results.":confirmedProviderPause?"A provider rate limit paused the remaining "+nextTargets.length+" account(s). "+(pauseUntil?"Automatic retry is deferred until the confirmed reset.":"The reset time is unknown, so the post will remain paused until recovery is confirmed."):"Your scheduled post could not be published. Review publishing history for details.";
      await db.batch([
       db.prepare("UPDATE social_publish_schedules SET status=?,targets_json=?,payload_json=?,last_error=?,scheduled_at=COALESCE(?,scheduled_at),finished_at=CASE WHEN ?='QUEUED' THEN NULL ELSE CURRENT_TIMESTAMP END,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(status,JSON.stringify(nextTargets),JSON.stringify(nextPayload),safeError,deferredAt,status,job.id),
-      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,status==="PUBLISHED"?"SCHEDULED_POST_PUBLISHED":status==="PARTIAL"?"SCHEDULED_POST_PARTIAL":confirmedProviderPause?"SCHEDULED_POST_DEFERRED":"SCHEDULED_POST_FAILED","SCHEDULED_POST",job.id,JSON.stringify({success_count:success,total_count:total,attempt:Number(job.attempts||0)+1,provider_pause:confirmedProviderPause,confirmed_resume_at:pauseUntil?new Date(pauseUntil*1000).toISOString():null}))
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,status==="PUBLISHED"?"SCHEDULED_POST_PUBLISHED":status==="PARTIAL"?"SCHEDULED_POST_PARTIAL":confirmedProviderPause?"SCHEDULED_POST_DEFERRED":"SCHEDULED_POST_FAILED","SCHEDULED_POST",job.id,JSON.stringify({success_count:success,total_count:total,attempt:Number(job.attempts||0)+1,provider_pause:confirmedProviderPause,confirmed_resume_at:pauseUntil?new Date(pauseUntil*1000).toISOString():null})),
+      db.prepare("INSERT INTO platform_announcements (id,title,message,category,created_by,recipient_count) VALUES (?,?,?,'IMPORTANT','system:scheduler',1)").bind(announcementId,notificationTitle,notificationMessage),
+      db.prepare("INSERT INTO platform_notifications (id,user_id,announcement_id,title,message,category) VALUES (?,?,?, ?,?,'IMPORTANT')").bind(notificationId,job.user_id,announcementId,notificationTitle,notificationMessage)
      ]);
      results.push({id:job.id,status,success_count:success,total_count:total,deferred:confirmedProviderPause,resume_at:pauseUntil?new Date(pauseUntil*1000).toISOString():null});
     }catch(error){
      const message=String(error?.message||"Scheduled publishing failed.").slice(0,1000);
+     const announcementId=crypto.randomUUID(),notificationId=crypto.randomUUID(),notificationTitle="Scheduled post failed",notificationMessage="Your scheduled post could not be completed: "+message.slice(0,500)+" Review publishing history before retrying.";
      await db.batch([
       db.prepare("UPDATE social_publish_schedules SET status='FAILED',last_error=?,finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(message,job.id),
-      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,"SCHEDULED_POST_FAILED","SCHEDULED_POST",job.id,JSON.stringify({error:message,attempt:Number(job.attempts||0)+1}))
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,"SCHEDULED_POST_FAILED","SCHEDULED_POST",job.id,JSON.stringify({error:message,attempt:Number(job.attempts||0)+1})),
+      db.prepare("INSERT INTO platform_announcements (id,title,message,category,created_by,recipient_count) VALUES (?,?,?,'IMPORTANT','system:scheduler',1)").bind(announcementId,notificationTitle,notificationMessage),
+      db.prepare("INSERT INTO platform_notifications (id,user_id,announcement_id,title,message,category) VALUES (?,?,?, ?,?,'IMPORTANT')").bind(notificationId,job.user_id,announcementId,notificationTitle,notificationMessage)
      ]);
      results.push({id:job.id,status:"FAILED",error:message});
     }
