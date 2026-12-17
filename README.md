@@ -27,7 +27,7 @@ The Pages Function is in `functions/api/[[route]].js`. It provides:
 - `GET /api/me` — verifies the Firebase ID token and returns the signed-in user's profile.
 
 ### Required Cloudflare setup
-1. Create a Cloudflare D1 database for Air Snatcher and execute `schema.sql`.
+1. Keep the existing Air Snatcher D1 database and its `AIR_SNATCHER_DB` binding in the existing Pages project. Do not create a replacement database or re-run `schema.sql` against populated production data; runtime changes must remain additive.
 2. In the Pages project, add a D1 binding named `AIR_SNATCHER_DB` pointing to that database.
 3. Add these Pages environment variables (Production, and Preview only if needed): `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID`, and optionally `FIREBASE_STORAGE_BUCKET`.
 4. Set the Firebase project ID to the exact project that issues the sign-in tokens. Enable Email/Password and Google providers in Firebase Authentication if those methods are intended.
@@ -65,7 +65,7 @@ For a Cloudflare Pages preview, register that preview origin's matching callback
 - Instagram currently connects an Instagram Business/Creator account linked to an authorised Facebook Page; it does not discover arbitrary personal Instagram accounts by email.
 - Twitch connects the account explicitly authorised on that provider's consent screen.
 - Mastodon uses per-instance OAuth app registration; users enter their own public HTTPS server domain.
-- Bluesky remains unavailable until its official OAuth flow is implemented.
+- Bluesky connects with a dedicated Bluesky App Password (never the user's main password). The password is used only to verify the account; the resulting access and refresh session tokens are encrypted at rest. Session refresh and publishing use the official AT Protocol endpoints, with rate-limit pauses enforced from `Retry-After`.
 - A shared email address does not enumerate accounts on other platforms. Users must authorise each provider separately.
 - Tokens remain server-side and are not returned by the API. Disconnecting removes the saved account and encrypted token from Air Snatcher; users can also revoke access in the provider's own security settings.
 
@@ -74,7 +74,9 @@ For a Cloudflare Pages preview, register that preview origin's matching callback
 
 - The User workspace, Primary Super Admin workspace, campaign API, social OAuth API and creator rewards API share the existing Firebase identity and D1 user records.
 - Creator reward accounts are read from authorised `social_accounts` rows joined to encrypted-token records. A task is only shown and can only be started when the user has authorised that exact platform.
-- Reward task platform choices currently match supported OAuth providers: YouTube, Facebook, Instagram, Twitch and Mastodon. X and Reddit are retired; Bluesky is coming later after official OAuth support.
+- Reward task platform choices currently include verified YouTube, Facebook, Instagram, Bluesky, Twitch and Mastodon accounts. X and Reddit are retired from the current integration set.
+- Direct publishing is available where the provider officially supports it: YouTube video upload, Facebook Page posts, Instagram professional-account photo posts, Bluesky posts and Mastodon statuses. Twitch provides channel insights, not general-purpose post publishing.
+- Multi-account and scheduled publishing supports Facebook Pages, Instagram photo posts (using a public HTTPS image URL), Bluesky and Mastodon. YouTube video upload remains in its dedicated panel because scheduled video media requires a separate durable media-storage workflow.
 - Provider API access remains free-only. Missing usage/reset signals, unknown quota state or exhausted free limits fail closed; no paid fallback or automatic recharge is used.
 - Production deployment is not considered complete until GitHub Actions checks pass, Cloudflare Pages reports a successful deployment, `/api/health` confirms the D1 binding, Firebase sign-in works on the production domain, and a real user can complete the signup → login → campaign → authorised social account → task → verified reward flow.
 - Do not re-run the original `schema.sql` against a populated production database as a reset procedure. Use only reviewed additive migrations and preserve the existing `AIR_SNATCHER_DB` binding and `SOCIAL_TOKEN_ENCRYPTION_KEY`.
