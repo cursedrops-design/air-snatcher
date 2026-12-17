@@ -61,7 +61,7 @@ jobs:
           PR_BRANCH: ${{ github.head_ref }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            branch=$(printf '%s' "$PR_BRANCH" | tr '/' '-')
+            branch=$(printf '%s' "$PR_BRANCH" | tr '/' '-' | cut -c1-28)
             export SMOKE_BASE_URL="https://${branch}.air-snatcher.pages.dev"
           else
             export SMOKE_BASE_URL="https://air-snatcher.pages.dev"
