@@ -97,7 +97,7 @@ function providerConfig(p,env,redirect){
  const cfg={
  youtube:{id:env.GOOGLE_CLIENT_ID,secret:env.GOOGLE_CLIENT_SECRET,auth:"https://accounts.google.com/o/oauth2/v2/auth",token:"https://oauth2.googleapis.com/token",scope:"openid email https://www.googleapis.com/auth/youtube.readonly",pkce:true},
  facebook:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,pages_read_engagement,read_insights,pages_manage_posts",pkce:false},
- instagram:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,instagram_basic",pkce:false},
+ instagram:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish",pkce:false},
 
  twitch:{id:env.TWITCH_CLIENT_ID,secret:env.TWITCH_CLIENT_SECRET,auth:"https://id.twitch.tv/oauth2/authorize",token:"https://id.twitch.tv/oauth2/token",scope:"user:read:email",pkce:false},
 
@@ -240,7 +240,14 @@ export async function onRequest({request,env}){
     await db.prepare("INSERT INTO social_accounts (id,user_id,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,profile.id,profile.username,profile.name,profile.url).run();
    }
    const accessEnc=await seal(td.access_token,env),refreshEnc=td.refresh_token?await seal(td.refresh_token,env):null,expires=td.expires_in?Math.floor(Date.now()/1000)+Number(td.expires_in):null;
-   const tokenScope=Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"");
+   let tokenScope=Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"");
+   if(row.provider==="facebook"||row.provider==="instagram"){
+    try{
+     const permissionResponse=await providerFetch(db,row.provider,"https://graph.facebook.com/v27.0/me/permissions",{headers:{Authorization:"Bearer "+td.access_token,Accept:"application/json"}});
+     const permissionData=await permissionResponse.json().catch(()=>({}));
+     tokenScope=permissionResponse.ok?(permissionData.data||[]).filter(p=>p.status==="granted").map(p=>String(p.permission||"")).filter(Boolean).join(" "):"";
+    }catch(error){if(String(error?.message||"").startsWith("FREE_QUOTA_PAUSED:"))throw error;tokenScope="";}
+   }
    const tokenUpdate=await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=COALESCE(?,refresh_token_enc),expires_at=?,scope=?,updated_at=CURRENT_TIMESTAMP WHERE account_id=?").bind(accessEnc,refreshEnc,expires,tokenScope,id).run();
    if(!(tokenUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_oauth_tokens (account_id,access_token_enc,refresh_token_enc,expires_at,scope,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(id,accessEnc,refreshEnc,expires,tokenScope).run();
    return Response.redirect(url.origin+"/connect-accounts.html?connected="+encodeURIComponent(row.provider),302);
@@ -281,7 +288,53 @@ export async function onRequest({request,env}){
    const data=await response.json().catch(()=>({}));
    if(!response.ok)return json({error:data.error?.message||"Facebook Page insights are unavailable for this Page or permission set."},502);
    return json({page:{id:pageId},insights:data.data||[]});
-  }
+  }   if(action==="instagram"&&parts[1]==="publish"&&request.method==="POST"){
+    if(owner||staff||user.role!=="USER")return json({error:"Instagram publishing is available only to standard User accounts."},403);
+    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
+    const body=await request.json().catch(()=>null),accountId=String(body?.account_id||""),imageUrl=String(body?.image_url||"").trim(),caption=String(body?.caption||"").trim(),campaignId=String(body?.campaign_id||""),creationId=String(body?.creation_id||"").trim();
+    if(!accountId)return json({error:"Choose a connected Instagram professional account."},400);
+    if(!creationId&&!imageUrl)return json({error:"A public HTTPS image URL is required for an Instagram photo post."},400);
+    if(caption.length>2200)return json({error:"Instagram captions must be 2,200 characters or fewer."},400);
+    if(imageUrl){try{const u=new URL(imageUrl),host=u.hostname.toLowerCase(),parts=host.split("."),isIpv4=parts.length===4&&parts.every(part=>part!==""&&Number.isInteger(Number(part))&&Number(part)>=0&&Number(part)<=255);if(u.protocol!=="https:"||u.username||u.password||u.href.length>2048||!host.includes(".")||isIpv4||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal"))throw Error()}catch{return json({error:"Image URL must be a public HTTPS URL without credentials or a private/local host."},400)}}
+    if(creationId&&!/^\d{5,40}$/.test(creationId))return json({error:"Instagram media container ID is invalid."},400);
+    if(campaignId){
+     const campaign=await db.prepare("SELECT id,channels_json,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,who.id).first();
+     if(!campaign)return json({error:"Campaign not found."},404);
+     let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
+     if(!channels.map(x=>String(x).toLowerCase()).includes("instagram"))return json({error:"Instagram is not selected as a channel for this campaign."},400);
+     if(campaign.status!=="ACTIVE")return json({error:"Only active campaigns can publish social posts."},409);
+    }
+    const row=await db.prepare("SELECT a.id,a.provider_user_id,a.username,t.access_token_enc,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='instagram'").bind(accountId,who.id).first();
+    if(!row)return json({error:"Connected Instagram account not found. Reconnect the account and try again."},404);
+    const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean);
+    if(!scopes.includes("instagram_basic")||!scopes.includes("instagram_content_publish"))return json({error:"This Instagram connection lacks publishing permissions. Disconnect and reconnect, then approve Instagram publishing access."},403);
+    const access=await unseal(row.access_token_enc,env),igId=String(row.provider_user_id||"");
+    if(!/^\d{5,30}$/.test(igId))return json({error:"The connected Instagram professional account ID is invalid. Reconnect the account."},409);
+    if(!creationId){
+     const containerForm=new URLSearchParams({image_url:imageUrl,caption});
+     const containerResponse=await providerFetch(db,"instagram","https://graph.facebook.com/v27.0/"+encodeURIComponent(igId)+"/media",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:containerForm.toString()});
+     const container=await containerResponse.json().catch(()=>({}));
+     if(!containerResponse.ok||!container.id)return json({error:container.error?.message||"Instagram could not create the photo container. Check that the image is publicly accessible and meets Instagram's media requirements."},502);
+     return json({processing:true,creation_id:String(container.id),message:"Instagram is processing the photo. Check its status to publish."},202);
+    }
+    const statusResponse=await providerFetch(db,"instagram","https://graph.facebook.com/v27.0/"+encodeURIComponent(creationId)+"?fields=id,status_code,status",{headers:{Authorization:"Bearer "+access,Accept:"application/json"}});
+    const mediaStatus=await statusResponse.json().catch(()=>({}));
+    if(!statusResponse.ok)return json({error:mediaStatus.error?.message||"Instagram media processing status could not be checked."},502);
+    if(mediaStatus.status_code==="ERROR"||mediaStatus.status_code==="EXPIRED")return json({error:"Instagram could not process this photo. Create a new post with a valid public image URL."},409);
+    if(mediaStatus.status_code!=="FINISHED")return json({processing:true,creation_id:creationId,status:mediaStatus.status_code||"IN_PROGRESS",message:"Instagram is still processing the photo. Check again shortly."},202);
+    const publishForm=new URLSearchParams({creation_id:creationId});
+    const publishResponse=await providerFetch(db,"instagram","https://graph.facebook.com/v27.0/"+encodeURIComponent(igId)+"/media_publish",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},body:publishForm.toString()});
+    const published=await publishResponse.json().catch(()=>({}));
+    if(!publishResponse.ok||!published.id)return json({error:published.error?.message||"Instagram did not confirm that the photo was published."},502);
+    let permalink="";
+    const permalinkResponse=await providerFetch(db,"instagram","https://graph.facebook.com/v27.0/"+encodeURIComponent(String(published.id))+"?fields=id,permalink",{headers:{Authorization:"Bearer "+access,Accept:"application/json"}});
+    const permalinkData=await permalinkResponse.json().catch(()=>({}));
+    if(permalinkResponse.ok&&permalinkData.permalink){try{const u=new URL(permalinkData.permalink);if(u.protocol==="https:"&&!u.username&&!u.password)permalink=u.toString()}catch{}}
+    await db.prepare("CREATE TABLE IF NOT EXISTS campaign_social_posts (id TEXT PRIMARY KEY,campaign_id TEXT,owner_id TEXT NOT NULL,platform TEXT NOT NULL,account_id TEXT NOT NULL,remote_post_id TEXT NOT NULL,post_url TEXT NOT NULL DEFAULT '',message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("INSERT INTO campaign_social_posts(id,campaign_id,owner_id,platform,account_id,remote_post_id,post_url,message,status) VALUES (?,?,?,?,?,?,?,?, 'PUBLISHED')").bind(crypto.randomUUID(),campaignId||null,who.id,"instagram",accountId,String(published.id),permalink,caption).run();
+    return json({published:true,post_id:String(published.id),post_url:permalink||null},201);
+   }
+
   if(action==="facebook"&&parts[1]==="publish"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Facebook publishing is available only to standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
@@ -362,7 +415,7 @@ export async function onRequest({request,env}){
     const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean),provider=row.provider;
     let publishingAvailable=false,publishingReason="Publishing is not currently supported for this provider.";
     if(provider==="facebook"){publishingAvailable=scopes.includes("pages_manage_posts");publishingReason=publishingAvailable?"Page publishing permission is granted.":"Reconnect Facebook and approve Page publishing permissions.";}
-    if(provider==="instagram"){publishingAvailable=scopes.includes("instagram_content_publish");publishingReason=publishingAvailable?"Instagram publishing permission is granted.":"Instagram publishing permission is not yet granted for this connection.";}
+    if(provider==="instagram"){publishingAvailable=scopes.includes("instagram_basic")&&scopes.includes("instagram_content_publish");publishingReason=publishingAvailable?"Instagram photo publishing permissions are granted.":"Reconnect Instagram and approve instagram_basic plus instagram_content_publish permissions."; }
     if(provider==="youtube"){publishingAvailable=scopes.includes("https://www.googleapis.com/auth/youtube.upload");publishingReason=publishingAvailable?"YouTube upload permission is granted.":"This connection is read-only; upload permission is not yet enabled.";}
     if(provider==="bluesky"){publishingAvailable=true;publishingReason="Connected Bluesky session can publish posts.";}
     if(provider==="mastodon"){publishingAvailable=scopes.includes("write:statuses");publishingReason=publishingAvailable?"Mastodon status publishing permission is granted.":"Reconnect Mastodon and approve write:statuses permission.";}
