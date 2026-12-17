@@ -107,6 +107,9 @@ if(!login.includes("Bluesky")||!publicHome.includes("Bluesky"))throw new Error("
 if(!dashboard.includes('value="Bluesky"><span')||dashboard.includes('value="Bluesky" disabled')||dashboard.includes("Bluesky · Coming soon"))throw new Error("Bluesky must be enabled as a campaign channel.");
 
 
+if(!api.includes('ACCOUNT_EMAIL_CHANGED')||!api.includes('verified_by:"FIREBASE"')||!api.includes('previous_email:previousEmail')||!api.includes('new_email:identity.email'))throw new Error("Verified email changes must be written to the Primary Admin audit log with before/after values.");
+if(!api.includes('const existingOwner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? LIMIT 1")')||!api.includes('(!existingOwner&&identity.email!==configuredEmail)'))throw new Error("An already-activated Primary Super Admin must remain recoverable after changing their verified email without weakening initial owner bootstrap.");
+if(!owner.includes('value="ACCOUNT_EMAIL_CHANGED"')||!owner.includes('ACCOUNT_EMAIL_CHANGED:"Verified account email changed"'))throw new Error("Primary Admin audit UI must filter and label verified account email changes.");
 for(const file of ["functions/api/[[route]].js","functions/api/social-auth/[[route]].js","functions/api/rewards/[[route]].js","scripts/smoke-deployed-site.mjs"]){
   const result=spawnSync(process.execPath,["--check",file],{encoding:"utf8"});
   if(result.status!==0)throw new Error("Backend syntax failed: "+file+"\n"+(result.stderr||result.stdout));
