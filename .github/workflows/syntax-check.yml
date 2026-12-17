@@ -12,8 +12,10 @@ on:
   pull_request:
     paths:
       - "functions/**/*.js"
-      - "connect-accounts.html"
-      - "social-api-usage.html"
+      - "*.html"
+      - "functions/**/*.js"
+      - "schema.sql"
+      - "README.md"
       - "scripts/**/*.mjs"
       - ".github/workflows/syntax-check.yml"
 jobs:
