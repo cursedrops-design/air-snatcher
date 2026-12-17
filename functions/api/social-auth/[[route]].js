@@ -484,6 +484,19 @@ export async function onRequest({request,env}){
     if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(rawTime))return json({error:"Choose a valid date and time with a timezone."},400);
     const scheduledMs=Date.parse(rawTime),now=Date.now();
     if(!Number.isFinite(scheduledMs)||scheduledMs<now+5*60*1000||scheduledMs>now+90*24*60*60*1000)return json({error:"Schedule posts at least 5 minutes ahead and no more than 90 days ahead."},400);
+    const timezone=String(body.timezone||"UTC").trim().slice(0,80);
+    try{new Intl.DateTimeFormat("en-US",{timeZone:timezone}).format(new Date(scheduledMs));}catch{return json({error:"Choose a valid IANA timezone."},400);}
+    const requestedTimes=Array.isArray(body.occurrences)&&body.occurrences.length?body.occurrences:[rawTime];
+    if(requestedTimes.length>20)return json({error:"A recurring batch can contain up to 20 scheduled posts."},400);
+    const occurrenceTimes=[],occurrenceSet=new Set();
+    for(const value of requestedTimes){
+     const raw=String(value||"");
+     if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(raw))return json({error:"Every recurring date must include a timezone."},400);
+     const stamp=Date.parse(raw);if(!Number.isFinite(stamp)||stamp<now+5*60*1000||stamp>now+90*24*60*60*1000)return json({error:"Every recurring post must be 5 minutes to 90 days in the future."},400);
+     if(occurrenceSet.has(stamp))return json({error:"Recurring dates must be unique."},400);
+     occurrenceSet.add(stamp);occurrenceTimes.push(stamp);
+    }
+    occurrenceTimes.sort((a,b)=>a-b);
     if(!Array.isArray(body.targets)||body.targets.length<1||body.targets.length>12)return json({error:"Select between 1 and 12 connected accounts."},400);
     if(body.targets.some(target=>String(target?.provider||"").toLowerCase()==="bluesky")){const blueskyPolicy=await db.prepare("SELECT enabled FROM social_api_quota_policies WHERE provider='bluesky'").first();if(Number(blueskyPolicy?.enabled)!==1)return json({error:"Bluesky scheduling is paused by the Primary Super Admin until monitored free access is enabled."},503);}
     const allowed=new Set(["facebook","instagram","bluesky","mastodon"]),seen=new Set(),targets=[];
@@ -520,13 +533,26 @@ export async function onRequest({request,env}){
      if(targets.some(t=>!selected.has(t.provider)))return json({error:"Every scheduled platform must be selected in the linked campaign."},400);
     }
     const pending=await db.prepare("SELECT COUNT(*) AS total FROM social_publish_schedules WHERE user_id=? AND status='QUEUED'").bind(who.id).first();
-    if(Number(pending?.total||0)>=30)return json({error:"You have reached the limit of 30 queued scheduled posts."},409);
-    const id=crypto.randomUUID(),scheduledAt=new Date(scheduledMs).toISOString(),payload={message,link,image_url:imageUrl,campaign_id:campaignId||null,platform_overrides:platformOverrides,account_overrides:accountOverrides};
-    await db.batch([
-     db.prepare("INSERT INTO social_publish_schedules (id,user_id,campaign_id,targets_json,payload_json,scheduled_at,status) VALUES (?,?,?,?,?,?,'QUEUED')").bind(id,who.id,campaignId||null,JSON.stringify(targets),JSON.stringify(payload),scheduledAt),
-     db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_CREATED","SCHEDULED_POST",id,JSON.stringify({scheduled_at:scheduledAt,target_count:targets.length,providers:[...new Set(targets.map(target=>target.provider))]}))
-    ]);
-    return json({success:true,schedule:{id,campaign_id:campaignId||null,targets,scheduled_at:scheduledAt,status:"QUEUED"}},201);
+    if(Number(pending?.total||0)+occurrenceTimes.length>30)return json({error:"This batch would exceed the limit of 30 queued scheduled posts. Reduce the recurrence count or clear queued posts first."},409);
+    const targetKeys=targets.map(target=>String(target.account_id));
+    const queued=await db.prepare("SELECT id,scheduled_at,targets_json FROM social_publish_schedules WHERE user_id=? AND status='QUEUED' AND scheduled_at>=? AND scheduled_at<=?").bind(who.id,new Date(occurrenceTimes[0]-10*60*1000).toISOString(),new Date(occurrenceTimes[occurrenceTimes.length-1]+10*60*1000).toISOString()).all();
+    const conflicts=[];
+    for(const row of queued.results||[]){
+     let existingTargets=[];try{existingTargets=JSON.parse(row.targets_json||"[]")}catch{}
+     if(!existingTargets.some(target=>targetKeys.includes(String(target.account_id))))continue;
+     const existingMs=Date.parse(row.scheduled_at||"");
+     if(occurrenceTimes.some(stamp=>Math.abs(stamp-existingMs)<10*60*1000))conflicts.push({schedule_id:row.id,scheduled_at:row.scheduled_at});
+    }
+    if(conflicts.length&&!body.confirm_conflicts)return json({error:"Some selected accounts already have a queued post within 10 minutes of one or more selected times.",code:"SCHEDULE_CONFLICT",conflicts},409);
+    const batchId=crypto.randomUUID(),statements=[];
+    for(let index=0;index<occurrenceTimes.length;index++){
+     const id=crypto.randomUUID(),scheduledAt=new Date(occurrenceTimes[index]).toISOString();
+     const payload={message,link,image_url:imageUrl,campaign_id:campaignId||null,platform_overrides:platformOverrides,account_overrides:accountOverrides,timezone,recurrence_batch_id:batchId,recurrence_index:index+1,recurrence_total:occurrenceTimes.length};
+     statements.push(db.prepare("INSERT INTO social_publish_schedules (id,user_id,campaign_id,targets_json,payload_json,scheduled_at,status) VALUES (?,?,?,?,?,?,'QUEUED')").bind(id,who.id,campaignId||null,JSON.stringify(targets),JSON.stringify(payload),scheduledAt));
+     statements.push(db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_CREATED","SCHEDULED_POST",id,JSON.stringify({scheduled_at:scheduledAt,target_count:targets.length,providers:[...new Set(targets.map(target=>target.provider))],recurrence_batch_id:batchId,recurrence_index:index+1,recurrence_total:occurrenceTimes.length,timezone})));
+    }
+    await db.batch(statements);
+    return json({success:true,batch_id:batchId,created:occurrenceTimes.length,conflicts:conflicts.length,schedules:occurrenceTimes.map((stamp,index)=>({scheduled_at:new Date(stamp).toISOString(),status:"QUEUED",recurrence_index:index+1,recurrence_total:occurrenceTimes.length}))},201);
    }
    const scheduleId=parts[2]||"";
    if(action==="campaign"&&parts[1]==="schedules"&&parts.length===3&&/^[a-f0-9-]{36}$/i.test(scheduleId)&&request.method==="PUT"){
