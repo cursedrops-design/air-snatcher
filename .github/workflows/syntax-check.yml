@@ -12,6 +12,7 @@ on:
       - ".github/workflows/campaign-scheduler.yml"
   pull_request:
     paths:
+      - ".github/workflows/campaign-scheduler.yml"
       - "functions/**/*.js"
       - "*.html"
       - "functions/**/*.js"
