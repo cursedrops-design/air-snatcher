@@ -561,6 +561,37 @@ export async function onRequest({request,env}){
    }
 
 
+  if(action==="youtube"&&parts[1]==="scheduled"&&request.method==="GET"){
+   if(owner||staff||user.role!=="USER")return json({error:"YouTube scheduled videos are available only to standard User accounts."},403);
+   const rows=await db.prepare("SELECT remote_post_id,account_id,post_url,message,created_at FROM campaign_social_posts WHERE owner_id=? AND platform='youtube' AND status='SCHEDULED' ORDER BY created_at DESC LIMIT 100").bind(who.id).all();
+   const byAccount=new Map();
+   for(const row of rows.results||[]){if(!byAccount.has(row.account_id))byAccount.set(row.account_id,[]);byAccount.get(row.account_id).push(row);}
+   const videos=[];
+   for(const [accountId,items] of byAccount){
+    const account=await db.prepare("SELECT a.id,a.display_name,t.access_token_enc,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='youtube'").bind(accountId,who.id).first();
+    if(!account){for(const item of items)videos.push({video_id:item.remote_post_id,title:item.message,post_url:item.post_url,status:"ACCOUNT_DISCONNECTED",publish_at:null});continue;}
+    const scopes=String(account.scope||"").split(/[ ,]+/).filter(Boolean);
+    if(!scopes.includes("https://www.googleapis.com/auth/youtube.readonly")){for(const item of items)videos.push({video_id:item.remote_post_id,title:item.message,post_url:item.post_url,status:"RECONNECT_REQUIRED",publish_at:null});continue;}
+    const ids=items.map(item=>item.remote_post_id).filter(Boolean);
+    if(!ids.length)continue;
+    try{
+     const access=await unseal(account.access_token_enc,env),query=new URLSearchParams({part:"snippet,status",id:ids.join(",")});
+     const response=await providerFetch(db,"youtube","https://www.googleapis.com/youtube/v3/videos?"+query.toString(),{headers:{Authorization:"Bearer "+access}},1);
+     const data=await response.json().catch(()=>({}));
+     if(!response.ok)throw new Error(data.error?.message||"YouTube could not return scheduled video status.");
+     const found=new Map((data.items||[]).map(video=>[String(video.id),video]));
+     for(const item of items){
+      const video=found.get(item.remote_post_id);
+      if(!video){videos.push({video_id:item.remote_post_id,title:item.message,post_url:item.post_url,status:"NOT_RETURNED_BY_YOUTUBE",publish_at:null});continue;}
+      const privacy=String(video.status?.privacyStatus||"unknown"),publishAt=video.status?.publishAt||null;
+      const status=privacy==="public"?"PUBLISHED":publishAt?"SCHEDULED":privacy==="private"?"PRIVATE":"PUBLISHED";
+      if(status==="PUBLISHED")await db.prepare("UPDATE campaign_social_posts SET status='PUBLISHED' WHERE owner_id=? AND account_id=? AND remote_post_id=? AND platform='youtube' AND status='SCHEDULED'").bind(who.id,accountId,item.remote_post_id).run();
+      videos.push({video_id:item.remote_post_id,title:video.snippet?.title||item.message,post_url:item.post_url||("https://www.youtube.com/watch?v="+encodeURIComponent(item.remote_post_id)),status,publish_at:publishAt,privacy_status:privacy,channel:account.display_name||"YouTube"});
+     }
+    }catch(error){for(const item of items)videos.push({video_id:item.remote_post_id,title:item.message,post_url:item.post_url,status:"STATUS_UNAVAILABLE",publish_at:null,error:String(error?.message||"YouTube status could not be checked.").slice(0,300)});}
+   }
+   return json({videos,checked_at:new Date().toISOString()});
+  }
   if(action==="youtube"&&parts[1]==="publish"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"YouTube publishing is available only to standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
