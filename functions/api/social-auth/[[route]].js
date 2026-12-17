@@ -382,6 +382,23 @@ export async function onRequest({request,env}){
     return json({success:true,schedule:{id,campaign_id:campaignId||null,targets,scheduled_at:scheduledAt,status:"QUEUED"}},201);
    }
    const scheduleId=parts[2]||"";
+   if(action==="campaign"&&parts[1]==="schedules"&&parts.length===3&&/^[a-f0-9-]{36}$/i.test(scheduleId)&&request.method==="PUT"){
+    if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
+    const existing=await db.prepare("SELECT id,targets_json FROM social_publish_schedules WHERE id=? AND user_id=? AND status='QUEUED'").bind(scheduleId,who.id).first();
+    if(!existing)return json({error:"Queued schedule not found or it can no longer be edited."},404);
+    let body;try{body=await request.json()}catch{return json({error:"Invalid schedule update."},400);}
+    const message=String(body.message||"").trim(),link=String(body.link||"").trim(),scheduledMs=Date.parse(body.scheduled_at||"");
+    let targets=[];try{targets=JSON.parse(existing.targets_json||"[]")}catch{}
+    if(!message||message.length>2200)return json({error:"Enter post text of up to 2,200 characters."},400);
+    if(targets.some(t=>t.provider==="bluesky")&&message.length>300)return json({error:"Bluesky posts must be 300 characters or fewer."},400);
+    if(targets.some(t=>t.provider==="mastodon")&&(message.length+(link?link.length+1:0))>500)return json({error:"Mastodon posts must be 500 characters or fewer, including the link."},400);
+    if(link){try{const u=new URL(link);if(u.protocol!=="https:"||u.username||u.password||u.href.length>2048)throw Error();}catch{return json({error:"Link must be a valid public HTTPS URL."},400)}}
+    const now=Date.now();if(!Number.isFinite(scheduledMs)||scheduledMs<now+5*60*1000||scheduledMs>now+90*24*60*60*1000)return json({error:"Choose a new time between 5 minutes and 90 days from now."},400);
+    const payload={message,link,campaign_id:null};
+    const result=await db.prepare("UPDATE social_publish_schedules SET payload_json=?,scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(JSON.stringify(payload),new Date(scheduledMs).toISOString(),scheduleId,who.id).run();
+    if(!(result.meta?.changes>0))return json({error:"This schedule changed while you were editing it. Refresh and try again."},409);
+    return json({success:true});
+   }
    if(action==="campaign"&&parts[1]==="schedules"&&parts.length===3&&/^[a-f0-9-]{36}$/i.test(scheduleId)&&request.method==="DELETE"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
     const result=await db.prepare("UPDATE social_publish_schedules SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(scheduleId,who.id).run();
