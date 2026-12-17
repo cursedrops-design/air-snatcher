@@ -79,7 +79,7 @@ function providerConfig(p,env,redirect){
  instagram:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,instagram_basic",pkce:false},
 
  twitch:{id:env.TWITCH_CLIENT_ID,secret:env.TWITCH_CLIENT_SECRET,auth:"https://id.twitch.tv/oauth2/authorize",token:"https://id.twitch.tv/oauth2/token",scope:"user:read:email",pkce:false},
- mastodon:null
+
  }[p];
  const secretRequired=true;return cfg&&cfg.id&&env.SOCIAL_TOKEN_ENCRYPTION_KEY&&env.SOCIAL_TOKEN_ENCRYPTION_KEY.length>=32&&(!secretRequired||cfg.secret)?{...cfg,redirect}:null;
 }
