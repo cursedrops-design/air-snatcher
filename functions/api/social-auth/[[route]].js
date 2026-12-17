@@ -534,7 +534,7 @@ export async function onRequest({request,env}){
    }
    if(action==="campaign"&&parts[1]==="schedules"&&request.method==="GET"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
-    const rows=await db.prepare("SELECT s.id,s.campaign_id,c.name AS campaign_name,s.targets_json,s.payload_json,s.scheduled_at,s.status,s.attempts,s.last_error,s.finished_at,s.created_at,s.updated_at FROM social_publish_schedules s LEFT JOIN campaigns c ON c.id=s.campaign_id AND c.owner_id=s.user_id WHERE s.user_id=? ORDER BY s.scheduled_at DESC LIMIT 500").bind(who.id).all();
+    const rows=await db.prepare("SELECT s.id,s.campaign_id,c.name AS campaign_name,c.start_date AS campaign_start_date,c.end_date AS campaign_end_date,s.targets_json,s.payload_json,s.scheduled_at,s.status,s.attempts,s.last_error,s.finished_at,s.created_at,s.updated_at FROM social_publish_schedules s LEFT JOIN campaigns c ON c.id=s.campaign_id AND c.owner_id=s.user_id WHERE s.user_id=? ORDER BY s.scheduled_at DESC LIMIT 500").bind(who.id).all();
     const history=await db.prepare("SELECT schedule_id,provider,account_id,account_name,published,post_url,error,http_status,created_at FROM social_publish_history WHERE user_id=? AND schedule_id IS NOT NULL ORDER BY created_at DESC LIMIT 500").bind(who.id).all();
     const scheduleIds=new Set((rows.results||[]).map(row=>String(row.id))),bySchedule=new Map();
     for(const item of history.results||[]){
