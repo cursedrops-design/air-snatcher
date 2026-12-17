@@ -328,7 +328,7 @@ export async function onRequest({request,env}){
     }else if(provider==="meta"||provider==="twitch"||provider==="mastodon"){
      if(daily!==0||monthly!==0)return json({error:"These providers use official response rate-limit signals, not invented daily or monthly caps. Keep both numeric caps at zero."},400);
      if(enabled&&provider==="meta"&&body?.meta_signal_acknowledged!==true)return json({error:"Meta must remain paused until its official usage headers have been observed and validated."},409);
-     if(body?.clear_pause===true)return json({error:"Rate-limit pauses clear only after a confirmed provider reset or verified usage recovery."},409);
+     if(body?.clear_pause===true){if(body?.reset_verified!==true)return json({error:"Confirm that the provider dashboard or official reset header verifies recovery before clearing this pause."},409);await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();await db.prepare("DELETE FROM social_api_rate_limit_state WHERE provider=?").bind(provider).run();}
     }else{
      if(enabled||daily!==0||monthly!==0)return json({error:"Bluesky remains disabled until its OAuth implementation and rate-limit enforcement are complete."},409);
      if(body?.clear_pause===true)return json({error:"Bluesky OAuth is not implemented yet."},409);
