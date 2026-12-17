@@ -5,12 +5,14 @@ on:
     paths:
       - "functions/**/*.js"
       - "connect-accounts.html"
+      - "social-api-usage.html"
       - "scripts/**/*.mjs"
       - ".github/workflows/syntax-check.yml"
   pull_request:
     paths:
       - "functions/**/*.js"
       - "connect-accounts.html"
+      - "social-api-usage.html"
       - "scripts/**/*.mjs"
       - ".github/workflows/syntax-check.yml"
 jobs:
@@ -37,3 +39,15 @@ jobs:
           Path('/tmp/connect-accounts.mjs').write_text('\n'.join(scripts))
           PY
           node --check /tmp/connect-accounts.mjs
+      - name: Check social API quota dashboard module syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path('social-api-usage.html').read_text()
+          scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
+          if not scripts:
+              raise SystemExit('No module script found in social-api-usage.html')
+          Path('/tmp/social-api-usage.mjs').write_text('\n'.join(scripts))
+          PY
+          node --check /tmp/social-api-usage.mjs
