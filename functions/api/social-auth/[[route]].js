@@ -358,7 +358,7 @@ export async function onRequest({request,env}){
     const allowed=new Set(["facebook","instagram","bluesky","mastodon"]),seen=new Set(),targets=[];
     for(const target of body.targets){
      const provider=String(target?.provider||"").toLowerCase(),accountId=String(target?.account_id||""),pageId=String(target?.page_id||"");
-     if(!allowed.has(provider)||!accountId||seen.has(provider+":"+accountId))return json({error:"A selected account is unsupported or duplicated. Scheduled posts currently support Facebook, Bluesky and Mastodon."},400);
+     if(!allowed.has(provider)||!accountId||seen.has(provider+":"+accountId))return json({error:"A selected account is unsupported or duplicated. Scheduled posts currently support Facebook, Instagram, Bluesky and Mastodon."},400);
      seen.add(provider+":"+accountId);
      const account=await db.prepare("SELECT a.id,a.provider,t.scope,t.refresh_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider=?").bind(accountId,who.id,provider).first();
      if(!account)return json({error:"One selected social account is no longer connected to your User account."},409);
@@ -651,15 +651,15 @@ export async function onRequest({request,env}){
      if(enabled&&provider==="meta"&&body?.meta_signal_acknowledged!==true)return json({error:"Meta must remain paused until its official usage headers have been observed and validated."},409);
      if(body?.clear_pause===true){if(body?.reset_verified!==true)return json({error:"Confirm that the provider dashboard or official reset header verifies recovery before clearing this pause."},409);await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();await db.prepare("DELETE FROM social_api_rate_limit_state WHERE provider=?").bind(provider).run();}
     }else{
-     if(enabled||daily!==0||monthly!==0)return json({error:"Bluesky remains disabled until its OAuth implementation and rate-limit enforcement are complete."},409);
-     if(body?.clear_pause===true)return json({error:"Bluesky OAuth is not implemented yet."},409);
+     if(daily!==0||monthly!==0)return json({error:"Bluesky uses provider-reported Retry-After signals, not invented daily or monthly caps. Keep both numeric caps at zero."},400);
+     if(body?.clear_pause===true&&body?.reset_verified!==true)return json({error:"Confirm the official Bluesky Retry-After window or provider status before clearing this pause."},409);
     }
     const policyUpdate=await db.prepare("UPDATE social_api_quota_policies SET enabled=?,daily_limit=?,monthly_limit=?,updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(enabled,daily,monthly,provider).run();
     if(!(policyUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)").bind(provider,enabled,daily,monthly).run();
     if(body?.clear_pause===true)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
    }
    const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT * FROM social_api_quota_policies WHERE provider IN ('youtube','meta','twitch','bluesky','mastodon') ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all(),rateStates=await db.prepare("SELECT provider,remaining,limit_value,reset_at,signal,updated_at FROM social_api_rate_limit_state").all();
-   const callback=url.origin+"/api/social-auth/callback",providerConfiguration={youtube:!!providerConfig("youtube",env,callback),meta:!!providerConfig("facebook",env,callback),twitch:!!providerConfig("twitch",env,callback),mastodon:true,bluesky:false};
+   const callback=url.origin+"/api/social-auth/callback",providerConfiguration={youtube:!!providerConfig("youtube",env,callback),meta:!!providerConfig("facebook",env,callback),twitch:!!providerConfig("twitch",env,callback),mastodon:true,bluesky:true};
    return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],rate_states:rateStates.results||[],provider_configuration:providerConfiguration,windows:w});
   }
   if(action==="quota-status"&&request.method==="GET"){
@@ -682,13 +682,14 @@ export async function onRequest({request,env}){
     if(provider==="mastodon"){publishingAvailable=scopes.includes("write:statuses");publishingReason=publishingAvailable?"Mastodon status publishing permission is granted.":"Reconnect Mastodon and approve write:statuses permission.";}
     return {...row,scope:undefined,permissions:scopes,connection_status:"CONNECTED",verification_status:"VERIFIED",publishing_available:publishingAvailable,publishing_reason:publishingReason};
    });
-   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||p==="bluesky"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["meta","twitch","mastodon"].includes(quotaKey)),connected:connected.filter(x=>x.provider===p)}});
+   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||p==="bluesky"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["meta","twitch","mastodon","bluesky"].includes(quotaKey)),connected:connected.filter(x=>x.provider===p)}});
    return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:connected.length,connected,providers,privileged:!!owner||!!staff});
   }
   if(action==="bluesky"&&parts[1]==="connect"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Social account connections are only available for standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
    if(!accepted)return json({error:"Accept the Air Snatcher policy before connecting an account."},403);
+   const quota=await db.prepare("SELECT enabled FROM social_api_quota_policies WHERE provider='bluesky'").first();if(Number(quota?.enabled)!==1)return json({error:"Bluesky connections are paused by the Primary Super Admin until monitored free access is enabled."},503);
    const body=await request.json().catch(()=>null),handle=String(body?.handle||"").trim().replace(/^@/,"").toLowerCase(),appPassword=String(body?.app_password||"").trim();
    if(!handle||handle.length>253||!/^[a-z0-9.-]+$/.test(handle)||!appPassword||appPassword.length>128)return json({error:"Enter a valid Bluesky handle and App Password."},400);
    const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider='bluesky'").first();
@@ -721,6 +722,8 @@ export async function onRequest({request,env}){
 
   if(action==="bluesky"&&parts[1]==="publish"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Bluesky publishing is available only to standard User accounts."},403);
+   const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
+   const quota=await db.prepare("SELECT enabled FROM social_api_quota_policies WHERE provider='bluesky'").first();if(Number(quota?.enabled)!==1)return json({error:"Bluesky publishing is paused by the Primary Super Admin until monitored free access is enabled."},503);
    const body=await request.json().catch(()=>null),accountId=String(body?.account_id||""),message=String(body?.message||"").trim(),link=String(body?.link||"").trim(),campaignId=String(body?.campaign_id||"");
    if(!accountId||!message||message.length>300)return json({error:"Choose a connected Bluesky account and enter a post of up to 300 characters."},400);
    if(link){try{const u=new URL(link);if(u.protocol!=="https:"||u.username||u.password||u.href.length>2048)throw Error();}catch{return json({error:"Link must be a valid public HTTPS URL."},400)}}
