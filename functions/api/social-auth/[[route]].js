@@ -194,8 +194,9 @@ export async function onRequest({request,env}){
    let tr;if(row.provider==="facebook"||row.provider==="instagram"){const tokenUrl=new URL(cfg.token);for(const [k,v] of form)tokenUrl.searchParams.set(k,v);tr=await fetch(tokenUrl.toString(),{method:"GET"});}else if(row.provider==="mastodon"){tr=await providerFetch(db,"mastodon",cfg.token,{method:"POST",headers,body:form.toString()});}else{tr=await fetch(cfg.token,{method:"POST",headers,body:form.toString()});}const td=await tr.json().catch(()=>({}));
    if(!tr.ok||!td.access_token)return Response.redirect(url.origin+"/connect-accounts.html?error=token",302);
    const profile=await getProfile(row.provider,td.access_token,env,db,row.instance_url||null);
-   const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=?").bind(row.provider,profile.id).first();
-   if(existing&&existing.user_id!==row.user_id)return Response.redirect(url.origin+"/connect-accounts.html?error=linked_elsewhere",302);
+   const linkedElsewhere=await db.prepare("SELECT id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id<>? LIMIT 1").bind(row.provider,profile.id,row.user_id).first();
+   if(linkedElsewhere)return Response.redirect(url.origin+"/connect-accounts.html?error=linked_elsewhere",302);
+   const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(row.provider,profile.id,row.user_id).first();
    const id=existing?.id||crypto.randomUUID();
    if(existing){
     await db.prepare("UPDATE social_accounts SET username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profile.username,profile.name,profile.url,id).run();
