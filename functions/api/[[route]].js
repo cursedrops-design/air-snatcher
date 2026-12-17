@@ -232,7 +232,7 @@ export async function onRequest(context){
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -344,6 +344,18 @@ export async function onRequest(context){
      return json({success:true,campaign_id:campaignId,status});
     }
     return json({error:"Method not allowed."},405);
+   }
+   if(route==="primary-admin/scheduled-posts"){
+    if(!ownerAccess)return json({error:"Scheduled-post oversight is reserved for the Primary Super Admin."},403);
+    if(request.method!=="GET")return json({error:"Method not allowed."},405);
+    const status=String(url.searchParams.get("status")||"").toUpperCase();
+    const allowedStatuses=["QUEUED","PROCESSING","PUBLISHED","PARTIAL","FAILED","CANCELLED"];
+    const filter=allowedStatuses.includes(status)?" AND s.status=?":"";
+    const bindValues=allowedStatuses.includes(status)?[status]:[];
+    const rows=await db.prepare("SELECT s.id,s.user_id,s.campaign_id,s.targets_json,s.payload_json,s.scheduled_at,s.status,s.attempts,s.last_error,s.created_at,s.updated_at,u.email AS owner_email,u.display_name AS owner_name,c.name AS campaign_name FROM social_publish_schedules s JOIN users u ON u.id=s.user_id LEFT JOIN campaigns c ON c.id=s.campaign_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)"+filter+" ORDER BY s.scheduled_at DESC LIMIT 200").bind(...bindValues).all();
+    const summaryRows=await db.prepare("SELECT s.status,COUNT(*) AS total FROM social_publish_schedules s JOIN users u ON u.id=s.user_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) GROUP BY s.status").all();
+    const summary={total:0,QUEUED:0,PROCESSING:0,PUBLISHED:0,PARTIAL:0,FAILED:0,CANCELLED:0};for(const row of summaryRows.results||[]){const n=Number(row.total||0);summary[row.status]=n;summary.total+=n;}
+    return json({schedules:rows.results||[],summary});
    }
    if(route==="primary-admin/membership-enquiries"){
     if(!ownerAccess)return json({error:"Membership enquiries are reserved for the Primary Super Admin."},403);
