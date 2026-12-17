@@ -1,4 +1,4 @@
-name: AIR SNATCHER syntax checks
+name: AIR SNATCHER production syntax checks
 on:
   push:
     branches: [main]
