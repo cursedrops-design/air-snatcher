@@ -235,7 +235,7 @@ export async function onRequest({request,env}){
    if(!pagesResponse.ok)return json({error:pagesData.error?.message||"Facebook Page access could not be verified."},502);
    const page=(pagesData.data||[]).find(p=>String(p.id)===pageId);
    if(!page?.access_token)return json({error:"This Page is not managed by the connected Facebook account."},403);
-   const metrics="page_impressions,page_engaged_users,page_post_engagements";
+   const metrics="page_impressions,page_post_engagements";
    const response=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/"+encodeURIComponent(pageId)+"/insights?metric="+metrics+"&period=day",{headers:{Authorization:"Bearer "+page.access_token}});
    const data=await response.json().catch(()=>({}));
    if(!response.ok)return json({error:data.error?.message||"Facebook Page insights are unavailable for this Page or permission set."},502);
