@@ -405,6 +405,8 @@ export async function onRequest({request,env}){
      targets.push({provider,account_id:accountId,...(provider==="facebook"?{page_id:pageId}:{})});
     }
     const message=String(body.message||"").trim(),link=String(body.link||"").trim(),imageUrl=String(body.image_url||"").trim(),campaignId=String(body.campaign_id||"");
+     const rawOverrides=body.platform_overrides&&typeof body.platform_overrides==="object"&&!Array.isArray(body.platform_overrides)?body.platform_overrides:{};
+     const platformOverrides={};for(const provider of ["facebook","instagram","bluesky","mastodon"]){const value=String(rawOverrides[provider]||"").trim();if(value){const max=provider==="facebook"?63206:provider==="bluesky"?300:provider==="mastodon"?500:2200;if(value.length>max)return json({error:provider.toUpperCase()+" override exceeds its "+max+" character limit."},400);platformOverrides[provider]=value;}}
     if(!message||message.length>2200)return json({error:"Enter post text of up to 2,200 characters."},400);
     if(targets.some(t=>t.provider==="bluesky")&&message.length>300)return json({error:"Bluesky posts must be 300 characters or fewer."},400);
     if(targets.some(t=>t.provider==="mastodon")&&(message.length+(link?link.length+1:0))>500)return json({error:"Mastodon posts must be 500 characters or fewer, including the link."},400);
@@ -421,14 +423,14 @@ export async function onRequest({request,env}){
     }
     const pending=await db.prepare("SELECT COUNT(*) AS total FROM social_publish_schedules WHERE user_id=? AND status='QUEUED'").bind(who.id).first();
     if(Number(pending?.total||0)>=30)return json({error:"You have reached the limit of 30 queued scheduled posts."},409);
-    const id=crypto.randomUUID(),scheduledAt=new Date(scheduledMs).toISOString(),payload={message,link,image_url:imageUrl,campaign_id:campaignId||null};
+    const id=crypto.randomUUID(),scheduledAt=new Date(scheduledMs).toISOString(),payload={message,link,image_url:imageUrl,campaign_id:campaignId||null,platform_overrides:platformOverrides};
     await db.prepare("INSERT INTO social_publish_schedules (id,user_id,campaign_id,targets_json,payload_json,scheduled_at,status) VALUES (?,?,?,?,?,?,'QUEUED')").bind(id,who.id,campaignId||null,JSON.stringify(targets),JSON.stringify(payload),scheduledAt).run();
     return json({success:true,schedule:{id,campaign_id:campaignId||null,targets,scheduled_at:scheduledAt,status:"QUEUED"}},201);
    }
    const scheduleId=parts[2]||"";
    if(action==="campaign"&&parts[1]==="schedules"&&parts.length===3&&/^[a-f0-9-]{36}$/i.test(scheduleId)&&request.method==="PUT"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
-    const existing=await db.prepare("SELECT id,targets_json,campaign_id FROM social_publish_schedules WHERE id=? AND user_id=? AND status='QUEUED'").bind(scheduleId,who.id).first();
+    const existing=await db.prepare("SELECT id,targets_json,campaign_id,payload_json FROM social_publish_schedules WHERE id=? AND user_id=? AND status='QUEUED'").bind(scheduleId,who.id).first();
     if(!existing)return json({error:"Queued schedule not found or it can no longer be edited."},404);
     let body;try{body=await request.json()}catch{return json({error:"Invalid schedule update."},400);}
     const message=String(body.message||"").trim(),link=String(body.link||"").trim(),imageUrl=String(body.image_url||"").trim(),scheduledMs=Date.parse(body.scheduled_at||"");
@@ -440,7 +442,8 @@ export async function onRequest({request,env}){
     if(imageUrl&&!safePublicHttpsUrl(imageUrl))return json({error:"Instagram image must be a public HTTPS URL without credentials or a private/local host."},400);
     if(targets.some(t=>t.provider==="instagram")&&!imageUrl)return json({error:"Add a public HTTPS Instagram photo URL before scheduling to Instagram."},400);
     const now=Date.now();if(!Number.isFinite(scheduledMs)||scheduledMs<now+5*60*1000||scheduledMs>now+90*24*60*60*1000)return json({error:"Choose a new time between 5 minutes and 90 days from now."},400);
-    const payload={message,link,image_url:imageUrl,campaign_id:existing.campaign_id||null};
+    let priorPayload={};try{priorPayload=JSON.parse(existing.payload_json||"{}")}catch{}
+     const payload={message,link,image_url:imageUrl,campaign_id:existing.campaign_id||null,platform_overrides:priorPayload.platform_overrides&&typeof priorPayload.platform_overrides==="object"?priorPayload.platform_overrides:{}};
     const result=await db.prepare("UPDATE social_publish_schedules SET payload_json=?,scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(JSON.stringify(payload),new Date(scheduledMs).toISOString(),scheduleId,who.id).run();
     if(!(result.meta?.changes>0))return json({error:"This schedule changed while you were editing it. Refresh and try again."},409);
     return json({success:true});
