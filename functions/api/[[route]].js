@@ -38,21 +38,7 @@ async function ensureCampaignReferralSchema(db){
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_post_clicks_campaign ON campaign_post_clicks(campaign_id,created_at)").run();
  campaignReferralSchemaReady=true;
 }
-let retiredCampaignDataPurged=false;
-async function purgeRetiredCampaignData(db){
- if(retiredCampaignDataPurged)return;
- const rows=await db.prepare("SELECT id,channels_json FROM campaigns").all();
- for(const row of rows.results||[]){
-  let channels;try{channels=JSON.parse(row.channels_json||"[]")}catch{continue}
-  if(!Array.isArray(channels))continue;
-  const clean=channels.filter(value=>!["reddit","x","twitter"].includes(String(value).trim().toLowerCase()));
-  if(clean.length!==channels.length)await db.prepare("UPDATE campaigns SET channels_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(clean),row.id).run();
- }
- await ensureCampaignReferralSchema(db);
- await db.prepare("DELETE FROM campaign_referral_clicks WHERE lower(source) IN ('x','twitter')").run();
- await db.prepare("DELETE FROM campaign_post_clicks WHERE lower(source) IN ('x','twitter')").run();
- retiredCampaignDataPurged=true;
-}
+
 const validDateOnly=value=>{if(typeof value!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;const d=new Date(value+"T00:00:00.000Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value;};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 
@@ -239,8 +225,7 @@ export async function onRequest(context){
    const visitor=String(body?.visitor_token||"");
    if(!/^[a-f0-9-]{36}$/i.test(visitor))return json({error:"Invalid visit token."},400);
    const rawSource=String(body?.source||"direct").toLowerCase();
-   if(rawSource==="x"||rawSource==="twitter")return json({tracked:false,ignored:true});
-   const source=["whatsapp","facebook"].includes(rawSource)?rawSource:"direct";
+    const source=["whatsapp","facebook"].includes(rawSource)?rawSource:"direct";
    await db.prepare("INSERT OR IGNORE INTO campaign_referral_clicks (campaign_id,visitor_token,source) VALUES (?,?,?)").bind(id,visitor,source).run();
    return json({tracked:true});
   }
@@ -254,7 +239,6 @@ export async function onRequest(context){
   await ensureUserCompatibilitySchema(db);
   await ensureUsageProtectionSchema(db);
   await ensureCampaignExtrasSchema(db);
-  await purgeRetiredCampaignData(db);
   if(route==="membership-enquiries"||route==="primary-admin/membership-enquiries"||route==="primary-admin/entitlement"){await ensureMembershipEnquirySchema(db);await ensureMembershipBillingSchema(db);}
   if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
   // Provision a D1 profile for every verified Firebase session, including

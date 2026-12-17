@@ -202,23 +202,11 @@ async function providerFetch(db,provider,url,options){
  return response;
 }
 
-export let retiredProviderDataPurged=false;
-async function purgeRetiredProviderData(db){
- if(retiredProviderDataPurged)return;
- await db.prepare("DELETE FROM social_oauth_tokens WHERE account_id IN (SELECT id FROM social_accounts WHERE lower(provider) IN ('reddit','x','twitter'))").run();
- await db.prepare("DELETE FROM social_accounts WHERE lower(provider) IN ('reddit','x','twitter')").run();
- await db.prepare("DELETE FROM social_oauth_states WHERE lower(provider) IN ('reddit','x','twitter')").run();
- await db.prepare("DELETE FROM social_api_quota_policies WHERE lower(provider) IN ('reddit','x','twitter')").run();
- await db.prepare("DELETE FROM social_api_quota_usage WHERE lower(provider) IN ('reddit','x','twitter')").run();
- await db.prepare("DELETE FROM social_api_provider_pauses WHERE lower(provider) IN ('reddit','x','twitter')").run();
- retiredProviderDataPurged=true;
-}
-
 export async function onRequest({request,env}){
  const url=new URL(request.url),parts=url.pathname.replace(/^\/api\/social-auth\/?/,"").split("/").filter(Boolean),action=parts[0]||"";
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Social account service is unavailable."},503);
-  const db=env.AIR_SNATCHER_DB;await schema(db);await purgeRetiredProviderData(db);
+  const db=env.AIR_SNATCHER_DB;await schema(db);
   if(action==="callback"&&request.method==="GET"){
    const state=url.searchParams.get("state")||"",code=url.searchParams.get("code")||"",row=await db.prepare("SELECT * FROM social_oauth_states WHERE state=? AND expires_at>?").bind(state,Math.floor(Date.now()/1000)).first();
    if(!row)return Response.redirect(url.origin+"/connect-accounts.html?error=expired",302);
