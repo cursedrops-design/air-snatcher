@@ -1,8 +1,16 @@
 name: AIR SNATCHER syntax checks
 on:
+  push:
+    branches: [main]
+    paths:
+      - "functions/**/*.js"
+      - "connect-accounts.html"
+      - "scripts/**/*.mjs"
+      - ".github/workflows/syntax-check.yml"
   pull_request:
     paths:
       - "functions/**/*.js"
+      - "connect-accounts.html"
       - "scripts/**/*.mjs"
       - ".github/workflows/syntax-check.yml"
 jobs:
@@ -17,3 +25,15 @@ jobs:
         run: |
           node --check 'functions/api/[[route]].js'
           node --check 'functions/api/social-auth/[[route]].js'
+      - name: Check social account page module syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path('connect-accounts.html').read_text()
+          scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
+          if not scripts:
+              raise SystemExit('No module script found in connect-accounts.html')
+          Path('/tmp/connect-accounts.mjs').write_text('\n'.join(scripts))
+          PY
+          node --check /tmp/connect-accounts.mjs
