@@ -32,15 +32,28 @@ function render(data){
  $("count").textContent=data.connected_count+" of "+PROVIDERS.length+" platforms connected · optional";
  const continueButton=$("continue");
  continueButton.disabled=false;
- continueButton.onclick=()=>{continueButton.disabled=true;continueButton.textContent="Opening workspace…";location.assign("/dashboard.html")};
- $("skip").onclick=()=>{location.assign("/dashboard.html")};
+ async function proceedToWorkspace(button){
+  const skipButton=$("skip"),continueBtn=$("continue");
+  skipButton.disabled=true;continueBtn.disabled=true;
+  const original=button.textContent;button.textContent="Saving…";
+  try{
+   await api("/api/social-auth/skip",{method:"POST",body:JSON.stringify({})});
+   button.textContent="Opening workspace…";
+   location.assign("/dashboard.html");
+  }catch(e){
+   button.textContent=original;skipButton.disabled=false;continueBtn.disabled=false;
+   notice("Could not save your setup choice: "+e.message+". Please try again.");
+  }
+ }
+ continueButton.onclick=()=>proceedToWorkspace(continueButton);
+ $("skip").onclick=()=>proceedToWorkspace($("skip"));
 }
 async function refresh(){
  const d=await api("/api/social-auth/status");
  if(d.privileged){location.replace("/primary-admin.html");return}
  if(!d.policy_accepted){location.replace("/login.html");return}
  const manage=new URLSearchParams(location.search).get("manage")==="1";
- if(Number(d.connected_count)>0&&!manage){location.replace("/dashboard.html");return}
+ if((Number(d.connected_count)>0||d.onboarding_skipped)&&!manage){location.replace("/dashboard.html");return}
  render(d);
 }
 try{const c=await fetch("/api/config").then(r=>r.json());if(!c.firebase?.apiKey)throw Error("Sign-in is unavailable.");auth=getAuth(initializeApp(c.firebase));onAuthStateChanged(auth,u=>{if(!u){location.replace("/login.html");return}refresh().catch(e=>notice(e.message))});}catch(e){notice(e.message)}
