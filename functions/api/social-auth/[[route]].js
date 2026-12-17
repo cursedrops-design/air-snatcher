@@ -420,6 +420,55 @@ export async function onRequest({request,env}){
   const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
   const staff=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
 
+  if(action==="campaign"&&parts[1]==="library"){
+   if(owner||staff||user.role!=="USER")return json({error:"Post drafts and templates are available only to standard User accounts."},403);
+   await db.prepare("CREATE TABLE IF NOT EXISTS social_post_library (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('DRAFT','TEMPLATE')),title TEXT NOT NULL,content_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_post_library_user_kind_updated ON social_post_library(user_id,kind,updated_at DESC)").run();
+   if(request.method==="GET"){
+    const kind=String(url.searchParams.get("kind")||"").toUpperCase();
+    const rows=await db.prepare("SELECT id,kind,title,content_json,created_at,updated_at FROM social_post_library WHERE user_id=? AND (?='' OR kind=?) ORDER BY updated_at DESC LIMIT 100").bind(who.id,["DRAFT","TEMPLATE"].includes(kind)?kind:"",["DRAFT","TEMPLATE"].includes(kind)?kind:"").all();
+    return json({items:(rows.results||[]).map(row=>({...row,content:(()=>{try{return JSON.parse(row.content_json)}catch{return {}}})()}))});
+   }
+   if(request.method==="POST"){
+    const body=await request.json().catch(()=>null);
+    if(!body||typeof body!=="object"||Array.isArray(body))return json({error:"A valid library item is required."},400);
+    const kind=String(body.kind||"").toUpperCase(),title=String(body.title||"").trim(),content=body.content;
+    if(!["DRAFT","TEMPLATE"].includes(kind))return json({error:"Choose Draft or Template."},400);
+    if(title.length<1||title.length>100)return json({error:"Title must be between 1 and 100 characters."},400);
+    if(!content||typeof content!=="object"||Array.isArray(content))return json({error:"Post content is required."},400);
+    const message=String(content.message||"");if(message.length>2200)return json({error:"Shared post text exceeds 2,200 characters."},400);
+    const accountIds=Array.isArray(content.account_ids)?[...new Set(content.account_ids.map(String))]:[];
+    if(accountIds.length>20||accountIds.some(id=>!/^[a-f0-9-]{8,80}$/i.test(id)))return json({error:"Invalid selected account list."},400);
+    const clean={message,link:String(content.link||"").slice(0,2048),image_url:String(content.image_url||"").slice(0,2048),youtube_title:String(content.youtube_title||"").slice(0,100),youtube_privacy:["public","private","unlisted"].includes(content.youtube_privacy)?content.youtube_privacy:"unlisted",youtube_description:String(content.youtube_description||"").slice(0,5000),platform_overrides:content.platform_overrides&&typeof content.platform_overrides==="object"?content.platform_overrides:{},account_ids:accountIds,campaign_id:String(content.campaign_id||"").slice(0,80)};
+    for(const field of ["link","image_url"])if(clean[field]&&!safePublicHttpsUrl(clean[field]))return json({error:"Links and image URLs must use public HTTPS addresses."},400);
+    const existing=await db.prepare("SELECT COUNT(*) AS total FROM social_post_library WHERE user_id=? AND kind=?").bind(who.id,kind).first();
+    if(Number(existing?.total||0)>=100)return json({error:"You have reached the 100-item limit for "+kind.toLowerCase()+"s. Delete an old item before saving another."},409);
+    const id=crypto.randomUUID();
+    await db.prepare("INSERT INTO social_post_library (id,user_id,kind,title,content_json) VALUES (?,?,?,?,?)").bind(id,who.id,kind,title,JSON.stringify(clean)).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,kind==="DRAFT"?"PUBLISHING_DRAFT_SAVED":"POST_TEMPLATE_SAVED","SOCIAL_POST_LIBRARY",id,JSON.stringify({kind,title})).run();
+    return json({success:true,id,kind,title},201);
+   }
+   const itemId=parts[2]||"";
+   if(!/^[a-f0-9-]{36}$/i.test(itemId))return json({error:"A valid library item ID is required."},400);
+   const existing=await db.prepare("SELECT id,kind,title,content_json FROM social_post_library WHERE id=? AND user_id=?").bind(itemId,who.id).first();
+   if(!existing)return json({error:"Draft or template not found."},404);
+   if(request.method==="DELETE"){
+    await db.prepare("DELETE FROM social_post_library WHERE id=? AND user_id=?").bind(itemId,who.id).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),"who.id","SOCIAL_POST_LIBRARY_DELETED","SOCIAL_POST_LIBRARY",itemId,JSON.stringify({kind:existing.kind,title:existing.title})).run();
+    return json({success:true,deleted:true});
+   }
+   if(request.method==="PATCH"){
+    const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"A valid update is required."},400);
+    const title=String(body.title??existing.title).trim(),content=body.content??(()=>{try{return JSON.parse(existing.content_json)}catch{return {}}})();
+    if(!title||title.length>100||!content||typeof content!=="object"||Array.isArray(content))return json({error:"A valid title and post content are required."},400);
+    const message=String(content.message||"");if(message.length>2200)return json({error:"Shared post text exceeds 2,200 characters."},400);
+    for(const field of ["link","image_url"])if(content[field]&&!safePublicHttpsUrl(String(content[field])))return json({error:"Links and image URLs must use public HTTPS addresses."},400);
+    await db.prepare("UPDATE social_post_library SET title=?,content_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").bind(title,JSON.stringify(content),itemId,who.id).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SOCIAL_POST_LIBRARY_UPDATED","SOCIAL_POST_LIBRARY",itemId,JSON.stringify({kind:existing.kind,title})).run();
+    return json({success:true,id:itemId,title});
+   }
+   return json({error:"Method not allowed."},405);
+  }
   // Campaign multi-account publisher: fan out only to explicitly selected accounts.
   // Every target is sent through its existing provider endpoint so ownership,
   // campaign status, accepted policy, scopes, and free-quota guards remain authoritative.
