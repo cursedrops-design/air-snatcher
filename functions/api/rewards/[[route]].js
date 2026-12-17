@@ -220,6 +220,37 @@ export async function onRequest({request,env}){
    ]);
    return json({success:true,status});
   }
+  if(route==="admin/wallet"&&request.method==="GET"){
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
+   const targetId=safeText(new URL(request.url).searchParams.get("user_id"),80);
+   if(!targetId)return json({error:"Enter a User ID."},400);
+   const target=await db.prepare("SELECT id,email,display_name,status FROM users WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(targetId).first();
+   if(!target)return json({error:"Standard User account not found."},404);
+   await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(targetId).run();
+   const [w,transactions]=await Promise.all([
+    db.prepare("SELECT balance,held_balance,total_earned,total_spent,updated_at FROM coin_wallets WHERE user_id=?").bind(targetId).first(),
+    db.prepare("SELECT id,transaction_type,amount,balance_after,description,created_at FROM coin_transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 20").bind(targetId).all()
+   ]);
+   return json({user:target,wallet:w,transactions:transactions.results||[]});
+  }
+  if(route==="admin/wallet-adjustment"&&request.method==="POST"){
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
+   const body=await request.json().catch(()=>null),targetId=safeText(body?.user_id,80),targetBalance=Number(body?.balance),reason=safeText(body?.reason,300);
+   if(!targetId||!Number.isSafeInteger(targetBalance)||targetBalance<0||targetBalance>100000000||reason.length<5)return json({error:"Enter a valid User ID, target balance from 0 to 100,000,000 coins, and a reason of at least 5 characters."},400);
+   const target=await db.prepare("SELECT id,email FROM users WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(targetId).first();
+   if(!target)return json({error:"Standard User account not found."},404);
+   await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(targetId).run();
+   const current=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(targetId).first(),before=Number(current?.balance||0),delta=targetBalance-before;
+   if(delta===0)return json({success:true,unchanged:true,balance:before,adjustment:0});
+   const transactionId=id(),details={user_id:targetId,email:target.email,previous_balance:before,new_balance:targetBalance,adjustment:delta,reason};
+   const results=await db.batch([
+    db.prepare("UPDATE coin_wallets SET balance=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND balance=?").bind(targetBalance,targetId,before),
+    db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description,metadata_json) SELECT ?,?,'OWNER_ADJUSTMENT',?,?,?,?,? WHERE changes()=1").bind(transactionId,targetId,delta,targetBalance,"owner-adjustment:"+transactionId,reason,JSON.stringify({actor_id:who.id,previous_balance:before})),
+    db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) SELECT ?,?,'OWNER_WALLET_BALANCE_ADJUSTED','USER_ACCOUNT',?,? WHERE EXISTS (SELECT 1 FROM coin_transactions WHERE id=?)").bind(id(),who.id,targetId,JSON.stringify(details),transactionId)
+   ]);
+   if(!(results[0]?.meta?.changes>0))return json({error:"This wallet changed while you were adjusting it. Reload the current balance and try again."},409);
+   return json({success:true,balance:targetBalance,previous_balance:before,adjustment:delta,transaction_id:transactionId},200);
+  }
   if(route==="wallet"&&request.method==="GET")return json(await wallet(db,user.id));
   if(route==="accounts"&&request.method==="GET"){
    const rows=await db.prepare("SELECT a.id,CASE a.provider WHEN 'youtube' THEN 'YouTube' WHEN 'facebook' THEN 'Facebook' WHEN 'instagram' THEN 'Instagram' WHEN 'twitch' THEN 'Twitch' WHEN 'mastodon' THEN 'Mastodon' ELSE a.provider END AS platform,COALESCE(NULLIF(a.username,''),NULLIF(a.display_name,''),a.provider_user_id) AS handle,a.profile_url,a.connected_at AS created_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','mastodon') ORDER BY a.connected_at DESC").bind(user.id).all();
