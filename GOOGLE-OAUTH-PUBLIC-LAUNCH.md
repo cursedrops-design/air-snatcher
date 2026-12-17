@@ -43,6 +43,44 @@ The Pages Functions code reads `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for
 
 For Firebase Google sign-in, update the Google provider's web client ID/secret in Firebase Authentication if the provider is being moved to a separate production OAuth client. Follow Firebase's provider configuration requirements; changing the YouTube Pages variables does not automatically change Firebase sign-in.
 
+## All supported social platforms — public-user readiness
+
+This is not a Google-login-only requirement. The same public-launch review must be completed for every platform integration below. AIR SNATCHER user login and a user's optional social-account connections are separate systems: a person may sign in to AIR SNATCHER with email/password or Google, then independently connect one or more social identities. Each connection is authorized by that platform for the specific account the user chooses.
+
+A provider's developer/test mode, app review, business verification, redirect allowlist or permission approval is generally configured at the provider application's level, not individually for each AIR SNATCHER user. Once the provider app is approved and publicly available, every eligible user can initiate their own authorization. Each additional account must still complete its own provider consent/authorization flow; never reuse another account's token or bypass account ownership checks.
+
+| Platform | Current integration in code | Public-launch work required |
+|---|---|---|
+| YouTube | Google OAuth web client; `youtube.readonly` and `youtube.upload` | Complete Google OAuth branding/domain/scope verification as required; publish the production OAuth app; validate YouTube Data API project and quota compliance. Each YouTube channel is connected through its own Google account consent. |
+| Facebook | Meta OAuth using `META_APP_ID` / `META_APP_SECRET`; profile, Page list/read, insights and Page publishing permissions | Put the Meta app in Live mode; complete Meta Business Verification and App Review for every permission marked as requiring review/advanced access; configure privacy/data-deletion URLs and valid OAuth redirect URI; confirm the app is eligible for public users. A personal Facebook profile may authenticate, but Page publishing/insights require a Facebook Page and the necessary Page permissions. |
+| Instagram | Same Meta app; Instagram Basic and Content Publishing permissions | Complete the relevant Meta App Review/Advanced Access and business verification; ensure Instagram API product/setup and permissions are approved. The implemented account lookup requires an Instagram Business or Creator account linked to a Facebook Page; ordinary personal Instagram profiles are not supported by this publishing flow. |
+| Twitch | Twitch OAuth client; `user:read:email` | Register the production application in the Twitch developer console, set the exact callback URL `https://air-snatcher.pages.dev/api/social-auth/callback`, use the production client ID/secret, and comply with Twitch developer agreement and app review requirements if Twitch requests them. Each Twitch identity authorizes separately. |
+| Bluesky | Direct AT Protocol login using a user-created App Password; no central OAuth client or platform-wide test-user allowlist in this flow | Public users can connect their own handle with an App Password. Explain how to create/revoke an App Password and do not ask for the user's main password. App Password is submitted only for the connection operation and must not be stored in plaintext. This is not the same OAuth consent-screen process used by Google/Meta/Twitch. |
+| Mastodon | Dynamic OAuth app registration on the user's selected Mastodon server | Each server registers the Air Snatcher client dynamically and the user authorizes it on that server. Public availability depends on that server's registration policy, instance rules and rate limits; there is no single global Mastodon app-review switch. Show a clear error if a particular server refuses app registration. |
+
+### Provider credentials and exact callback
+
+- Google / YouTube: existing Pages production variables `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+- Facebook / Instagram: existing Pages production variables `META_APP_ID`, `META_APP_SECRET`.
+- Twitch: existing Pages production variables `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`.
+- All OAuth callbacks above use `https://air-snatcher.pages.dev/api/social-auth/callback`. Register this exact URI in each provider console where applicable.
+- Mastodon dynamically registers against the chosen instance; Bluesky uses its direct AT Protocol flow.
+- Never put client secrets in Git, browser code, public docs, or chat. Do not change D1 bindings, delete the existing database, or rotate the token-encryption key as part of app-review setup.
+
+### Multi-account / personal-account acceptance tests
+
+For every supported provider:
+1. Sign in to one normal AIR SNATCHER User account using email/password; connect a provider identity.
+2. Connect a second, different identity on the same provider using that second identity's own authorization or App Password.
+3. Confirm both identities appear as separate rows in the user's account list and can be individually disconnected.
+4. Sign in to a second AIR SNATCHER User account and verify that it cannot see, use, disconnect or publish through the first user's connected identities.
+5. Confirm a provider identity already owned by another AIR SNATCHER user cannot be linked to the second user.
+6. Reconnect an expired/revoked identity and verify the new permissions are stored only for that account.
+7. Repeat using Google sign-in for AIR SNATCHER and email/password sign-in for AIR SNATCHER. Social authorization must behave the same after either login method.
+8. Test with a non-developer, non-allowlisted account only after the provider app has actually been approved/published for public use.
+
+A code deployment cannot switch Meta/Twitch/Google app modes or grant provider review approvals. Do not claim a provider is public-ready until its own console status and a real non-developer account test confirm it.
+
 ## Verification and launch tests
 
 - Test Google sign-in with a Google account not on the old test-user allowlist.
