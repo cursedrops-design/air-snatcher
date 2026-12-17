@@ -1,5 +1,5 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
-const platforms=["YouTube","Facebook","Instagram","X","Twitch","Reddit"];
+const platforms=["YouTube","Facebook","Instagram","Twitch","Mastodon"];
 const categories=["FOLLOW","LIKE","COMMENT","SHARE"];
 const now=()=>new Date().toISOString();
 const id=()=>crypto.randomUUID();
@@ -82,7 +82,8 @@ async function ownerAllowed(db,userId){const row=await db.prepare("SELECT user_i
 function safeDestination(platform,value){
  let u;try{u=new URL(value)}catch{return false}
  if(u.protocol!=="https:"||u.username||u.password)return false;
- const hosts={YouTube:["youtube.com","youtu.be"],Facebook:["facebook.com","fb.com"],Instagram:["instagram.com"],X:["x.com","twitter.com"],Twitch:["twitch.tv"],Reddit:["reddit.com"]};
+ const hosts={YouTube:["youtube.com","youtu.be"],Facebook:["facebook.com","fb.com"],Instagram:["instagram.com"],Twitch:["twitch.tv"]};
+ if(platform==="Mastodon")return true;
  return (hosts[platform]||[]).some(h=>u.hostname===h||u.hostname.endsWith("."+h));
 }
 async function wallet(db,userId){
@@ -106,25 +107,19 @@ export async function onRequest({request,env}){
   const user=await ensureUser(db,who);
   if(route==="wallet"&&request.method==="GET")return json(await wallet(db,user.id));
   if(route==="accounts"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT id,platform,handle,profile_url,created_at FROM reward_social_accounts WHERE user_id=? ORDER BY platform").bind(user.id).all();
-   return json({accounts:rows.results||[],platforms});
+   const rows=await db.prepare("SELECT a.id,CASE a.provider WHEN 'youtube' THEN 'YouTube' WHEN 'facebook' THEN 'Facebook' WHEN 'instagram' THEN 'Instagram' WHEN 'twitch' THEN 'Twitch' WHEN 'mastodon' THEN 'Mastodon' ELSE a.provider END AS platform,COALESCE(NULLIF(a.username,''),NULLIF(a.display_name,''),a.provider_user_id) AS handle,a.profile_url,a.connected_at AS created_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','mastodon') ORDER BY a.connected_at DESC").bind(user.id).all();
+   return json({accounts:rows.results||[],platforms,manage_url:"/connect-accounts.html?manage=1"});
   }
   if(route==="accounts"&&request.method==="POST"){
    const b=await request.json().catch(()=>null),platform=safeText(b?.platform,20),handle=safeText(b?.handle,100),profile=safeText(b?.profile_url,500);
-   if(!platforms.includes(platform)||!handle||!safeDestination(platform,profile))return json({error:"Choose a supported platform and enter its official HTTPS profile URL."},400);
-   const aid=id();
-   await db.prepare("INSERT INTO reward_social_accounts(id,user_id,platform,handle,profile_url) VALUES (?,?,?,?,?) ON CONFLICT(user_id,platform) DO UPDATE SET handle=excluded.handle,profile_url=excluded.profile_url,updated_at=CURRENT_TIMESTAMP").bind(aid,user.id,platform,handle,profile).run();
-   return json({success:true,account:{platform,handle,profile_url:profile}},201);
+   return json({error:"Social accounts are securely connected through the official OAuth flow. Open My accounts → Connect platform."},409);
   }
   if(route==="accounts"&&request.method==="DELETE"){
-   const platform=safeText(url.searchParams.get("platform"),20);
-   if(!platforms.includes(platform))return json({error:"Choose a supported platform."},400);
-   await db.prepare("DELETE FROM reward_social_accounts WHERE user_id=? AND platform=?").bind(user.id,platform).run();
-   return json({success:true});
+   return json({error:"Disconnect this platform from My accounts → Manage social accounts so the OAuth token and connection are removed together."},409);
   }
   if(route==="tasks"&&request.method==="GET"){
    const today=new Date().toISOString().slice(0,10);
-   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,c.id AS campaign_id,c.name AS campaign_name,c.objective AS campaign_objective,c.tier AS campaign_tier,CASE WHEN s.id IS NULL THEN 'AVAILABLE' WHEN s.session_state='EXPIRED' THEN 'EXPIRED' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at,s.session_state,CASE WHEN t.campaign_id IS NULL THEN NULL ELSE MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) END AS campaign_budget_available FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=t.campaign_id LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 AND (t.campaign_id IS NULL OR (c.status='ACTIVE' AND (c.start_date IS NULL OR c.start_date<=?) AND (c.end_date IS NULL OR c.end_date>=?) AND (s.id IS NOT NULL OR COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)>=t.reward_coins))) ORDER BY t.created_at DESC").bind(user.id,today,today).all();
+   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,c.id AS campaign_id,c.name AS campaign_name,c.objective AS campaign_objective,c.tier AS campaign_tier,CASE WHEN s.id IS NULL THEN 'AVAILABLE' WHEN s.session_state='EXPIRED' THEN 'EXPIRED' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at,s.session_state,CASE WHEN t.campaign_id IS NULL THEN NULL ELSE MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) END AS campaign_budget_available FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=t.campaign_id LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 AND lower(t.platform) IN ('youtube','facebook','instagram','twitch','mastodon') AND EXISTS (SELECT 1 FROM social_accounts sa JOIN social_oauth_tokens st ON st.account_id=sa.id WHERE sa.user_id=? AND lower(sa.provider)=lower(t.platform)) AND (t.campaign_id IS NULL OR (c.status='ACTIVE' AND (c.start_date IS NULL OR c.start_date<=?) AND (c.end_date IS NULL OR c.end_date>=?) AND (s.id IS NOT NULL OR COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)>=t.reward_coins))) ORDER BY t.created_at DESC").bind(user.id,user.id,today,today).all();
    const settings=await db.prepare("SELECT category,display_name,active,default_timer_seconds FROM reward_category_settings").all();
    return json({tasks:rows.results||[],categories:settings.results||[]});
   }
@@ -132,6 +127,8 @@ export async function onRequest({request,env}){
   if(start&&request.method==="POST"){
    const task=await db.prepare("SELECT t.*,c.status AS campaign_status,c.start_date AS campaign_start_date,c.end_date AS campaign_end_date FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id WHERE t.id=? AND t.active=1").bind(start[1]).first();
    if(!task)return json({error:"Task is not available."},404);
+   const linked=await db.prepare("SELECT 1 AS connected FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND lower(a.provider)=lower(?) LIMIT 1").bind(user.id,task.platform).first();
+   if(!linked)return json({error:"Connect your "+task.platform+" account through the official OAuth flow before starting this task."},403);
    if(task.campaign_id){const today=new Date().toISOString().slice(0,10);if(task.campaign_status!=="ACTIVE"||(task.campaign_start_date&&task.campaign_start_date>today)||(task.campaign_end_date&&task.campaign_end_date<today))return json({error:"This campaign is not currently active. Choose another available task."},409);}
    const existing=await db.prepare("SELECT id,status,ready_at,session_state,submitted_at FROM reward_submissions WHERE task_id=? AND user_id=?").bind(task.id,user.id).first();
    if(existing&&!(existing.status==="PENDING"&&existing.session_state==="EXPIRED"&&!existing.submitted_at))return json({error:existing.status==="PENDING"?"This task is already awaiting review.": "This task has already been reviewed."},409);
