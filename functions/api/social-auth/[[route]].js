@@ -971,7 +971,28 @@ export async function onRequest({request,env}){
   }
   if(action==="disconnect"&&request.method==="POST"){
    const body=await request.json().catch(()=>null),id=String(body?.account_id||"");if(!id)return json({error:"Account ID is required."},400);
-   const result=await db.prepare("DELETE FROM social_accounts WHERE id=? AND user_id=?").bind(id,who.id).run();if(!(result.meta?.changes>0))return json({error:"Connected account not found."},404);return json({success:true});
+   const account=await db.prepare("SELECT id,provider,display_name,username FROM social_accounts WHERE id=? AND user_id=?").bind(id,who.id).first();
+   if(!account)return json({error:"Connected account not found."},404);
+   // Reconcile future queued posts before removing the account and its credentials.
+   const queued=await db.prepare("SELECT id,targets_json,payload_json FROM social_publish_schedules WHERE user_id=? AND status='QUEUED'").bind(who.id).all();
+   const changes=[];
+   for(const schedule of queued.results||[]){
+    let targets=[],payload={};
+    try{targets=JSON.parse(schedule.targets_json||"[]");if(!Array.isArray(targets))targets=[];}catch{targets=[];}
+    const remaining=targets.filter(target=>String(target?.account_id||"")!==id);
+    if(remaining.length===targets.length)continue;
+    try{payload=JSON.parse(schedule.payload_json||"{}");if(!payload||typeof payload!=="object"||Array.isArray(payload))payload={};}catch{payload={};}
+    if(payload.account_overrides&&typeof payload.account_overrides==="object"&&!Array.isArray(payload.account_overrides))delete payload.account_overrides[id];
+    if(remaining.length){
+     changes.push(db.prepare("UPDATE social_publish_schedules SET targets_json=?,payload_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(JSON.stringify(remaining),JSON.stringify(payload),schedule.id,who.id));
+    }else{
+     changes.push(db.prepare("UPDATE social_publish_schedules SET status='CANCELLED',last_error='Cancelled because the selected social account was disconnected.',finished_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(schedule.id,who.id));
+    }
+   }
+   if(changes.length)await db.batch(changes);
+   const result=await db.prepare("DELETE FROM social_accounts WHERE id=? AND user_id=?").bind(id,who.id).run();
+   if(!(result.meta?.changes>0))return json({error:"Connected account changed while disconnecting. Refresh and try again."},409);
+   return json({success:true,affected_schedules:changes.length,account_name:String(account.display_name||account.username||account.provider)});
   }
   return json({error:"Social account route not found."},404);
  }catch(e){const msg=e?.message||"Social account request failed.";if(action==="callback"&&msg.startsWith("FREE_QUOTA_PAUSED:"))return Response.redirect(url.origin+"/connect-accounts.html?error=quota_paused",302);const reconnect=msg.startsWith("TOKEN_RECONNECT_REQUIRED:"),temporary=msg.startsWith("TOKEN_REFRESH_TEMPORARY:"),status=msg==="AUTH_REQUIRED"||msg==="INVALID_TOKEN"||reconnect?401:msg==="AUTH_UNAVAILABLE"||temporary?503:msg.startsWith("FREE_QUOTA_PAUSED:")?429:500;return json({error:msg.replace("FREE_QUOTA_PAUSED: ","").replace("TOKEN_RECONNECT_REQUIRED: ","").replace("TOKEN_REFRESH_TEMPORARY: ",""),...(reconnect?{code:"SOCIAL_RECONNECT_REQUIRED"}:temporary?{code:"SOCIAL_TOKEN_REFRESH_TEMPORARY"}:{})},status);}
