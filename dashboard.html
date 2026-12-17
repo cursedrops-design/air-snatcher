@@ -622,7 +622,7 @@ function applyPostLibraryContent(content){
 }
 async function loadPostApprovals(){
  try{const data=await api("/api/social-auth/campaign/approvals"),rows=data.approvals||[],history=$("postApprovalHistory"),select=$("postApprovalItem");
-  if(select){const previous=select.value;select.innerHTML='<option value="">Choose a draft or template</option>'+[...document.querySelectorAll("[data-library-id]")].map(()=> "").join("");}
+
   if(history)history.innerHTML=rows.length?rows.map(row=>'<div class="rounded-lg border border-slate-200 p-2"><div class="flex justify-between gap-2"><b>'+esc(row.title)+'</b><span class="text-xs font-bold '+(row.status==="APPROVED"?"text-emerald-700":row.status==="REJECTED"?"text-rose-700":"text-amber-700")+'">'+esc(row.status)+'</span></div><p class="text-xs text-slate-500">'+new Date(row.submitted_at).toLocaleString()+(row.review_note?' · '+esc(row.review_note):"")+'</p></div>').join(''):'<p>No approval requests yet.</p>';
  }catch(error){$("postApprovalHistory").textContent=error.message||"Could not load approval history."}
 }
