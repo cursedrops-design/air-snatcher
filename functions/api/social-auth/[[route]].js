@@ -240,7 +240,14 @@ export async function onRequest({request,env}){
     await db.prepare("INSERT INTO social_accounts (id,user_id,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,profile.id,profile.username,profile.name,profile.url).run();
    }
    const accessEnc=await seal(td.access_token,env),refreshEnc=td.refresh_token?await seal(td.refresh_token,env):null,expires=td.expires_in?Math.floor(Date.now()/1000)+Number(td.expires_in):null;
-   const tokenScope=Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"");
+   let tokenScope=Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"");
+   if(row.provider==="facebook"||row.provider==="instagram"){
+    try{
+     const permissionResponse=await providerFetch(db,row.provider,"https://graph.facebook.com/v27.0/me/permissions",{headers:{Authorization:"Bearer "+td.access_token,Accept:"application/json"}});
+     const permissionData=await permissionResponse.json().catch(()=>({}));
+     tokenScope=permissionResponse.ok?(permissionData.data||[]).filter(p=>p.status==="granted").map(p=>String(p.permission||"")).filter(Boolean).join(" "):"";
+    }catch(error){if(String(error?.message||"").startsWith("FREE_QUOTA_PAUSED:"))throw error;tokenScope="";}
+   }
    const tokenUpdate=await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=COALESCE(?,refresh_token_enc),expires_at=?,scope=?,updated_at=CURRENT_TIMESTAMP WHERE account_id=?").bind(accessEnc,refreshEnc,expires,tokenScope,id).run();
    if(!(tokenUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_oauth_tokens (account_id,access_token_enc,refresh_token_enc,expires_at,scope,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(id,accessEnc,refreshEnc,expires,tokenScope).run();
    return Response.redirect(url.origin+"/connect-accounts.html?connected="+encodeURIComponent(row.provider),302);
