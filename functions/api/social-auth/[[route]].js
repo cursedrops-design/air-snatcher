@@ -331,7 +331,18 @@ export async function onRequest({request,env}){
    if(!constantTimeTextEqual(supplied,configured))return json({error:"Scheduler authentication failed."},401);
    if(!env.FIREBASE_SERVICE_ACCOUNT_EMAIL||!env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY)return json({error:"Firebase service-account credentials are not configured for scheduled publishing."},503);
    const nowSeconds=Math.floor(Date.now()/1000),nowIso=new Date(nowSeconds*1000).toISOString();
-   await db.prepare("UPDATE social_publish_schedules SET status='FAILED',last_error=COALESCE(last_error,'Scheduler execution timed out; inspect publishing history before retrying manually.'),finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE status='PROCESSING' AND lease_until<=?").bind(nowSeconds).run();
+   // An expired lease is not automatically republished: a provider may have accepted a post before a timeout.
+   await db.prepare("UPDATE social_publish_schedules SET status='FAILED',last_error=COALESCE(last_error,'Scheduler lease expired. Check per-account publishing history before retrying to avoid duplicate posts.'),finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE status='PROCESSING' AND lease_until<=?").bind(nowSeconds).run();
+   // Jobs deferred for a provider pause resume only after the provider's pause has expired or an owner has cleared it.
+   const deferred=await db.prepare("SELECT id,targets_json,scheduled_at FROM social_publish_schedules WHERE status='QUEUED' AND last_error LIKE 'Provider quota/rate-limit pause:%' ORDER BY scheduled_at ASC LIMIT 100").all();
+   for(const job of deferred.results||[]){
+    let targets=[];try{targets=JSON.parse(job.targets_json||"[]")}catch{continue}
+    const keys=[...new Set(targets.map(target=>quotaProvider(String(target.provider||""))))].filter(Boolean);
+    let blocked=false,nextReset=0,unknownReset=false;
+    for(const key of keys){const pause=await db.prepare("SELECT paused_until FROM social_api_provider_pauses WHERE provider=?").bind(key).first();if(pause){const until=Number(pause.paused_until||0);if(!until){blocked=true;unknownReset=true;break;}if(until>nowSeconds){blocked=true;nextReset=Math.max(nextReset,until);}}}
+    if(!blocked)await db.prepare("UPDATE social_publish_schedules SET scheduled_at=?,last_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='QUEUED'").bind(new Date((nowSeconds+60)*1000).toISOString(),job.id).run();
+    else if(!unknownReset&&nextReset>0&&job.scheduled_at!==new Date(nextReset*1000).toISOString())await db.prepare("UPDATE social_publish_schedules SET scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='QUEUED'").bind(new Date(nextReset*1000).toISOString(),job.id).run();
+   }
    const due=await db.prepare("SELECT id,user_id,targets_json,payload_json,scheduled_at,attempts FROM social_publish_schedules WHERE status='QUEUED' AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 2").bind(nowIso).all();
    const results=[];
    for(const job of due.results||[]){
@@ -346,13 +357,23 @@ export async function onRequest({request,env}){
      const publishResponse=await onRequest({request:internalRequest,env});
      const outcome=await publishResponse.json().catch(()=>({error:"Publishing returned an unreadable response."}));
      const total=Number(outcome.total_count||targets.length),success=Number(outcome.success_count||0);
+     const targetProviders=[...new Set(targets.map(target=>quotaProvider(String(target.provider||""))))].filter(Boolean);
+     let confirmedProviderPause=false,pauseUntil=0,pauseReason="";
+     if(publishResponse.status===429){
+      for(const provider of targetProviders){
+       const pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(provider).first();
+       if(pause){confirmedProviderPause=true;pauseReason=String(pause.pause_reason||"Provider rate limit is active.");if(!pause.paused_until){pauseUntil=0;break;}pauseUntil=Math.max(pauseUntil,Number(pause.paused_until));}
+      }
+     }
      const status=publishResponse.ok&&success===total&&total>0?"PUBLISHED":publishResponse.ok&&success>0?"PARTIAL":"FAILED";
      const errors=(outcome.results||[]).filter(item=>!item.published).map(item=>String(item.error||"Publishing failed.")).slice(0,5).join("; ");
+     const safeError=confirmedProviderPause?("Provider quota/rate-limit pause: "+pauseReason+" "+(pauseUntil?"Automatically deferred until the confirmed reset.":"Reset time is unknown; this post remains deferred until recovery is confirmed.")):errors||(!publishResponse.ok?String(outcome.error||"Scheduled publishing failed.").slice(0,1000):null);
+     const deferredAt=confirmedProviderPause?(pauseUntil?new Date(pauseUntil*1000).toISOString():"9999-12-31T23:59:59.000Z"):null;
      await db.batch([
-      db.prepare("UPDATE social_publish_schedules SET status=?,last_error=?,finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(status,errors||(!publishResponse.ok?String(outcome.error||"Scheduled publishing failed.").slice(0,1000):null),job.id),
-      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,status==="PUBLISHED"?"SCHEDULED_POST_PUBLISHED":status==="PARTIAL"?"SCHEDULED_POST_PARTIAL":"SCHEDULED_POST_FAILED","SCHEDULED_POST",job.id,JSON.stringify({success_count:success,total_count:total,attempt: Number(job.attempts||0)+1}))
+      db.prepare("UPDATE social_publish_schedules SET status=?,last_error=?,scheduled_at=COALESCE(?,scheduled_at),finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(status,safeError,deferredAt,job.id),
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,status==="PUBLISHED"?"SCHEDULED_POST_PUBLISHED":status==="PARTIAL"?"SCHEDULED_POST_PARTIAL":confirmedProviderPause?"SCHEDULED_POST_DEFERRED":"SCHEDULED_POST_FAILED","SCHEDULED_POST",job.id,JSON.stringify({success_count:success,total_count:total,attempt:Number(job.attempts||0)+1,provider_pause:confirmedProviderPause,confirmed_resume_at:pauseUntil?new Date(pauseUntil*1000).toISOString():null}))
      ]);
-     results.push({id:job.id,status,success_count:success,total_count:total});
+     results.push({id:job.id,status,success_count:success,total_count:total,deferred:confirmedProviderPause,resume_at:pauseUntil?new Date(pauseUntil*1000).toISOString():null});
     }catch(error){
      const message=String(error?.message||"Scheduled publishing failed.").slice(0,1000);
      await db.batch([
