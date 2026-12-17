@@ -992,6 +992,7 @@ export async function onRequest({request,env}){
    if(changes.length)await db.batch(changes);
    const result=await db.prepare("DELETE FROM social_accounts WHERE id=? AND user_id=?").bind(id,who.id).run();
    if(!(result.meta?.changes>0))return json({error:"Connected account changed while disconnecting. Refresh and try again."},409);
+   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SOCIAL_ACCOUNT_DISCONNECTED","SOCIAL_ACCOUNT",id,JSON.stringify({provider:account.provider,account_name:String(account.display_name||account.username||account.provider),affected_schedules:changes.length})).run();
    return json({success:true,affected_schedules:changes.length,account_name:String(account.display_name||account.username||account.provider)});
   }
   return json({error:"Social account route not found."},404);
