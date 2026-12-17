@@ -248,8 +248,13 @@ export async function onRequest(context){
   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
   if(!identity.emailVerified && route!=="bootstrap")return json({error:"Please verify your email address before accessing Air Snatcher. Check your inbox for the verification link.",code:"EMAIL_VERIFICATION_REQUIRED"},403);
   if(identity.emailVerified&&identity.email&&identity.email!==user.email){
-   try{await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();await db.prepare("UPDATE primary_admins SET email=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(identity.email,user.id).run();user.email=identity.email;}
-   catch(e){if(/unique/i.test(e.message||""))return json({error:"This verified email address is already linked to another account. Contact support."},409);throw e;}
+   try{
+    const previousEmail=user.email;
+    await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();
+    const ownerEmailUpdate=await db.prepare("UPDATE primary_admins SET email=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(identity.email,user.id).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"ACCOUNT_EMAIL_CHANGED","USER_ACCOUNT",user.id,JSON.stringify({previous_email:previousEmail,new_email:identity.email,account_type:Number(ownerEmailUpdate.meta?.changes||0)>0?"PRIMARY_SUPER_ADMIN":"USER",verified_by:"FIREBASE"})).run();
+    user.email=identity.email;
+   }catch(e){if(/unique/i.test(e.message||""))return json({error:"This verified email address is already linked to another account. Contact support."},409);throw e;}
   }
   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
   if(user.role==="USER"&&!["bootstrap","me","primary-admin/bootstrap"].includes(route)){
@@ -266,8 +271,9 @@ export async function onRequest(context){
   if(route==="primary-admin/bootstrap"&&request.method==="POST"){
    const configuredEmail=String(env.OWNER_EMAIL||"").trim().toLowerCase();
    const suppliedSecret=request.headers.get("X-Owner-Bootstrap-Secret")||"";
-   if(!env.OWNER_BOOTSTRAP_SECRET||!configuredEmail)return json({error:"Primary owner bootstrap is not configured. Set OWNER_EMAIL and OWNER_BOOTSTRAP_SECRET in Cloudflare."},503);
-   if(identity.email!==configuredEmail||!identity.emailVerified||suppliedSecret!==env.OWNER_BOOTSTRAP_SECRET)return json({error:"Owner verification failed."},403);
+   const existingOwner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? LIMIT 1").bind(user.id).first();
+   if(!env.OWNER_BOOTSTRAP_SECRET||(!configuredEmail&&!existingOwner))return json({error:"Initial owner bootstrap is not configured. Set OWNER_EMAIL and OWNER_BOOTSTRAP_SECRET in Cloudflare."},503);
+   if(!identity.emailVerified||suppliedSecret!==env.OWNER_BOOTSTRAP_SECRET||(!existingOwner&&identity.email!==configuredEmail))return json({error:"Owner verification failed."},403);
    const ownerUpdate=await db.prepare("UPDATE primary_admins SET email=?,status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(identity.email,user.id).run();
    if(!(ownerUpdate.meta?.changes>0))await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP)").bind(user.id,identity.email).run();
    return json({success:true,primary_admin:{email:identity.email,status:"ACTIVE"}});
@@ -582,7 +588,7 @@ export async function onRequest(context){
     const from=String(url.searchParams.get("from")||"").trim(),to=String(url.searchParams.get("to")||"").trim();
     const validDate=v=>!v||(/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v);
     if(!validDate(from)||!validDate(to)||(from&&to&&from>to))return json({error:"Choose a valid date range."},400);
-    const where=["a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED','STAFF_ROLE_ASSIGNED','STAFF_ROLE_REMOVED','CAMPAIGN_STATUS_UPDATED','CREATOR_TASK_LINKED_TO_CAMPAIGN','CAMPAIGN_REWARD_BUDGET_ALLOCATED','MEMBERSHIP_ENQUIRY_CREATED','MEMBERSHIP_ENQUIRY_REVIEWED')"],values=[];
+    const where=["a.action IN ('USER_ACCOUNT_SUSPENDED','USER_ACCOUNT_REACTIVATED','USER_PLAN_ASSIGNED','USAGE_POLICY_UPDATED','PLAN_SETTINGS_UPDATED','STAFF_ROLE_ASSIGNED','STAFF_ROLE_REMOVED','CAMPAIGN_STATUS_UPDATED','CREATOR_TASK_LINKED_TO_CAMPAIGN','CAMPAIGN_REWARD_BUDGET_ALLOCATED','MEMBERSHIP_ENQUIRY_CREATED','MEMBERSHIP_ENQUIRY_REVIEWED','ACCOUNT_EMAIL_CHANGED')"],values=[];
     if(search){where.push("(u.email LIKE ? OR a.action LIKE ? OR a.entity_type LIKE ? OR a.entity_id LIKE ? OR a.details_json LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term,term);}
     if(["USER_ACCOUNT_SUSPENDED","USER_ACCOUNT_REACTIVATED","USER_PLAN_ASSIGNED","USAGE_POLICY_UPDATED","PLAN_SETTINGS_UPDATED","STAFF_ROLE_ASSIGNED","STAFF_ROLE_REMOVED","CAMPAIGN_STATUS_UPDATED","CAMPAIGN_REWARD_BUDGET_ALLOCATED","MEMBERSHIP_ENQUIRY_CREATED","MEMBERSHIP_ENQUIRY_REVIEWED"].includes(action)){where.push("a.action=?");values.push(action);}
     if(from){where.push("date(a.created_at)>=date(?)");values.push(from);}
