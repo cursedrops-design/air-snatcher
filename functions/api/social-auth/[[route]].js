@@ -64,6 +64,8 @@ async function schema(db){
  }
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id,connected_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_oauth_tokens (account_id TEXT PRIMARY KEY REFERENCES social_accounts(id) ON DELETE CASCADE,access_token_enc TEXT NOT NULL,refresh_token_enc TEXT,expires_at INTEGER,scope TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_history (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,provider TEXT NOT NULL,account_id TEXT NOT NULL,account_name TEXT NOT NULL DEFAULT '',published INTEGER NOT NULL DEFAULT 0,post_url TEXT,error TEXT,http_status INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_publish_history_user_created ON social_publish_history(user_id,created_at DESC)").run();
  // Preserve every legacy social account and token. OAuth persistence below uses explicit
  // lookup/update/insert operations and does not require a legacy UNIQUE constraint.
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_provider_user_lookup ON social_accounts(provider,provider_user_id)").run();
@@ -263,7 +265,12 @@ export async function onRequest({request,env}){
   // Campaign multi-account publisher: fan out only to explicitly selected accounts.
   // Every target is sent through its existing provider endpoint so ownership,
   // campaign status, accepted policy, scopes, and free-quota guards remain authoritative.
-  if(action==="campaign"&&parts[1]==="publish-all"&&request.method==="POST"){
+  if(action==="campaign"&&parts[1]==="history"&&request.method==="GET"){
+    if(owner||staff||user.role!=="USER")return json({error:"Publishing history is available only to standard User accounts."},403);
+    const rows=await db.prepare("SELECT h.id,h.campaign_id,COALESCE(c.name,'') AS campaign_name,h.provider,h.account_id,h.account_name,h.published,h.post_url,h.error,h.http_status,h.created_at FROM social_publish_history h LEFT JOIN campaigns c ON c.id=h.campaign_id AND c.owner_id=h.user_id WHERE h.user_id=? ORDER BY h.created_at DESC,h.rowid DESC LIMIT 100").bind(who.id).all();
+    return json({history:rows.results||[]});
+   }
+   if(action==="campaign"&&parts[1]==="publish-all"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Campaign publishing is available only to standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
    if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
@@ -300,7 +307,18 @@ export async function onRequest({request,env}){
      results.push({provider,account_id:accountId,published:false,error:String(error?.message||"Publishing request failed.")});
     }
    }
-   const published=results.filter(x=>x.published).length;
+   let historyCampaignId=null;
+    const requestedCampaign=String(payload.campaign_id||"");
+    if(/^[a-f0-9-]{36}$/i.test(requestedCampaign)){
+     const ownedCampaign=await db.prepare("SELECT id FROM campaigns WHERE id=? AND owner_id=?").bind(requestedCampaign,who.id).first();
+     if(ownedCampaign)historyCampaignId=ownedCampaign.id;
+    }
+    for(const item of results){
+     const account=await db.prepare("SELECT display_name,username FROM social_accounts WHERE id=? AND user_id=? AND provider=?").bind(String(item.account_id||""),who.id,String(item.provider||"")).first();
+     const accountName=String(account?.display_name||account?.username||"").slice(0,200);
+     await db.prepare("INSERT INTO social_publish_history (id,user_id,campaign_id,provider,account_id,account_name,published,post_url,error,http_status) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,historyCampaignId,String(item.provider||"unknown"),String(item.account_id||"").slice(0,100),accountName,item.published?1:0,item.post_url?String(item.post_url).slice(0,2048):null,item.error?String(item.error).slice(0,1000):null,Number.isInteger(item.status)?item.status:null).run();
+    }
+    const published=results.filter(x=>x.published).length;
    return json({published:published===results.length,partial:published>0&&published<results.length,success_count:published,total_count:results.length,results},published===results.length?201:207);
   }
 
