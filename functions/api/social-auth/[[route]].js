@@ -415,6 +415,9 @@ export async function onRequest({request,env}){
     const message=String(body.message||"").trim(),link=String(body.link||"").trim(),imageUrl=String(body.image_url||"").trim(),campaignId=String(body.campaign_id||"");
      const rawOverrides=body.platform_overrides&&typeof body.platform_overrides==="object"&&!Array.isArray(body.platform_overrides)?body.platform_overrides:{};
      const platformOverrides={};for(const provider of ["facebook","instagram","bluesky","mastodon"]){const value=String(rawOverrides[provider]||"").trim();if(value){const max=provider==="facebook"?63206:provider==="bluesky"?300:provider==="mastodon"?500:2200;if(value.length>max)return json({error:provider.toUpperCase()+" override exceeds its "+max+" character limit."},400);platformOverrides[provider]=value;}}
+     const rawAccountOverrides=body.account_overrides&&typeof body.account_overrides==="object"&&!Array.isArray(body.account_overrides)?body.account_overrides:{};
+     const selectedAccountIds=new Set(targets.map(target=>String(target.account_id||""))),accountOverrides={};
+     for(const [accountId,rawValue] of Object.entries(rawAccountOverrides)){if(!selectedAccountIds.has(accountId))continue;const value=String(rawValue||"").trim();if(!value)continue;const target=targets.find(item=>String(item.account_id||"")===accountId),provider=String(target?.provider||"").toLowerCase(),max=provider==="facebook"?63206:provider==="instagram"?2200:provider==="bluesky"?300:provider==="mastodon"?500:0;if(!max)return json({error:"Per-account text customization is not supported for one selected account."},400);if(value.length>max)return json({error:provider.toUpperCase()+" account-specific text exceeds its "+max+" character limit."},400);if(provider==="bluesky"&&link&&value.length+link.length+1>300)return json({error:"Bluesky account text and link must fit within 300 characters."},400);if(provider==="mastodon"&&link&&value.length+link.length+1>500)return json({error:"Mastodon account text and link must fit within 500 characters."},400);accountOverrides[accountId]=value;}
     if(!message||message.length>2200)return json({error:"Enter post text of up to 2,200 characters."},400);
     if(targets.some(t=>t.provider==="bluesky")&&message.length>300)return json({error:"Bluesky posts must be 300 characters or fewer."},400);
     if(targets.some(t=>t.provider==="mastodon")&&(message.length+(link?link.length+1:0))>500)return json({error:"Mastodon posts must be 500 characters or fewer, including the link."},400);
@@ -431,7 +434,7 @@ export async function onRequest({request,env}){
     }
     const pending=await db.prepare("SELECT COUNT(*) AS total FROM social_publish_schedules WHERE user_id=? AND status='QUEUED'").bind(who.id).first();
     if(Number(pending?.total||0)>=30)return json({error:"You have reached the limit of 30 queued scheduled posts."},409);
-    const id=crypto.randomUUID(),scheduledAt=new Date(scheduledMs).toISOString(),payload={message,link,image_url:imageUrl,campaign_id:campaignId||null,platform_overrides:platformOverrides};
+    const id=crypto.randomUUID(),scheduledAt=new Date(scheduledMs).toISOString(),payload={message,link,image_url:imageUrl,campaign_id:campaignId||null,platform_overrides:platformOverrides,account_overrides:accountOverrides};
     await db.prepare("INSERT INTO social_publish_schedules (id,user_id,campaign_id,targets_json,payload_json,scheduled_at,status) VALUES (?,?,?,?,?,?,'QUEUED')").bind(id,who.id,campaignId||null,JSON.stringify(targets),JSON.stringify(payload),scheduledAt).run();
     return json({success:true,schedule:{id,campaign_id:campaignId||null,targets,scheduled_at:scheduledAt,status:"QUEUED"}},201);
    }
@@ -460,7 +463,10 @@ export async function onRequest({request,env}){
      if(provider==="mastodon"&&link&&value.length+1+link.length>500)return json({error:"Mastodon caption and link must fit within 500 characters."},400);
      platformOverrides[provider]=value;
     }
-    const payload={message,link,image_url:imageUrl,campaign_id:existing.campaign_id||null,platform_overrides:platformOverrides};
+    const rawAccountOverrides=body.account_overrides&&typeof body.account_overrides==="object"&&!Array.isArray(body.account_overrides)?body.account_overrides:(priorPayload.account_overrides||{});
+    const selectedAccountIds=new Set(targets.map(target=>String(target.account_id||""))),accountOverrides={};
+    for(const [accountId,rawValue] of Object.entries(rawAccountOverrides)){if(!selectedAccountIds.has(accountId))continue;const value=String(rawValue||"").trim();if(!value)continue;const target=targets.find(item=>String(item.account_id||"")===accountId),provider=String(target?.provider||"").toLowerCase(),max=provider==="facebook"?63206:provider==="instagram"?2200:provider==="bluesky"?300:provider==="mastodon"?500:0;if(!max)return json({error:"Per-account text customization is not supported for one selected account."},400);if(value.length>max)return json({error:provider.toUpperCase()+" account-specific text exceeds its "+max+" character limit."},400);if(provider==="bluesky"&&link&&value.length+link.length+1>300)return json({error:"Bluesky account text and link must fit within 300 characters."},400);if(provider==="mastodon"&&link&&value.length+link.length+1>500)return json({error:"Mastodon account text and link must fit within 500 characters."},400);accountOverrides[accountId]=value;}
+    const payload={message,link,image_url:imageUrl,campaign_id:existing.campaign_id||null,platform_overrides:platformOverrides,account_overrides:accountOverrides};
     const result=await db.prepare("UPDATE social_publish_schedules SET payload_json=?,scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(JSON.stringify(payload),new Date(scheduledMs).toISOString(),scheduleId,who.id).run();
     if(!(result.meta?.changes>0))return json({error:"This schedule changed while you were editing it. Refresh and try again."},409);
     return json({success:true});
