@@ -285,7 +285,7 @@ export async function onRequest({request,env}){
     const body=await request.json().catch(()=>null);
     if(!body||typeof body!=="object"||Array.isArray(body))return json({error:"A valid JSON request is required."},400);
     const rawTime=String(body.scheduled_at||"");
-    if(!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(rawTime))return json({error:"Choose a valid date and time with a timezone."},400);
+    if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(rawTime))return json({error:"Choose a valid date and time with a timezone."},400);
     const scheduledMs=Date.parse(rawTime),now=Date.now();
     if(!Number.isFinite(scheduledMs)||scheduledMs<now+5*60*1000||scheduledMs>now+90*24*60*60*1000)return json({error:"Schedule posts at least 5 minutes ahead and no more than 90 days ahead."},400);
     if(!Array.isArray(body.targets)||body.targets.length<1||body.targets.length>12)return json({error:"Select between 1 and 12 connected accounts."},400);
@@ -320,7 +320,7 @@ export async function onRequest({request,env}){
     await db.prepare("INSERT INTO social_publish_schedules (id,user_id,campaign_id,targets_json,payload_json,scheduled_at,status) VALUES (?,?,?,?,?,?,'QUEUED')").bind(id,who.id,campaignId||null,JSON.stringify(targets),JSON.stringify(payload),scheduledAt).run();
     return json({success:true,schedule:{id,campaign_id:campaignId||null,targets,scheduled_at:scheduledAt,status:"QUEUED"},execution:"PENDING_SCHEDULER_SETUP"},201);
    }
-   const scheduleMatch=route.match(/^campaign\\/schedules\\/([a-f0-9-]+)$/);
+   const scheduleMatch=route.match(/^campaign\/schedules\/([a-f0-9-]+)$/);
    if(scheduleMatch&&request.method==="DELETE"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
     const result=await db.prepare("UPDATE social_publish_schedules SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(scheduleMatch[1],who.id).run();
