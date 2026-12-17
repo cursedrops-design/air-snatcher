@@ -213,7 +213,26 @@ export async function onRequest(context){
   await db.prepare("INSERT OR IGNORE INTO campaign_post_clicks (campaign_id,visitor_token,source) VALUES (?,?,?)").bind(id,visitor,source).run();
   return json({tracked:true});
  }
- if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||request.method==="POST")){
+  if(request.method==="POST"&&/^public\\/campaigns\\/[a-f0-9-]{36}\\/report$/i.test(route)){
+  if(!env.AIR_SNATCHER_DB)return json({error:"Campaign service unavailable."},503);
+  const db=env.AIR_SNATCHER_DB,id=route.split("/")[2],body=await request.json().catch(()=>null);
+  const visitor=String(body?.visitor_token||""),reason=String(body?.reason||"").toUpperCase(),details=String(body?.details||"").trim();
+  if(!/^[a-f0-9-]{36}$/i.test(visitor))return json({error:"Invalid report session. Refresh the page and try again."},400);
+  if(!["SCAM","MISLEADING","SPAM","COPYRIGHT","HARASSMENT","OTHER"].includes(reason))return json({error:"Choose a valid report reason."},400);
+  if(details.length<10||details.length>1500)return json({error:"Please provide 10–1,500 characters of details."},400);
+  const campaign=await db.prepare("SELECT id FROM campaigns WHERE id=? AND status='ACTIVE'").bind(id).first();
+  if(!campaign)return json({error:"This campaign is no longer available for reporting."},404);
+  await db.prepare("CREATE TABLE IF NOT EXISTS campaign_reports (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,visitor_token TEXT NOT NULL,reason TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','REVIEWING','ACTIONED','DISMISSED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(campaign_id,visitor_token))").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_reports_status_created ON campaign_reports(status,created_at DESC)").run();
+  const prior=await db.prepare("SELECT id FROM campaign_reports WHERE campaign_id=? AND visitor_token=?").bind(id,visitor).first();
+  if(prior)return json({error:"You have already submitted a report for this campaign."},409);
+  const recent=await db.prepare("SELECT COUNT(*) AS total FROM campaign_reports WHERE visitor_token=? AND created_at>=datetime('now','-1 day')").bind(visitor).first();
+  if(Number(recent?.total||0)>=3)return json({error:"This browser session has reached the 3-report daily limit."},429);
+  const reportId=crypto.randomUUID();
+  await db.prepare("INSERT INTO campaign_reports (id,campaign_id,visitor_token,reason,details) VALUES (?,?,?,?,?)").bind(reportId,id,visitor,reason,details).run();
+  return json({success:true,report_id:reportId},201);
+ }
+if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||request.method==="POST")){
   if(!env.AIR_SNATCHER_DB)return json({error:"Campaign service unavailable."},503);
   const db=env.AIR_SNATCHER_DB,id=route.split("/")[2];
   await ensureCampaignExtrasSchema(db);
@@ -232,7 +251,7 @@ export async function onRequest(context){
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -363,7 +382,34 @@ export async function onRequest(context){
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
    const permissionByRoute={"primary-admin/usage":{"GET":"usage.view"},"primary-admin/audit":{"GET":"audit.view"},"primary-admin/plans":{"GET":"plans.view"},"primary-admin/users":{"GET":["users.view","users.status.manage","users.plan.manage"]},"primary-admin/user-details":{"GET":["users.view","users.status.manage","users.plan.manage"]},"primary-admin/usage-policy":{"PUT":"usage.manage"},"primary-admin/plan":{"PUT":"plans.manage"},"primary-admin/user-status":{"PUT":"users.status.manage"},"primary-admin/entitlement":{"PUT":"users.plan.manage"}};
    if(!ownerAccess){const required=permissionByRoute[route]?.[request.method],allowed=Array.isArray(required)?required.some(p=>staffPermissions.includes(p)):!!required&&staffPermissions.includes(required);if(!staffAccess||staffAccess.status!=="ACTIVE"||!allowed)return json({error:"You do not have permission to perform this action."},403);}
-   if(route==="primary-admin/support-tickets"){
+      if(route==="primary-admin/campaign-reports"){
+    if(!ownerAccess)return json({error:"Campaign report moderation is reserved for the Primary Super Admin."},403);
+    await db.prepare("CREATE TABLE IF NOT EXISTS campaign_reports (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,visitor_token TEXT NOT NULL,reason TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','REVIEWING','ACTIONED','DISMISSED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(campaign_id,visitor_token))").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_reports_status_created ON campaign_reports(status,created_at DESC)").run();
+    if(request.method==="GET"){
+     const status=String(url.searchParams.get("status")||"").toUpperCase(),q=String(url.searchParams.get("q")||"").trim().slice(0,120);
+     const where=["u.role='USER'","NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id)","NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)"],values=[];
+     if(["OPEN","REVIEWING","ACTIONED","DISMISSED"].includes(status)){where.push("r.status=?");values.push(status);}
+     if(q){where.push("(c.name LIKE ? OR c.id LIKE ? OR r.details LIKE ? OR u.email LIKE ? OR u.display_name LIKE ?)");const term="%"+q+"%";values.push(term,term,term,term,term);}
+     const rows=await db.prepare("SELECT r.id,r.campaign_id,r.reason,r.details,r.status,r.review_note,r.created_at,r.updated_at,r.reviewed_at,c.name AS campaign_name,c.status AS campaign_status,c.post_url,u.id AS owner_id,u.email AS owner_email,u.display_name AS owner_name FROM campaign_reports r INNER JOIN campaigns c ON c.id=r.campaign_id INNER JOIN users u ON u.id=c.owner_id WHERE "+where.join(" AND ")+" ORDER BY CASE r.status WHEN 'OPEN' THEN 0 WHEN 'REVIEWING' THEN 1 WHEN 'ACTIONED' THEN 2 ELSE 3 END,r.created_at DESC LIMIT 200").bind(...values).all();
+     const summary=await db.prepare("SELECT r.status,COUNT(*) AS total FROM campaign_reports r INNER JOIN campaigns c ON c.id=r.campaign_id INNER JOIN users u ON u.id=c.owner_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) GROUP BY r.status").all();
+     return json({reports:rows.results||[],summary:Object.fromEntries((summary.results||[]).map(x=>[x.status,Number(x.total||0)]))});
+    }
+    if(request.method==="PATCH"){
+     const body=await request.json().catch(()=>null),id=String(body?.id||"").trim(),status=String(body?.status||"").toUpperCase(),reviewNote=String(body?.review_note||"").trim(),campaignAction=String(body?.campaign_action||"").toUpperCase();
+     if(!/^[a-f0-9-]{36}$/i.test(id)||!["OPEN","REVIEWING","ACTIONED","DISMISSED"].includes(status))return json({error:"Choose a valid campaign report and review status."},400);
+     if(reviewNote.length>1000)return json({error:"Review note must be 1,000 characters or fewer."},400);
+     if(campaignAction&&!["PAUSE"].includes(campaignAction))return json({error:"Unsupported moderation action."},400);
+     const report=await db.prepare("SELECT r.id,r.campaign_id,r.status,c.name AS campaign_name,c.status AS campaign_status,c.owner_id FROM campaign_reports r INNER JOIN campaigns c ON c.id=r.campaign_id INNER JOIN users u ON u.id=c.owner_id WHERE r.id=? AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(id).first();
+     if(!report)return json({error:"Campaign report not found."},404);
+     if(campaignAction==="PAUSE"&&report.campaign_status==="ACTIVE")await db.prepare("UPDATE campaigns SET status='PAUSED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='ACTIVE'").bind(report.campaign_id).run();
+     await db.prepare("UPDATE campaign_reports SET status=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,reviewNote,user.id,id).run();
+     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,campaignAction==="PAUSE"?"CAMPAIGN_REPORT_ACTIONED":"CAMPAIGN_REPORT_REVIEWED","CAMPAIGN_REPORT",id,JSON.stringify({campaign_id:report.campaign_id,campaign_name:report.campaign_name,previous_status:report.status,status,review_note:reviewNote,campaign_action:campaignAction||null,owner_id:report.owner_id})).run();
+     return json({success:true,report_id:id,status,campaign_paused:campaignAction==="PAUSE"&&report.campaign_status==="ACTIVE"});
+    }
+    return json({error:"Method not allowed."},405);
+   }
+if(route==="primary-admin/support-tickets"){
     if(!ownerAccess)return json({error:"Support inbox access is reserved for the Primary Super Admin."},403);
     await db.prepare("CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,subject TEXT NOT NULL,category TEXT NOT NULL,message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','IN_PROGRESS','WAITING_USER','RESOLVED')),owner_reply TEXT NOT NULL DEFAULT '',replied_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_tickets_user_created ON support_tickets(user_id,created_at DESC)").run();
