@@ -296,6 +296,9 @@ export async function onRequest({request,env}){
    const headers={"Content-Type":"application/x-www-form-urlencoded"};
    let tr;if(row.provider==="facebook"||row.provider==="instagram"){const tokenUrl=new URL(cfg.token);for(const [k,v] of form)tokenUrl.searchParams.set(k,v);tr=await fetch(tokenUrl.toString(),{method:"GET"});}else if(row.provider==="mastodon"){tr=await providerFetch(db,"mastodon",cfg.token,{method:"POST",headers,body:form.toString()});}else{tr=await fetch(cfg.token,{method:"POST",headers,body:form.toString()});}const td=await tr.json().catch(()=>({}));
    if(!tr.ok||!td.access_token)return Response.redirect(url.origin+"/connect-accounts.html?error=token",302);
+   if(row.provider==="facebook"||row.provider==="instagram"){
+    try{const longUrl=new URL("https://graph.facebook.com/v27.0/oauth/access_token");longUrl.searchParams.set("grant_type","fb_exchange_token");longUrl.searchParams.set("client_id",cfg.id);longUrl.searchParams.set("client_secret",cfg.secret);longUrl.searchParams.set("fb_exchange_token",td.access_token);const longResponse=await fetch(longUrl.toString(),{headers:{Accept:"application/json"}}),longToken=await longResponse.json().catch(()=>({}));if(longResponse.ok&&longToken.access_token){td.access_token=longToken.access_token;td.expires_in=longToken.expires_in||td.expires_in;}}catch{}
+   }
    const profile=await getProfile(row.provider,td.access_token,env,db,row.instance_url||null);
    const linkedElsewhere=await db.prepare("SELECT id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id<>? LIMIT 1").bind(row.provider,profile.id,row.user_id).first();
    if(linkedElsewhere)return Response.redirect(url.origin+"/connect-accounts.html?error=linked_elsewhere",302);
@@ -522,7 +525,7 @@ export async function onRequest({request,env}){
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before accessing Twitch insights."},403);
    const accountId=String(url.searchParams.get("account_id")||"");
    if(!accountId)return json({error:"Choose a connected Twitch account."},400);
-   const row=await db.prepare("SELECT a.provider_user_id,a.username,a.display_name,t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='twitch'").bind(accountId,who.id).first();
+   const row=await db.prepare("SELECT a.id,a.provider_user_id,a.username,a.display_name,t.access_token_enc,t.refresh_token_enc,t.expires_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='twitch'").bind(accountId,who.id).first();
    if(!row)return json({error:"Connected Twitch account not found."},404);
    const access=await freshProviderAccessToken(db,env,"twitch",row.id,row),channelId=String(row.provider_user_id||"");
    if(!/^\d{1,30}$/.test(channelId))return json({error:"Twitch channel identity is invalid. Reconnect the account and try again."},409);
@@ -536,7 +539,7 @@ export async function onRequest({request,env}){
    if(owner||staff||user.role!=="USER")return json({error:"Facebook Page access is available only to standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before accessing Facebook Pages."},403);
    const accountId=String(url.searchParams.get("account_id")||"");
-   const row=await db.prepare("SELECT a.id,t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
+   const row=await db.prepare("SELECT a.id,t.access_token_enc,t.refresh_token_enc,t.expires_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
    if(!row)return json({error:"Connect a Facebook account first."},404);
    const access=await freshProviderAccessToken(db,env,"facebook",row.id,row);
    const response=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/me/accounts?fields=id,name,category,link,tasks&limit=100",{headers:{Authorization:"Bearer "+access}});
@@ -549,7 +552,7 @@ export async function onRequest({request,env}){
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before accessing Facebook insights."},403);
    const accountId=String(url.searchParams.get("account_id")||""),pageId=String(url.searchParams.get("page_id")||"");
    if(!accountId||!pageId)return json({error:"Facebook account and Page are required."},400);
-   const row=await db.prepare("SELECT t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
+   const row=await db.prepare("SELECT a.id,t.access_token_enc,t.refresh_token_enc,t.expires_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
    if(!row)return json({error:"Facebook account not found."},404);
    const userToken=await freshProviderAccessToken(db,env,"facebook",row.id,row);
    const pagesResponse=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/me/accounts?fields=id,access_token&limit=100",{headers:{Authorization:"Bearer "+userToken}});
@@ -578,7 +581,7 @@ export async function onRequest({request,env}){
      if(!channels.map(x=>String(x).toLowerCase()).includes("instagram"))return json({error:"Instagram is not selected as a channel for this campaign."},400);
      if(campaign.status!=="ACTIVE")return json({error:"Only active campaigns can publish social posts."},409);
     }
-    const row=await db.prepare("SELECT a.id,a.provider_user_id,a.username,t.access_token_enc,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='instagram'").bind(accountId,who.id).first();
+    const row=await db.prepare("SELECT a.id,a.provider_user_id,a.username,t.access_token_enc,t.refresh_token_enc,t.expires_at,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='instagram'").bind(accountId,who.id).first();
     if(!row)return json({error:"Connected Instagram account not found. Reconnect the account and try again."},404);
     const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean);
     if(!scopes.includes("instagram_basic")||!scopes.includes("instagram_content_publish"))return json({error:"This Instagram connection lacks publishing permissions. Disconnect and reconnect, then approve Instagram publishing access."},403);
@@ -617,7 +620,7 @@ export async function onRequest({request,env}){
    for(const row of rows.results||[]){if(!byAccount.has(row.account_id))byAccount.set(row.account_id,[]);byAccount.get(row.account_id).push(row);}
    const videos=[];
    for(const [accountId,items] of byAccount){
-    const account=await db.prepare("SELECT a.id,a.display_name,t.access_token_enc,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='youtube'").bind(accountId,who.id).first();
+    const account=await db.prepare("SELECT a.id,a.display_name,t.access_token_enc,t.refresh_token_enc,t.expires_at,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='youtube'").bind(accountId,who.id).first();
     if(!account){for(const item of items)videos.push({video_id:item.remote_post_id,title:item.message,post_url:item.post_url,status:"ACCOUNT_DISCONNECTED",publish_at:null});continue;}
     const scopes=String(account.scope||"").split(/[ ,]+/).filter(Boolean);
     if(!scopes.includes("https://www.googleapis.com/auth/youtube.readonly")){for(const item of items)videos.push({video_id:item.remote_post_id,title:item.message,post_url:item.post_url,status:"RECONNECT_REQUIRED",publish_at:null});continue;}
@@ -657,7 +660,7 @@ export async function onRequest({request,env}){
     if(!channels.map(x=>String(x).toLowerCase()).includes("youtube"))return json({error:"YouTube is not selected as a channel for this campaign."},400);
     if(campaign.status!=="ACTIVE")return json({error:"Only active campaigns can publish social posts."},409);
    }
-   const row=await db.prepare("SELECT t.access_token_enc,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='youtube'").bind(accountId,who.id).first();
+   const row=await db.prepare("SELECT a.id,t.access_token_enc,t.refresh_token_enc,t.expires_at,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='youtube'").bind(accountId,who.id).first();
    if(!row)return json({error:"Connected YouTube account not found."},404);
    const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean);
    if(!scopes.includes("https://www.googleapis.com/auth/youtube.upload"))return json({error:"Reconnect YouTube and approve the official youtube.upload permission before publishing."},403);
@@ -690,7 +693,7 @@ export async function onRequest({request,env}){
     if(!channels.map(x=>String(x).toLowerCase()).includes("facebook"))return json({error:"Facebook is not selected as a channel for this campaign."},400);
     if(campaign.status!=="ACTIVE")return json({error:"Only active campaigns can publish social posts."},409);
    }
-   const row=await db.prepare("SELECT t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
+   const row=await db.prepare("SELECT a.id,t.access_token_enc,t.refresh_token_enc,t.expires_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
    if(!row)return json({error:"Facebook account not found."},404);
    const userToken=await freshProviderAccessToken(db,env,"facebook",row.id,row);
    const pagesResponse=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/me/accounts?fields=id,access_token&limit=100",{headers:{Authorization:"Bearer "+userToken}});
@@ -874,7 +877,7 @@ export async function onRequest({request,env}){
    try{instance=new URL(instanceText)}catch{return json({error:"The connected Mastodon server address is invalid. Reconnect this account."},409)}
    const host=instance.hostname.toLowerCase(),hostParts=host.split("."),isIpv4=hostParts.length===4&&hostParts.every(part=>part!==""&&Number.isInteger(Number(part))&&Number(part)>=0&&Number(part)<=255);
    if(instance.protocol!=="https:"||!host.includes(".")||instance.username||instance.password||instance.port&&instance.port!=="443"||instance.pathname!=="/"||instance.search||instance.hash||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||isIpv4||host.includes(":"))return json({error:"The connected Mastodon server is not a supported public HTTPS host."},409);
-   const access=await freshProviderAccessToken(db,env,"mastodon",row.id,row);
+   const access=await unseal(row.access_token_enc,env);
    const response=await providerFetch(db,"mastodon",instance.origin+"/api/v1/statuses",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({status:statusText,visibility:"public"})});
    const result=await response.json().catch(()=>({}));
    if(!response.ok||!result.id||!result.url)return json({error:result.error||"Mastodon did not confirm that the status was published."},502);
