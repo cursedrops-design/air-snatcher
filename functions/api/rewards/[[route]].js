@@ -101,6 +101,16 @@ async function wallet(db,userId){
  const tx=await db.prepare("SELECT id,transaction_type,amount,balance_after,description,created_at FROM coin_transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 30").bind(userId).all();
  return {wallet:w,transactions:tx.results||[]};
 }
+async function notifyCreator(db,userId,title,message,category="UPDATE"){
+ await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+ const announcementId=id();
+ await db.batch([
+  db.prepare("INSERT INTO platform_announcements(id,title,message,category,created_by,recipient_count) VALUES (?,?,?,?,?,1)").bind(announcementId,title,message,category,userId),
+  db.prepare("INSERT INTO platform_notifications(id,user_id,announcement_id,title,message,category) VALUES (?,?,?,?,?,?)").bind(id(),userId,announcementId,title,message,category)
+ ]);
+}
+
 export async function onRequest({request,env}){
  const url=new URL(request.url),rawRoute=url.pathname.replace(/^\/api\/rewards\/?/,"").replace(/\/$/,""),ownerRoute=rawRoute.startsWith("owner/"),route=ownerRoute?rawRoute.replace(/^owner\//,"admin/"):rawRoute;
  try{
@@ -141,9 +151,9 @@ export async function onRequest({request,env}){
   }
   const publicCreator=route.match(/^creators\/([a-f0-9-]{36})$/i);
   if(publicCreator&&request.method==="GET"){
-   const creator=await db.prepare("SELECT p.user_id,u.display_name,p.headline,p.bio,p.niche,p.portfolio_url,p.website_url,p.verification_status,COALESCE(w.total_earned,0) AS total_earned,(SELECT COUNT(*) FROM reward_submissions s WHERE s.user_id=p.user_id AND s.status='VALID') AS verified_tasks FROM creator_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN coin_wallets w ON w.user_id=p.user_id WHERE p.user_id=? AND p.public_enabled=1 AND u.status='ACTIVE' AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(publicCreator[1]).first();
+   const creator=await db.prepare("SELECT p.user_id,u.display_name,p.headline,p.bio,p.niche,p.portfolio_url,p.website_url,p.show_social_accounts,p.verification_status,COALESCE(w.total_earned,0) AS total_earned,(SELECT COUNT(*) FROM reward_submissions s WHERE s.user_id=p.user_id AND s.status='VALID') AS verified_tasks FROM creator_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN coin_wallets w ON w.user_id=p.user_id WHERE p.user_id=? AND p.public_enabled=1 AND u.status='ACTIVE' AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(publicCreator[1]).first();
    if(!creator)return json({error:"Public creator profile not found."},404);
-   const accounts=await db.prepare("SELECT provider,username,display_name,profile_url FROM social_accounts WHERE user_id=? ORDER BY connected_at DESC LIMIT 10").bind(publicCreator[1]).all();
+   const accounts=Number(creator.show_social_accounts)!==0?await db.prepare("SELECT provider,username,display_name,profile_url FROM social_accounts WHERE user_id=? ORDER BY connected_at DESC LIMIT 10").bind(publicCreator[1]).all():{results:[]};
    return json({creator,accounts:accounts.results||[]});
   }
   if(route==="leaderboard"&&request.method==="GET"){
@@ -168,6 +178,8 @@ export async function onRequest({request,env}){
     db.prepare("INSERT INTO creator_verification_requests(id,user_id,proof_url,message) VALUES (?,?,?,?)").bind(requestId,user.id,proofUrl,message),
     db.prepare("INSERT INTO creator_profiles(user_id,verification_status) VALUES (?,'PENDING') ON CONFLICT(user_id) DO UPDATE SET verification_status='PENDING',updated_at=CURRENT_TIMESTAMP").bind(user.id)
    ]);
+   const owners=await db.prepare("SELECT user_id FROM primary_admins WHERE status='ACTIVE'").all();
+   for(const owner of owners.results||[])await notifyCreator(db,owner.user_id,"Creator verification needs review",(user.display_name||"A creator")+" submitted a verification request. Open the Primary Super Admin Creator Verification workspace to review the proof.","IMPORTANT");
    return json({success:true,request_id:requestId,status:"PENDING"},201);
   }
   if(route==="collaborations"&&request.method==="GET"){
@@ -187,6 +199,7 @@ export async function onRequest({request,env}){
    const duplicate=await db.prepare("SELECT id FROM creator_collaboration_requests WHERE sender_id=? AND recipient_id=? AND status='PENDING' LIMIT 1").bind(user.id,recipientId).first();
    if(duplicate)return json({error:"A collaboration request to this creator is already pending."},409);
    const requestId=id();await db.prepare("INSERT INTO creator_collaboration_requests(id,sender_id,recipient_id,title,message) VALUES (?,?,?,?,?)").bind(requestId,user.id,recipientId,title,message).run();
+   await notifyCreator(db,recipientId,"New creator collaboration invitation",(user.display_name||"A creator")+" invited you to collaborate: "+title,"UPDATE");
    return json({success:true,id:requestId,status:"PENDING"},201);
   }
   const collaboration=route.match(/^collaborations\/([a-f0-9-]{36})$/i);
@@ -197,7 +210,11 @@ export async function onRequest({request,env}){
    if(!row||row.status!=="PENDING")return json({error:"This collaboration request is no longer pending."},409);
    const allowed=status==="CANCELLED"?row.sender_id===user.id:row.recipient_id===user.id;
    if(!allowed)return json({error:"Only the invited creator can accept or decline; only the sender can cancel."},403);
-   await db.prepare("UPDATE creator_collaboration_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(status,row.id).run();
+   const changed=await db.prepare("UPDATE creator_collaboration_requests SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(status,row.id).run();
+   if(Number(changed.meta?.changes||0)!==1)return json({error:"This collaboration request changed. Refresh and try again."},409);
+   const recipient=status==="CANCELLED"?row.recipient_id:row.sender_id;
+   const statusText=status==="ACCEPTED"?"accepted":status==="DECLINED"?"declined":"cancelled";
+   await notifyCreator(db,recipient,"Collaboration request "+statusText,"A creator collaboration request was "+statusText+". Open Creator Hub → Collaborations for details.","UPDATE");
    return json({success:true,status});
   }
   if(route==="admin/verifications"&&request.method==="GET"){
@@ -218,6 +235,7 @@ export async function onRequest({request,env}){
     db.prepare("UPDATE creator_profiles SET verification_status=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(status==="APPROVED"?"VERIFIED":"UNVERIFIED",existing.user_id),
     db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(id(),who.id,"CREATOR_VERIFICATION_"+status,"CREATOR_VERIFICATION",requestId,JSON.stringify({user_id:existing.user_id,review_note:note}))
    ]);
+   await notifyCreator(db,existing.user_id,status==="APPROVED"?"Creator verification approved":"Creator verification needs an update",status==="APPROVED"?"Your creator verification was approved. Your public profile now displays the verified creator badge.":("Your creator verification request was not approved. Reviewer note: "+(note||"Please review your proof and submit an updated request.")),"IMPORTANT");
    return json({success:true,status});
   }
   if(route==="admin/wallet"&&request.method==="GET"){
