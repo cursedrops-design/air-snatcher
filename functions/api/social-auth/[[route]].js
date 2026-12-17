@@ -71,6 +71,7 @@ async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_policies (provider TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,daily_limit INTEGER NOT NULL DEFAULT 0,monthly_limit INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_usage (provider TEXT NOT NULL,window_type TEXT NOT NULL,window_key TEXT NOT NULL,used_units INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(provider,window_type,window_key))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_provider_pauses (provider TEXT PRIMARY KEY,paused_until INTEGER,pause_reason TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS social_api_rate_limit_state (provider TEXT PRIMARY KEY,remaining INTEGER NOT NULL,limit_value INTEGER,reset_at INTEGER,signal TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  for(const p of ["youtube","meta","twitch","bluesky","mastodon"]) await db.prepare("INSERT OR IGNORE INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit) VALUES (?,0,0,0)").bind(p).run();
  // Apply the official YouTube daily allocation once only; a later owner pause must never be overridden.
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_bootstrap (provider TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -119,23 +120,46 @@ async function checkProviderQuota(db,provider){
  return {allowed:true};
 }
 async function providerFetch(db,provider,url,options){
- const quotaKey=quotaProvider(provider);
+ const quotaKey=quotaProvider(provider),dynamic=["meta","twitch","mastodon"].includes(quotaKey);
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
- if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0))throw new Error("FREE_QUOTA_PAUSED: Verified free quota policy is not configured. This provider is safely paused.");
+ if(!p||Number(p.enabled)!==1)throw new Error("FREE_QUOTA_PAUSED: Provider is disabled until its official rate-limit policy is configured.");
+ if(!dynamic&&(Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0)))throw new Error("FREE_QUOTA_PAUSED: Verified free quota policy is not configured.");
  const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))throw new Error("FREE_QUOTA_PAUSED: "+pause.pause_reason);
  if(pause)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).run();
- const keys=quotaKeys(provider);
- for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
-  await db.prepare("INSERT OR IGNORE INTO social_api_quota_usage(provider,window_type,window_key,used_units) VALUES (?,?,?,0)").bind(quotaKey,kind,key).run();
-  const u=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(quotaKey,kind,key).first();
-  if(Number(u?.used_units||0)>=limit)throw new Error("FREE_QUOTA_PAUSED: Free "+kind+" quota exhausted. Requests will resume when this quota window resets.");
+ if(dynamic){
+  const state=await db.prepare("SELECT remaining,reset_at FROM social_api_rate_limit_state WHERE provider=?").bind(quotaKey).first();
+  if(state&&Number(state.remaining)<=0){
+   const reset=Number(state.reset_at||0);
+   if(reset>now)throw new Error("FREE_QUOTA_PAUSED: Official provider rate limit is exhausted until its reported reset.");
+   if(!reset)throw new Error("FREE_QUOTA_PAUSED: Rate-limit reset is unknown; provider remains safely paused.");
+   await db.prepare("DELETE FROM social_api_rate_limit_state WHERE provider=?").bind(quotaKey).run();
+  }
+  if(!state){
+   // One conservative discovery request is allowed to obtain the provider's official rate-limit headers.
+   const init=await db.prepare("INSERT OR IGNORE INTO social_api_rate_limit_state(provider,remaining,limit_value,reset_at,signal) VALUES (?,0,NULL,NULL,'awaiting_first_official_header')").bind(quotaKey).run();
+   if(!(init.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Another request is discovering the official rate-limit signal. Retry after its response.");
+  }else{
+   const reserved=await db.prepare("UPDATE social_api_rate_limit_state SET remaining=remaining-1,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND remaining>0 AND (reset_at IS NULL OR reset_at>?)").bind(quotaKey,now).run();
+   if(!(reserved.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Provider rate-limit budget is exhausted or its reset is unconfirmed.");
+  }
+ }else{
+  const keys=quotaKeys(provider);
+  for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
+   await db.prepare("INSERT OR IGNORE INTO social_api_quota_usage(provider,window_type,window_key,used_units) VALUES (?,?,?,0)").bind(quotaKey,kind,key).run();
+   const u=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(quotaKey,kind,key).first();
+   if(Number(u?.used_units||0)>=limit)throw new Error("FREE_QUOTA_PAUSED: Free "+kind+" quota exhausted.");
+  }
+  for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
+   const u=await db.prepare("UPDATE social_api_quota_usage SET used_units=used_units+1,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND window_type=? AND window_key=? AND used_units<?").bind(quotaKey,kind,key,limit).run();
+   if(!(u.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Free quota reached. Requests are paused.");
+  }
  }
- for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
-  const u=await db.prepare("UPDATE social_api_quota_usage SET used_units=used_units+1,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND window_type=? AND window_key=? AND used_units<?").bind(quotaKey,kind,key,limit).run();
-  if(!(u.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Free quota reached. Requests are paused.");
+ let response;
+ try{response=await fetch(url,options)}catch(e){
+  if(dynamic)await db.prepare("UPDATE social_api_rate_limit_state SET remaining=0,reset_at=NULL,signal='network_error_reset_unknown',updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(quotaKey).run();
+  throw e;
  }
- const response=await fetch(url,options);
  let pauseUntil=null,pauseReason="";
  const retry=response.headers.get("Retry-After");
  if(response.status===429){
@@ -145,22 +169,34 @@ async function providerFetch(db,provider,url,options){
  }
  const remainingRaw=response.headers.get("Ratelimit-Remaining")??response.headers.get("X-Ratelimit-Remaining");
  const resetRaw=response.headers.get("Ratelimit-Reset")??response.headers.get("X-Ratelimit-Reset");
- const remaining=remainingRaw===null?null:Number(remainingRaw),reset=resetRaw===null?null:Number(resetRaw);
- if(remaining!==null&&Number.isFinite(remaining)&&remaining<=0){
-  if(provider==="mastodon"&&reset!==null&&Number.isFinite(reset)&&reset>0)pauseUntil=reset>now?Math.min(reset,now+2592000):now+Math.min(2592000,reset);
-  else if(reset!==null&&Number.isFinite(reset)&&reset>now)pauseUntil=Math.min(reset,now+2592000);
-  pauseReason="Provider rate-limit remaining reached zero. "+(pauseUntil?"Paused until the provider reset time.":"Paused because reset time was not confirmed.");
+ const remaining=remainingRaw===null?null:Number(remainingRaw);
+ let reset=resetRaw===null?null:Number(resetRaw);
+ if(resetRaw&&(!Number.isFinite(reset)||reset<=0)){const parsed=Date.parse(resetRaw);reset=Number.isFinite(parsed)?Math.floor(parsed/1000):null;}
+ if(dynamic){
+  if(quotaKey==="meta"){
+   const appUsage=response.headers.get("X-App-Usage"),businessUsage=response.headers.get("X-Business-Use-Case-Usage");
+   let peak=-1;
+   for(const raw of [appUsage,businessUsage])if(raw){try{const parsed=JSON.parse(raw),items=Array.isArray(parsed)?parsed:Object.values(parsed).flat();for(const item of items){if(item&&typeof item==="object")peak=Math.max(peak,Number(item.call_count||0),Number(item.total_time||0),Number(item.total_cputime||0));}}catch{}}
+   if(peak<0){pauseUntil=null;pauseReason="Meta did not return an official usage/reset signal. Paused until a verifiable Meta usage signal is available.";}
+   else if(peak>=90){pauseUntil=null;pauseReason="Meta usage reached the 90% safety threshold. Paused until official usage is verified below the threshold.";}
+   else await db.prepare("UPDATE social_api_rate_limit_state SET remaining=1,limit_value=100,reset_at=NULL,signal='meta_usage_percent',updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(quotaKey).run();
+  }else if(remaining!==null&&Number.isFinite(remaining)&&reset!==null&&Number.isFinite(reset)){
+   await db.prepare("UPDATE social_api_rate_limit_state SET remaining=?,limit_value=?,reset_at=?,signal='official_rate_limit_headers',updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(Math.max(0,Math.floor(remaining)),response.headers.get("Ratelimit-Limit")||response.headers.get("X-RateLimit-Limit")?Number(response.headers.get("Ratelimit-Limit")||response.headers.get("X-RateLimit-Limit")):null,reset,quotaKey).run();
+   if(remaining<=0){pauseUntil=reset>now?Math.min(reset,now+2592000):null;pauseReason="Provider rate-limit remaining reached zero. "+(pauseUntil?"Paused until the official reset time.":"Paused because reset time is not confirmed.");}
+  }else{
+   pauseUntil=null;pauseReason="Provider did not return the official rate-limit remaining/reset headers. Paused fail-closed.";
+   await db.prepare("UPDATE social_api_rate_limit_state SET remaining=0,reset_at=NULL,signal='missing_official_rate_limit_headers',updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(quotaKey).run();
+  }
  }
- const metaUsage=response.headers.get("X-App-Usage");
- if(provider==="facebook"||provider==="instagram"){
-  if(metaUsage){try{const m=JSON.parse(metaUsage);if(Math.max(Number(m.call_count||0),Number(m.total_time||0),Number(m.total_cputime||0))>=90){pauseUntil=null;pauseReason="Meta app usage reached the 90% safety threshold. Paused until the official usage window is verified clear.";}}catch{}}
-  if(!response.ok){try{const body=await response.clone().json(),code=Number(body.error?.code);if(code===4||code===17){pauseUntil=null;pauseReason="Meta returned a documented app/user rate-limit error. Paused until the official usage window is verified clear.";}}catch{}}
+ if(!dynamic&&remaining!==null&&Number.isFinite(remaining)&&remaining<=0){
+  if(reset!==null&&Number.isFinite(reset)&&reset>now)pauseUntil=Math.min(reset,now+2592000);
+  pauseReason="Provider rate-limit remaining reached zero. "+(pauseUntil?"Paused until the provider reset time.":"Paused because reset time was not confirmed.");
  }
  if(provider==="youtube"&&response.status===403){try{const body=await response.clone().json();const reasons=(body.error?.errors||[]).map(x=>x.reason);if(reasons.includes("quotaExceeded")||reasons.includes("dailyLimitExceeded")){pauseUntil=nextPacificMidnight();pauseReason="YouTube free daily quota exhausted. Paused until the official midnight Pacific Time quota reset.";}else if(reasons.includes("rateLimitExceeded")||reasons.includes("userRateLimitExceeded")){pauseUntil=nextPacificMidnight();pauseReason="YouTube rate limit reached. Paused until the next official midnight Pacific Time quota window.";}}catch{}}
  if(pauseReason){
   const pauseUpdate=await db.prepare("UPDATE social_api_provider_pauses SET paused_until=?,pause_reason=?,updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(pauseUntil,pauseReason,quotaKey).run();
   if(!(pauseUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP)").bind(quotaKey,pauseUntil,pauseReason).run();
-  throw new Error("FREE_QUOTA_PAUSED: "+pauseReason)
+  throw new Error("FREE_QUOTA_PAUSED: "+pauseReason);
  }
  return response;
 }
@@ -289,9 +325,13 @@ export async function onRequest({request,env}){
     if(provider==="youtube"){
      if(daily>10000||monthly!==0)return json({error:"YouTube is limited to its official 10,000-unit daily allocation; a monthly cap is not applicable."},400);
      if(enabled&&daily===0)return json({error:"Set a positive daily safety cap before enabling YouTube requests."},400);
+    }else if(provider==="meta"||provider==="twitch"||provider==="mastodon"){
+     if(daily!==0||monthly!==0)return json({error:"These providers use official response rate-limit signals, not invented daily or monthly caps. Keep both numeric caps at zero."},400);
+     if(enabled&&provider==="meta"&&body?.meta_signal_acknowledged!==true)return json({error:"Meta must remain paused until its official usage headers have been observed and validated."},409);
+     if(body?.clear_pause===true)return json({error:"Rate-limit pauses clear only after a confirmed provider reset or verified usage recovery."},409);
     }else{
-     if(enabled||daily!==0||monthly!==0)return json({error:"This provider must remain paused until its official free-usage and reset signals are verified and enforced. Invented caps cannot enable API requests."},409);
-     if(body?.clear_pause===true)return json({error:"This provider has no verified reset workflow yet. Its pause cannot be cleared manually."},409);
+     if(enabled||daily!==0||monthly!==0)return json({error:"Bluesky remains disabled until its OAuth implementation and rate-limit enforcement are complete."},409);
+     if(body?.clear_pause===true)return json({error:"Bluesky OAuth is not implemented yet."},409);
     }
     const policyUpdate=await db.prepare("UPDATE social_api_quota_policies SET enabled=?,daily_limit=?,monthly_limit=?,updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(enabled,daily,monthly,provider).run();
     if(!(policyUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)").bind(provider,enabled,daily,monthly).run();
@@ -309,7 +349,7 @@ export async function onRequest({request,env}){
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
    const rows=await db.prepare("SELECT a.id,a.provider,a.provider_user_id,a.username,a.display_name,a.profile_url,a.connected_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
    const quotaPolicies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all();
-   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&Number(q?.daily_limit)>0&&(quotaKey==="youtube"||Number(q?.monthly_limit)>0),connected:(rows.results||[]).filter(x=>x.provider===p)}});
+   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["meta","twitch","mastodon"].includes(quotaKey)),connected:(rows.results||[]).filter(x=>x.provider===p)}});
    return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:rows.results?.length||0,connected:rows.results||[],providers,privileged:!!owner||!!staff});
   }
   if(action==="start"&&request.method==="POST"){
