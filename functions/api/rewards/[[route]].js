@@ -1,5 +1,5 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
-const platforms=["YouTube","Facebook","Instagram","Twitch","Mastodon"];
+const platforms=["YouTube","Facebook","Instagram","Bluesky","Twitch","Mastodon"];
 const categories=["FOLLOW","LIKE","COMMENT","SHARE"];
 const now=()=>new Date().toISOString();
 const id=()=>crypto.randomUUID();
@@ -84,7 +84,7 @@ async function ownerAllowed(db,userId){const row=await db.prepare("SELECT user_i
 function safeDestination(platform,value){
  let u;try{u=new URL(value)}catch{return false}
  if(u.protocol!=="https:"||u.username||u.password)return false;
- const hosts={YouTube:["youtube.com","youtu.be"],Facebook:["facebook.com","fb.com"],Instagram:["instagram.com"],Twitch:["twitch.tv"]};
+ const hosts={YouTube:["youtube.com","youtu.be"],Facebook:["facebook.com","fb.com"],Instagram:["instagram.com"],Bluesky:["bsky.app"],Twitch:["twitch.tv"]};
  if(platform==="Mastodon")return true;
  return (hosts[platform]||[]).some(h=>u.hostname===h||u.hostname.endsWith("."+h));
 }
@@ -122,7 +122,7 @@ export async function onRequest({request,env}){
   }
   if(route==="tasks"&&request.method==="GET"){
    const today=new Date().toISOString().slice(0,10);
-   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,c.id AS campaign_id,c.name AS campaign_name,c.objective AS campaign_objective,c.tier AS campaign_tier,CASE WHEN s.id IS NULL THEN 'AVAILABLE' WHEN s.session_state='EXPIRED' THEN 'EXPIRED' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at,s.session_state,CASE WHEN t.campaign_id IS NULL THEN NULL ELSE MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) END AS campaign_budget_available FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=t.campaign_id LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 AND lower(t.platform) IN ('youtube','facebook','instagram','twitch','mastodon') AND EXISTS (SELECT 1 FROM social_accounts sa JOIN social_oauth_tokens st ON st.account_id=sa.id WHERE sa.user_id=? AND lower(sa.provider)=lower(t.platform)) AND (t.campaign_id IS NULL OR (c.status='ACTIVE' AND (c.start_date IS NULL OR c.start_date<=?) AND (c.end_date IS NULL OR c.end_date>=?) AND (s.id IS NOT NULL OR COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)>=t.reward_coins))) ORDER BY t.created_at DESC").bind(user.id,user.id,today,today).all();
+   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,c.id AS campaign_id,c.name AS campaign_name,c.objective AS campaign_objective,c.tier AS campaign_tier,CASE WHEN s.id IS NULL THEN 'AVAILABLE' WHEN s.session_state='EXPIRED' THEN 'EXPIRED' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at,s.session_state,CASE WHEN t.campaign_id IS NULL THEN NULL ELSE MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) END AS campaign_budget_available FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=t.campaign_id LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 AND lower(t.platform) IN ('youtube','facebook','instagram','bluesky','twitch','mastodon') AND EXISTS (SELECT 1 FROM social_accounts sa JOIN social_oauth_tokens st ON st.account_id=sa.id WHERE sa.user_id=? AND lower(sa.provider)=lower(t.platform)) AND (t.campaign_id IS NULL OR (c.status='ACTIVE' AND (c.start_date IS NULL OR c.start_date<=?) AND (c.end_date IS NULL OR c.end_date>=?) AND (s.id IS NOT NULL OR COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)>=t.reward_coins))) ORDER BY t.created_at DESC").bind(user.id,user.id,today,today).all();
    const settings=await db.prepare("SELECT category,display_name,active,default_timer_seconds FROM reward_category_settings").all();
    return json({tasks:rows.results||[],categories:settings.results||[]});
   }
