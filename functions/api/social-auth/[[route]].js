@@ -95,7 +95,7 @@ async function pauseBlueskyForRateLimit(db,response,activity){
 
 function providerConfig(p,env,redirect){
  const cfg={
- youtube:{id:env.GOOGLE_CLIENT_ID,secret:env.GOOGLE_CLIENT_SECRET,auth:"https://accounts.google.com/o/oauth2/v2/auth",token:"https://oauth2.googleapis.com/token",scope:"openid email https://www.googleapis.com/auth/youtube.readonly",pkce:true},
+ youtube:{id:env.GOOGLE_CLIENT_ID,secret:env.GOOGLE_CLIENT_SECRET,auth:"https://accounts.google.com/o/oauth2/v2/auth",token:"https://oauth2.googleapis.com/token",scope:"openid email https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload",pkce:true},
  facebook:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,pages_read_engagement,read_insights,pages_manage_posts",pkce:false},
  instagram:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish",pkce:false},
 
@@ -130,8 +130,9 @@ async function checkProviderQuota(db,provider){
  }
  return {allowed:true};
 }
-async function providerFetch(db,provider,url,options){
+async function providerFetch(db,provider,url,options,quotaUnits=1){
  const quotaKey=quotaProvider(provider),dynamic=["meta","twitch","mastodon"].includes(quotaKey);
+ if(!Number.isInteger(quotaUnits)||quotaUnits<0||(provider!=="youtube"&&quotaUnits!==1))throw new Error("Invalid provider quota reservation.");
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
  if(!p||Number(p.enabled)!==1)throw new Error("FREE_QUOTA_PAUSED: Provider is disabled until its official rate-limit policy is configured.");
  if(!dynamic&&(Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0)))throw new Error("FREE_QUOTA_PAUSED: Verified free quota policy is not configured.");
@@ -159,10 +160,10 @@ async function providerFetch(db,provider,url,options){
   for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
    await db.prepare("INSERT OR IGNORE INTO social_api_quota_usage(provider,window_type,window_key,used_units) VALUES (?,?,?,0)").bind(quotaKey,kind,key).run();
    const u=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(quotaKey,kind,key).first();
-   if(Number(u?.used_units||0)>=limit)throw new Error("FREE_QUOTA_PAUSED: Free "+kind+" quota exhausted.");
+   if(Number(u?.used_units||0)+quotaUnits>limit)throw new Error("FREE_QUOTA_PAUSED: YouTube free quota does not have enough units for this operation.");
   }
   for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
-   const u=await db.prepare("UPDATE social_api_quota_usage SET used_units=used_units+1,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND window_type=? AND window_key=? AND used_units<?").bind(quotaKey,kind,key,limit).run();
+   const u=await db.prepare("UPDATE social_api_quota_usage SET used_units=used_units+?,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND window_type=? AND window_key=? AND used_units+?<=?").bind(quotaUnits,quotaKey,kind,key,quotaUnits,limit).run();
    if(!(u.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Free quota reached. Requests are paused.");
   }
  }
@@ -335,6 +336,42 @@ export async function onRequest({request,env}){
     return json({published:true,post_id:String(published.id),post_url:permalink||null},201);
    }
 
+
+  if(action==="youtube"&&parts[1]==="publish"&&request.method==="POST"){
+   if(owner||staff||user.role!=="USER")return json({error:"YouTube publishing is available only to standard User accounts."},403);
+   const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
+   const form=await request.formData(),accountId=String(form.get("account_id")||""),title=String(form.get("title")||"").trim(),description=String(form.get("description")||"").trim(),privacy=String(form.get("privacy")||"unlisted"),campaignId=String(form.get("campaign_id")||""),file=form.get("video");
+   if(!accountId||!title||title.length>100||description.length>5000)return json({error:"Choose a YouTube account and enter a title (up to 100 characters) and description (up to 5,000 characters)."},400);
+   if(!["private","unlisted","public"].includes(privacy))return json({error:"Choose a valid YouTube privacy setting."},400);
+   if(!file||typeof file.arrayBuffer!=="function"||!String(file.type||"").startsWith("video/"))return json({error:"Choose a supported video file."},400);
+   if(file.size<1||file.size>50*1024*1024)return json({error:"Video files must be between 1 byte and 50 MB for this upload workspace."},413);
+   if(campaignId){
+    const campaign=await db.prepare("SELECT id,channels_json,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,who.id).first();
+    if(!campaign)return json({error:"Campaign not found."},404);
+    let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
+    if(!channels.map(x=>String(x).toLowerCase()).includes("youtube"))return json({error:"YouTube is not selected as a channel for this campaign."},400);
+    if(campaign.status!=="ACTIVE")return json({error:"Only active campaigns can publish social posts."},409);
+   }
+   const row=await db.prepare("SELECT t.access_token_enc,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='youtube'").bind(accountId,who.id).first();
+   if(!row)return json({error:"Connected YouTube account not found."},404);
+   const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean);
+   if(!scopes.includes("https://www.googleapis.com/auth/youtube.upload"))return json({error:"Reconnect YouTube and approve the official youtube.upload permission before publishing."},403);
+   const access=await unseal(row.access_token_enc,env);
+   const metadata={snippet:{title,description,categoryId:"22"},status:{privacyStatus:privacy}};
+   // YouTube videos.insert has an official 1,600-unit quota cost. Reserve the full cost before upload.
+   const initiation=await providerFetch(db,"youtube","https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json","X-Upload-Content-Type":file.type,"X-Upload-Content-Length":String(file.size)},body:JSON.stringify(metadata)},1600);
+   const uploadUrl=initiation.headers.get("Location");
+   if(!initiation.ok||!uploadUrl)return json({error:"YouTube did not provide a resumable upload session."},502);
+   let safeUploadUrl;try{safeUploadUrl=new URL(uploadUrl);if(safeUploadUrl.protocol!=="https:"||safeUploadUrl.origin!=="https://www.googleapis.com")throw Error()}catch{return json({error:"YouTube returned an invalid upload session."},502)}
+   const bytes=await file.arrayBuffer();
+   const uploaded=await providerFetch(db,"youtube",safeUploadUrl.toString(),{method:"PUT",headers:{Authorization:"Bearer "+access,"Content-Type":file.type},body:bytes},0);
+   const result=await uploaded.json().catch(()=>({}));
+   if(!uploaded.ok||!result.id)return json({error:result.error?.message||"YouTube did not confirm that the video was uploaded."},502);
+   const postUrl="https://www.youtube.com/watch?v="+encodeURIComponent(result.id);
+   await db.prepare("CREATE TABLE IF NOT EXISTS campaign_social_posts (id TEXT PRIMARY KEY,campaign_id TEXT,owner_id TEXT NOT NULL,platform TEXT NOT NULL,account_id TEXT NOT NULL,remote_post_id TEXT NOT NULL,post_url TEXT NOT NULL DEFAULT '',message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("INSERT INTO campaign_social_posts(id,campaign_id,owner_id,platform,account_id,remote_post_id,post_url,message,status) VALUES (?,?,?,?,?,?,?,?, 'PUBLISHED')").bind(crypto.randomUUID(),campaignId||null,who.id,"youtube",accountId,String(result.id),postUrl,title).run();
+   return json({published:true,video_id:String(result.id),post_url:postUrl,privacy_status:privacy},201);
+  }
   if(action==="facebook"&&parts[1]==="publish"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Facebook publishing is available only to standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
