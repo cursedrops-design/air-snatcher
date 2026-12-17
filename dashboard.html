@@ -233,7 +233,7 @@ window.addEventListener("popstate",syncWorkspaceRoute);
 const ownerView=new URLSearchParams(location.search).get("owner_view")==="1";let auth,activeCampaign=null;
 $("signOut").onclick=async()=>{if(auth){await signOut(auth);location.replace("/login.html")}};
 function notice(msg,error=false){$("notice").textContent=msg;$("notice").className="panel p-4 text-sm mb-6 "+(error?"text-red-700 bg-red-50":"text-stone-600")}
-async function api(path,opts={}){const u=auth.currentUser;if(!u)throw Error("Please sign in again.");const token=await u.getIdToken(),headers={Authorization:"Bearer "+token,Accept:"application/json"};if(!(opts.body instanceof FormData))headers["Content-Type"]="application/json";const r=await fetch(path,{...opts,headers:{...headers,...opts.headers}});const d=await r.json().catch(()=>({error:"Invalid server response."}));if(!r.ok)throw Error(d.error||"Request failed.");return d}
+async function api(path,opts={}){const u=auth.currentUser;if(!u)throw Error("Please sign in again.");const token=await u.getIdToken(),headers={Authorization:"Bearer "+token,Accept:"application/json"};if(!(opts.body instanceof FormData))headers["Content-Type"]="application/json";const r=await fetch(path,{...opts,headers:{...headers,...opts.headers}});const d=await r.json().catch(()=>({error:"Invalid server response."}));if(!r.ok){const error=Error(d.error||"Request failed.");error.code=d.code||"";error.details=d;throw error}return d}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function loadUserNotifications(){
  const list=$("userNotificationsList"),count=$("userNotificationCount");if(!list)return;
@@ -707,7 +707,7 @@ $("scheduledPublishAt")?.addEventListener("focus",setScheduledPublishMinimum);
 ["scheduleCampaignSelect","scheduledPublishAt","scheduleRepeat","scheduleRepeatCount"].forEach(id=>$(id)?.addEventListener("change",renderCampaignSchedulePreview));
 $("scheduleStatusFilter")?.addEventListener("change",()=>loadScheduledPosts(true));
 $("scheduleCampaignFilter")?.addEventListener("change",()=>{selectedScheduleIds.clear();updateBulkSelectionUI();loadScheduledPosts(true)});
-$("multiAccountCampaign")?.addEventListener("change",()=>{if($("scheduleCampaignSelect")&&!$("scheduleCampaignSelect").value)$("scheduleCampaignSelect").value=$("multiAccountCampaign").value});
+$("multiAccountCampaign")?.addEventListener("change",()=>{if($("scheduleCampaignSelect")&&!$("scheduleCampaignSelect").value)$("scheduleCampaignSelect").value=$("multiAccountCampaign").value;renderCampaignSchedulePreview()});
 $("scheduledPublishingForm")?.addEventListener("submit",async event=>{
  event.preventDefault();const button=$("scheduledPublishButton"),status=$("scheduledPublishNotice");
  const targets=[...$("multiAccountTargets").querySelectorAll('input[type="checkbox"]:checked')].map(check=>({provider:check.dataset.provider,account_id:check.dataset.accountId,page_id:$("multiAccountTargets").querySelector('select[data-page-for="'+CSS.escape(check.dataset.accountId)+'"]')?.value||""}));
