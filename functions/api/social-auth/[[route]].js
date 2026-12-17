@@ -2,6 +2,28 @@ const PROVIDERS=["youtube","facebook","instagram","twitch","bluesky","mastodon"]
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const enc=s=>new TextEncoder().encode(s);
 const b64url=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+function constantTimeTextEqual(left,right){
+ const a=enc(String(left||"")),b=enc(String(right||""));let diff=a.length^b.length;
+ const size=Math.max(a.length,b.length);
+ for(let i=0;i<size;i++)diff|=(a[i%Math.max(1,a.length)]||0)^(b[i%Math.max(1,b.length)]||0);
+ return diff===0;
+}
+async function createFirebaseUserIdToken(uid,env){
+ const email=String(env.FIREBASE_SERVICE_ACCOUNT_EMAIL||"").trim(),pem=String(env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY||"").replace(/\\\\n/g,"\\n");
+ if(!email||!pem.includes("BEGIN PRIVATE KEY")||!env.FIREBASE_API_KEY)throw new Error("SCHEDULER_FIREBASE_CREDENTIALS_MISSING");
+ const raw=pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\\\s/g,"");
+ const der=Uint8Array.from(atob(raw),ch=>ch.charCodeAt(0));
+ const key=await crypto.subtle.importKey("pkcs8",der,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
+ const now=Math.floor(Date.now()/1000);
+ const header=b64url(enc(JSON.stringify({alg:"RS256",typ:"JWT"})));
+ const claims=b64url(enc(JSON.stringify({iss:email,sub:email,aud:"https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",iat:now,exp:now+3600,uid:String(uid)})));
+ const input=header+"."+claims,signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,enc(input));
+ const customToken=input+"."+b64url(signature);
+ const response=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key="+encodeURIComponent(env.FIREBASE_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:customToken,returnSecureToken:true})});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok||!result.idToken)throw new Error("SCHEDULER_FIREBASE_TOKEN_EXCHANGE_FAILED");
+ return result.idToken;
+}
 async function identity(request,env){
  const h=request.headers.get("Authorization")||"";if(!h.startsWith("Bearer "))throw new Error("AUTH_REQUIRED");
  const token=h.slice(7),key=env.FIREBASE_API_KEY,project=env.FIREBASE_PROJECT_ID;if(!key||!project)throw new Error("AUTH_UNAVAILABLE");
@@ -66,7 +88,12 @@ async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS social_oauth_tokens (account_id TEXT PRIMARY KEY REFERENCES social_accounts(id) ON DELETE CASCADE,access_token_enc TEXT NOT NULL,refresh_token_enc TEXT,expires_at INTEGER,scope TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_history (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,provider TEXT NOT NULL,account_id TEXT NOT NULL,account_name TEXT NOT NULL DEFAULT '',published INTEGER NOT NULL DEFAULT 0,post_url TEXT,error TEXT,http_status INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_publish_history_user_created ON social_publish_history(user_id,created_at DESC)").run();
-  await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_schedules (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,targets_json TEXT NOT NULL,payload_json TEXT NOT NULL,scheduled_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'QUEUED' CHECK(status IN ('QUEUED','CANCELLED','PROCESSING','PUBLISHED','PARTIAL','FAILED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_schedules (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,targets_json TEXT NOT NULL,payload_json TEXT NOT NULL,scheduled_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'QUEUED' CHECK(status IN ('QUEUED','CANCELLED','PROCESSING','PUBLISHED','PARTIAL','FAILED')),attempts INTEGER NOT NULL DEFAULT 0,last_error TEXT,finished_at TEXT,lease_until INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  const scheduleInfo=await db.prepare("PRAGMA table_info(social_publish_schedules)").all();
+  const scheduleColumns=new Set((scheduleInfo.results||[]).map(column=>column.name));
+  for(const [name,definition] of [["attempts","INTEGER NOT NULL DEFAULT 0"],["last_error","TEXT"],["finished_at","TEXT"],["lease_until","INTEGER"]]){
+   if(!scheduleColumns.has(name)){try{await db.prepare("ALTER TABLE social_publish_schedules ADD COLUMN "+name+" "+definition).run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}}
+  }
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_publish_schedules_due ON social_publish_schedules(status,scheduled_at)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_publish_schedules_user ON social_publish_schedules(user_id,scheduled_at DESC)").run();
  // Preserve every legacy social account and token. OAuth persistence below uses explicit
@@ -257,6 +284,38 @@ export async function onRequest({request,env}){
    const tokenUpdate=await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=COALESCE(?,refresh_token_enc),expires_at=?,scope=?,updated_at=CURRENT_TIMESTAMP WHERE account_id=?").bind(accessEnc,refreshEnc,expires,tokenScope,id).run();
    if(!(tokenUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_oauth_tokens (account_id,access_token_enc,refresh_token_enc,expires_at,scope,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(id,accessEnc,refreshEnc,expires,tokenScope).run();
    return Response.redirect(url.origin+"/connect-accounts.html?connected="+encodeURIComponent(row.provider),302);
+  }
+  if(action==="scheduler"&&parts[1]==="run"&&request.method==="POST"){
+   const configured=String(env.CAMPAIGN_SCHEDULER_SECRET||"");
+   const supplied=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
+   if(configured.length<32)return json({error:"Campaign scheduler secret is not configured."},503);
+   if(!constantTimeTextEqual(supplied,configured))return json({error:"Scheduler authentication failed."},401);
+   if(!env.FIREBASE_SERVICE_ACCOUNT_EMAIL||!env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY)return json({error:"Firebase service-account credentials are not configured for scheduled publishing."},503);
+   const nowIso=new Date().toISOString(),due=await db.prepare("SELECT id,user_id,targets_json,payload_json,scheduled_at FROM social_publish_schedules WHERE status='QUEUED' AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 3").bind(nowIso).all();
+   const results=[];
+   for(const job of due.results||[]){
+    const claim=await db.prepare("UPDATE social_publish_schedules SET status='PROCESSING',attempts=attempts+1,lease_until=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='QUEUED'").bind(Math.floor(Date.now()/1000)+240,job.id).run();
+    if(!(claim.meta?.changes>0))continue;
+    try{
+     const accountUser=await db.prepare("SELECT id,status,role FROM users WHERE id=?").bind(job.user_id).first();
+     if(!accountUser||accountUser.status!=="ACTIVE"||accountUser.role!=="USER")throw new Error("The scheduled post owner is no longer an active User account.");
+     const idToken=await createFirebaseUserIdToken(job.user_id,env),targets=JSON.parse(job.targets_json||"[]"),payload=JSON.parse(job.payload_json||"{}");
+     const form=new FormData();form.set("targets",JSON.stringify(targets));form.set("payload",JSON.stringify(payload));
+     const internalRequest=new Request(new URL("/api/social-auth/campaign/publish-all",url.origin),{method:"POST",headers:{Authorization:"Bearer "+idToken},body:form});
+     const publishResponse=await onRequest({request:internalRequest,env});
+     const outcome=await publishResponse.json().catch(()=>({error:"Publishing returned an unreadable response."}));
+     const total=Number(outcome.total_count||targets.length),success=Number(outcome.success_count||0);
+     const status=publishResponse.ok&&success===total&&total>0?"PUBLISHED":publishResponse.ok&&success>0?"PARTIAL":"FAILED";
+     const errors=(outcome.results||[]).filter(item=>!item.published).map(item=>String(item.error||"Publishing failed.")).slice(0,5).join("; ");
+     await db.prepare("UPDATE social_publish_schedules SET status=?,last_error=?,finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(status,errors||(!publishResponse.ok?String(outcome.error||"Scheduled publishing failed.").slice(0,1000):null),job.id).run();
+     results.push({id:job.id,status,success_count:success,total_count:total});
+    }catch(error){
+     const message=String(error?.message||"Scheduled publishing failed.").slice(0,1000);
+     await db.prepare("UPDATE social_publish_schedules SET status='FAILED',last_error=?,finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(message,job.id).run();
+     results.push({id:job.id,status:"FAILED",error:message});
+    }
+   }
+   return json({ok:true,processed:results.length,results});
   }
   const who=await identity(request,env);
   if(!who.emailVerified && action!=="policy")return json({error:"Please verify your email address before connecting social accounts or accessing this service.",code:"EMAIL_VERIFICATION_REQUIRED"},403);
