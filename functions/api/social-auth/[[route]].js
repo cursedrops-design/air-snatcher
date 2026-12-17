@@ -455,7 +455,7 @@ export async function onRequest({request,env}){
    const body=await request.json().catch(()=>null),accountId=String(body?.account_id||""),message=String(body?.message||"").trim(),link=String(body?.link||"").trim(),campaignId=String(body?.campaign_id||"");
    if(!accountId||!message)return json({error:"Choose a connected Mastodon account and enter a post message."},400);
    if(link){try{const u=new URL(link);if(u.protocol!=="https:"||u.username||u.password||u.href.length>2048)throw Error()}catch{return json({error:"Link must be a valid public HTTPS URL."},400)}}
-   const statusText=message+(link?"\\n"+link:"");
+   const statusText=message+(link?String.fromCharCode(10)+link:"");
    if(statusText.length>500)return json({error:"Mastodon post must be 500 characters or fewer, including its link."},400);
    if(campaignId){
     const campaign=await db.prepare("SELECT id,channels_json,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,who.id).first();
@@ -470,8 +470,8 @@ export async function onRequest({request,env}){
    if(!scopes.includes("write:statuses"))return json({error:"This Mastodon connection does not have write:statuses permission. Disconnect and reconnect it to approve publishing."},403);
    const instanceText=String(row.provider_user_id||"").split("#")[0];let instance;
    try{instance=new URL(instanceText)}catch{return json({error:"The connected Mastodon server address is invalid. Reconnect this account."},409)}
-   const host=instance.hostname.toLowerCase();
-   if(instance.protocol!=="https:"||!host.includes(".")||instance.username||instance.password||instance.port&&instance.port!=="443"||instance.pathname!=="/"||instance.search||instance.hash||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||/^\\d{1,3}(\\.\\d{1,3}){3}$/.test(host)||host.includes(":"))return json({error:"The connected Mastodon server is not a supported public HTTPS host."},409);
+   const host=instance.hostname.toLowerCase(),hostParts=host.split("."),isIpv4=hostParts.length===4&&hostParts.every(part=>part!==""&&Number.isInteger(Number(part))&&Number(part)>=0&&Number(part)<=255);
+   if(instance.protocol!=="https:"||!host.includes(".")||instance.username||instance.password||instance.port&&instance.port!=="443"||instance.pathname!=="/"||instance.search||instance.hash||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||isIpv4||host.includes(":"))return json({error:"The connected Mastodon server is not a supported public HTTPS host."},409);
    const access=await unseal(row.access_token_enc,env);
    const response=await providerFetch(db,"mastodon",instance.origin+"/api/v1/statuses",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({status:statusText,visibility:"public"})});
    const result=await response.json().catch(()=>({}));
