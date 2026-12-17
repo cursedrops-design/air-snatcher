@@ -99,6 +99,7 @@ export async function onRequest({request,env}){
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"D1 binding AIR_SNATCHER_DB is not configured."},503);
   const who=await identityFrom(request,env),db=env.AIR_SNATCHER_DB;
+  if(!who.verified)return json({error:"Please verify your email address before accessing Creator Rewards.",code:"EMAIL_VERIFICATION_REQUIRED"},403);
   await schema(db);
   await releaseExpiredCampaignReservations(db);
   const isPrimaryOwner=await ownerAllowed(db,who.id);
