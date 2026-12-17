@@ -287,7 +287,7 @@ export async function onRequest({request,env}){
   }
   if(action==="scheduler"&&parts[1]==="run"&&request.method==="POST"){
    const configured=String(env.CAMPAIGN_SCHEDULER_SECRET||"");
-   const supplied=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
+   const supplied=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
    if(configured.length<32)return json({error:"Campaign scheduler secret is not configured."},503);
    if(!constantTimeTextEqual(supplied,configured))return json({error:"Scheduler authentication failed."},401);
    if(!env.FIREBASE_SERVICE_ACCOUNT_EMAIL||!env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY)return json({error:"Firebase service-account credentials are not configured for scheduled publishing."},503);
