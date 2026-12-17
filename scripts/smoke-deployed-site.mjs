@@ -14,7 +14,7 @@ for(let attempt=1;attempt<=8;attempt++){
   const response=await fetch(base+"/api/health",{cache:"no-store",signal:AbortSignal.timeout(5000)});
   const body=await response.text();
   const health=JSON.parse(body);
-  if(health.service!=="air-snatcher-api")throw new Error("Unexpected Pages API health response.");
+  if(health.service!=="air-snatcher-pages")throw new Error("Unexpected Pages API health response.");
   if(health.ok===true&&health.database==="connected"&&response.ok){healthChecked=true;break}
   if(!requireD1&&response.status===503&&health.ok===false&&health.database==="unavailable"){healthChecked=true;break}
   lastError="/api/health returned HTTP "+response.status+": "+body.slice(0,180);
