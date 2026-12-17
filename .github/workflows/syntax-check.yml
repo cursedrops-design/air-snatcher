@@ -13,7 +13,6 @@ on:
     paths:
       - "functions/**/*.js"
       - "*.html"
-      - "functions/**/*.js"
       - "schema.sql"
       - "README.md"
       - "scripts/**/*.mjs"
@@ -22,8 +21,8 @@ jobs:
   syntax:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
       - name: Check Cloudflare Pages function syntax
@@ -39,7 +38,7 @@ jobs:
           scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
           if not scripts:
               raise SystemExit('No module script found in connect-accounts.html')
-          Path('/tmp/connect-accounts.mjs').write_text('\n'.join(scripts))
+          Path('/tmp/connect-accounts.mjs').write_text('\\n'.join(scripts))
           PY
           node --check /tmp/connect-accounts.mjs
       - name: Check social API quota dashboard module syntax
@@ -51,12 +50,21 @@ jobs:
           scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
           if not scripts:
               raise SystemExit('No module script found in social-api-usage.html')
-          Path('/tmp/social-api-usage.mjs').write_text('\n'.join(scripts))
+          Path('/tmp/social-api-usage.mjs').write_text('\\n'.join(scripts))
           PY
           node --check /tmp/social-api-usage.mjs
       - name: Run integrated production checks
         run: node scripts/check-integrated-release.mjs
       - name: Smoke-test deployed Pages, Firebase and D1
         env:
-          SMOKE_BASE_URL: ${{ github.event_name == 'pull_request' && 'https://release-integrated-productio.air-snatcher.pages.dev' || 'https://air-snatcher.pages.dev' }}
-        run: node scripts/smoke-deployed-site.mjs
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BRANCH: ${{ github.head_ref }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            branch="${PR_BRANCH//\\//-}"
+            export SMOKE_BASE_URL="https://${branch}.air-snatcher.pages.dev"
+          else
+            export SMOKE_BASE_URL="https://air-snatcher.pages.dev"
+          fi
+          echo "Smoke-testing ${SMOKE_BASE_URL}"
+          node scripts/smoke-deployed-site.mjs
