@@ -9,6 +9,7 @@ on:
       - "README.md"
       - "scripts/**/*.mjs"
       - ".github/workflows/syntax-check.yml"
+      - ".github/workflows/campaign-scheduler.yml"
   pull_request:
     paths:
       - "functions/**/*.js"
