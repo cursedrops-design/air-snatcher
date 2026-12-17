@@ -77,7 +77,7 @@ async function ensureSocialAccountsCompatibility(db){
  }
  const legacyPlatform=["platform","platform_name","network","social_platform"].find(name=>columns.has(name));
  if(legacyPlatform){
-  const mapping="CASE lower(trim("+legacyPlatform+")) WHEN 'youtube' THEN 'youtube' WHEN 'facebook' THEN 'facebook' WHEN 'instagram' THEN 'instagram' WHEN 'twitch' THEN 'twitch' WHEN 'reddit' THEN 'reddit' WHEN 'bluesky' THEN 'bluesky' WHEN 'x' THEN 'x' WHEN 'twitter' THEN 'x' ELSE lower(trim("+legacyPlatform+")) END";
+  const mapping="CASE lower(trim("+legacyPlatform+")) WHEN 'youtube' THEN 'youtube' WHEN 'facebook' THEN 'facebook' WHEN 'instagram' THEN 'instagram' WHEN 'twitch' THEN 'twitch' WHEN 'bluesky' THEN 'bluesky' ELSE lower(trim("+legacyPlatform+")) END";
   await db.prepare("UPDATE social_accounts SET provider="+mapping+" WHERE provider IS NULL OR provider=''").run();
  }
  const legacyExternalId=["platform_user_id","external_user_id","social_user_id"].find(name=>columns.has(name));
