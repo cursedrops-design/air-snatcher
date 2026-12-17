@@ -31,10 +31,19 @@ button,input{font:inherit}button{cursor:pointer}.shell{max-width:1320px;margin:a
 <div class="bottom"><div class="bottom-note">YouTube resets at midnight Pacific Time. Meta, Twitch and Mastodon stay paused until their provider-specific usage and reset enforcement is verified. Bluesky remains unavailable until official OAuth is implemented.</div><button id="refresh" class="refresh" type="button">↻ Refresh usage</button></div>
 <div class="footnote">Safety caps are internal limits, not extra provider quota. Only official free allocations and verified reset signals can authorize requests.</div>
 </main>
+<script>
+(function(){
+ const notice=document.getElementById("notice");
+ const show=(message)=>{if(notice&&notice.textContent.includes("Loading secure owner controls")){notice.textContent=message;notice.classList.add("error")}};
+ window.addEventListener("error",event=>show("Dashboard could not start: "+(event.message||"A required script failed to load.")+". Check your connection and reload."));
+ window.addEventListener("unhandledrejection",event=>show("Secure owner controls failed: "+(event.reason?.message||String(event.reason||"Unknown error"))));
+ setTimeout(()=>show("Secure owner controls did not respond in time. Reload this page; if it continues, return to Owner Control Centre and sign in again."),15000);
+})();
+</script>
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-const $=id=>document.getElementById(id);let auth,loading=false;
+const $=id=>document.getElementById(id);let auth,loading=false;const timed=(promise,label,ms=12000)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+" timed out. Please reload and sign in again.")),ms))]);
 const items=[
  {id:"youtube",name:"YouTube",subtitle:"Google Data API · channel discovery",logos:["https://cdn.simpleicons.org/youtube/FF0033"],mode:"youtube"},
  {id:"meta",name:"Meta · Facebook + Instagram",subtitle:"One shared app-usage budget",logos:["https://cdn.simpleicons.org/facebook/0866FF","https://cdn.simpleicons.org/instagram/E4405F"],mode:"locked"},
@@ -46,7 +55,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 function say(message,bad=false){$("notice").textContent=message;$("notice").className="notice"+(bad?" error":"")}
 async function api(method="GET",body){
  const user=auth?.currentUser;if(!user)throw Error("Please sign in again.");
- const send=async(force)=>{const token=await user.getIdToken(force);return fetch("/api/social-auth/owner-quotas",{method,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:body?JSON.stringify(body):undefined,cache:"no-store"})};
+ const send=async(force)=>{const token=await user.getIdToken(force);return timed(fetch("/api/social-auth/owner-quotas",{method,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:body?JSON.stringify(body):undefined,cache:"no-store"}),"Owner quota service",15000)};
  let response=await send(false);if(response.status===401)response=await send(true);
  const data=await response.json().catch(()=>({error:"The server returned an invalid response."}));
  if(!response.ok)throw Error(data.error||"Request failed ("+response.status+").");
@@ -109,7 +118,7 @@ async function load(){
  try{render(await api());say("Provider policies loaded. Unsupported providers remain safely paused; no paid requests are permitted.")}catch(error){say(error.message,true)}finally{loading=false;refresh.disabled=false;refresh.textContent="↻ Refresh usage"}
 }
 try{
- const config=await fetch("/api/config",{cache:"no-store"}).then(r=>r.json());if(!config.firebase?.apiKey)throw Error("Secure sign-in configuration is unavailable.");
+ const configResponse=await timed(fetch("/api/config",{cache:"no-store"}),"Secure sign-in configuration",10000);if(!configResponse.ok)throw Error("Secure sign-in configuration is unavailable (HTTP "+configResponse.status+"). Check Cloudflare Pages Firebase variables.");const config=await configResponse.json();if(!config.firebase?.apiKey)throw Error("Secure sign-in configuration is unavailable.");
  auth=getAuth(initializeApp(config.firebase));
  onAuthStateChanged(auth,user=>{if(!user){location.replace("/primary-admin.html");return}load()});
 }catch(error){say(error.message,true)}
