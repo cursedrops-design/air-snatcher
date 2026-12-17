@@ -38,6 +38,10 @@ if(!rewards.includes("AND EXISTS (SELECT 1 FROM social_accounts sa JOIN social_o
 if(!rewards.includes('Connect your "+task.platform+" account'))throw new Error("Task start must reject unconnected platforms.");
 if(/<option>X<\/option>|<option>Reddit<\/option>/.test(ownerRewards))throw new Error("Retired X/Reddit options must not be offered for new reward tasks.");
 if(/DROP\s+TABLE|DELETE\s+FROM\s+users/i.test(rewards))throw new Error("Destructive user-data SQL detected in rewards API.");
+const schema=fs.readFileSync("schema.sql","utf8");
+if(schema.includes("\\n"))throw new Error("D1 schema contains escaped newline text.");
+const schemaTest=spawnSync("python3",["-c","import sqlite3,sys; s=sys.stdin.read(); db=sqlite3.connect(':memory:'); db.executescript(s); db.executescript(s); cols={r[1] for r in db.execute('PRAGMA table_info(users)')}; assert {'id','email','password_hash','plan_key','role','status'} <= cols"],{input:schema,encoding:"utf8"});
+if(schemaTest.status!==0)throw new Error("Fresh/repeated D1 schema validation failed.\\n"+(schemaTest.stderr||schemaTest.stdout));
 for(const file of ["functions/api/[[route]].js","functions/api/social-auth/[[route]].js","functions/api/rewards/[[route]].js"]){
   const result=spawnSync(process.execPath,["--check",file],{encoding:"utf8"});
   if(result.status!==0)throw new Error("Backend syntax failed: "+file+"\n"+(result.stderr||result.stdout));
