@@ -22,6 +22,8 @@ Saved drafts and templates can be submitted to the Primary Super Admin for revie
 
 Saved content also preserves the chosen account IDs, Facebook Page selection, account-specific captions, and per-YouTube-channel title/description customizations. Loading a reusable template lets the User change the active campaign association before scheduling or publishing, so the same approved content framework can be reused across campaigns without copying uploaded media.
 
+The campaign-aware calendar also includes an active-campaign workload summary with queued/paused/processing counts, the next upcoming scheduled post, and campaign end-date warnings (deadline passed or within seven days). Scheduled agenda cards show the linked campaign deadline when available. This is an informational planning aid and does not change campaign status or automatically move posts.
+
 The scheduled publishing calendar is campaign-aware: users can assign a schedule to an active campaign, filter the daily/weekly/monthly agenda by a specific campaign or unassigned posts, and see the campaign name on each scheduled item. The schedule API returns campaign metadata through a user-owned join, and calendar history is capped at 500 recent records. Campaign associations remain optional; existing queued records are not rewritten.
 
 Campaign duplication now supports optional copying of creator task structure and campaign-linked saved drafts/templates. New copies always start as DRAFT, campaign dates reset, copied tasks restart as TODO without due dates, and no publishing history or uploaded media is copied. Plan campaign/task limits and campaign usage controls are enforced before creation; copied content is linked to the new campaign.
