@@ -1,4 +1,4 @@
-const allowedCampaignChannels=["YouTube","Facebook","Instagram","Bluesky","Twitch","Mastodon","Other","X","Reddit"];
+const allowedCampaignChannels=["YouTube","Facebook","Instagram","Bluesky","Twitch","Mastodon","Other"];
 function parseCampaignChannels(value,fallback=[]){if(value===undefined)return fallback;if(!Array.isArray(value))return null;const channels=[...new Set(value.map(x=>String(x).trim()))];return channels.some(x=>!allowedCampaignChannels.includes(x))?null:channels;}
 let campaignExtrasSchemaReady=false;
 async function ensureCampaignExtrasSchema(db){
@@ -37,6 +37,21 @@ async function ensureCampaignReferralSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS campaign_post_clicks (campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE, visitor_token TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'direct', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(campaign_id,visitor_token))").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_post_clicks_campaign ON campaign_post_clicks(campaign_id,created_at)").run();
  campaignReferralSchemaReady=true;
+}
+let retiredCampaignDataPurged=false;
+async function purgeRetiredCampaignData(db){
+ if(retiredCampaignDataPurged)return;
+ const rows=await db.prepare("SELECT id,channels_json FROM campaigns").all();
+ for(const row of rows.results||[]){
+  let channels;try{channels=JSON.parse(row.channels_json||"[]")}catch{continue}
+  if(!Array.isArray(channels))continue;
+  const clean=channels.filter(value=>!["reddit","x","twitter"].includes(String(value).trim().toLowerCase()));
+  if(clean.length!==channels.length)await db.prepare("UPDATE campaigns SET channels_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(clean),row.id).run();
+ }
+ await ensureCampaignReferralSchema(db);
+ await db.prepare("DELETE FROM campaign_referral_clicks WHERE lower(source) IN ('x','twitter')").run();
+ await db.prepare("DELETE FROM campaign_post_clicks WHERE lower(source) IN ('x','twitter')").run();
+ retiredCampaignDataPurged=true;
 }
 const validDateOnly=value=>{if(typeof value!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;const d=new Date(value+"T00:00:00.000Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value;};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
@@ -214,7 +229,7 @@ export async function onRequest(context){
    const visitor=String(body?.visitor_token||"");
    if(!/^[a-f0-9-]{36}$/i.test(visitor))return json({error:"Invalid visit token."},400);
    const rawSource=String(body?.source||"direct").toLowerCase();
-   const source=["whatsapp","facebook","x"].includes(rawSource)?rawSource:"direct";
+   const source=["whatsapp","facebook"].includes(rawSource)?rawSource:"direct";
    await db.prepare("INSERT OR IGNORE INTO campaign_referral_clicks (campaign_id,visitor_token,source) VALUES (?,?,?)").bind(id,visitor,source).run();
    return json({tracked:true});
   }
@@ -228,6 +243,7 @@ export async function onRequest(context){
   await ensureUserCompatibilitySchema(db);
   await ensureUsageProtectionSchema(db);
   await ensureCampaignExtrasSchema(db);
+  await purgeRetiredCampaignData(db);
   if(route==="membership-enquiries"||route==="primary-admin/membership-enquiries"||route==="primary-admin/entitlement"){await ensureMembershipEnquirySchema(db);await ensureMembershipBillingSchema(db);}
   if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
   // Provision a D1 profile for every verified Firebase session, including
@@ -552,7 +568,7 @@ export async function onRequest(context){
   }
   if(route==="campaigns"&&request.method==="GET"){
    await ensureCampaignReferralSchema(db);
-   const rows=await db.prepare("SELECT c.id,c.name,c.objective,c.post_url,c.tier,c.channels_json,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_task_count,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id) AS referral_clicks,(SELECT COUNT(*) FROM campaign_post_clicks pc WHERE pc.campaign_id=c.id) AS post_clicks,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='whatsapp') AS visits_whatsapp,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='facebook') AS visits_facebook,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='x') AS visits_x,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='direct') AS visits_direct FROM campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all();
+   const rows=await db.prepare("SELECT c.id,c.name,c.objective,c.post_url,c.tier,c.channels_json,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_task_count,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id) AS referral_clicks,(SELECT COUNT(*) FROM campaign_post_clicks pc WHERE pc.campaign_id=c.id) AS post_clicks,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='whatsapp') AS visits_whatsapp,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='facebook') AS visits_facebook,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id AND rc.source='direct') AS visits_direct FROM campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all();
    return json({campaigns:rows.results||[]});
   }
   if(route==="campaigns"&&request.method==="POST"){
