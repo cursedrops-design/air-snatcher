@@ -260,6 +260,50 @@ export async function onRequest({request,env}){
   const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
   const staff=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
 
+  // Campaign multi-account publisher: fan out only to explicitly selected accounts.
+  // Every target is sent through its existing provider endpoint so ownership,
+  // campaign status, accepted policy, scopes, and free-quota guards remain authoritative.
+  if(action==="campaign"&&parts[1]==="publish-all"&&request.method==="POST"){
+   if(owner||staff||user.role!=="USER")return json({error:"Campaign publishing is available only to standard User accounts."},403);
+   const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
+   if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
+   let form;try{form=await request.formData()}catch{return json({error:"Submit campaign publishing data as multipart form data."},400);}
+   let targets=[],payload={};
+   try{targets=JSON.parse(String(form.get("targets")||"[]"));payload=JSON.parse(String(form.get("payload")||"{}"));}catch{return json({error:"Campaign targets or publishing content are invalid."},400);}
+   if(!Array.isArray(targets)||!targets.length||targets.length>12)return json({error:"Select between 1 and 12 connected social accounts."},400);
+   if(!payload||typeof payload!=="object"||Array.isArray(payload))return json({error:"Publishing content is invalid."},400);
+   const allowed=new Set(["youtube","facebook","instagram","bluesky","mastodon"]);
+   const seen=new Set(),results=[];
+   for(const target of targets){
+    const provider=String(target?.provider||"").toLowerCase(),accountId=String(target?.account_id||"");
+    if(!allowed.has(provider)||!accountId||seen.has(provider+":"+accountId)){
+     results.push({provider:provider||"unknown",account_id:accountId||null,published:false,error:"Unsupported or duplicate publishing target."});continue;
+    }
+    seen.add(provider+":"+accountId);
+    try{
+     let body,headers={Authorization:request.headers.get("Authorization")||""};
+     if(provider==="youtube"){
+      body=new FormData();
+      for(const [key,value] of Object.entries(payload))if(["title","description","privacy_status","campaign_id"].includes(key)&&value!==undefined&&value!==null)body.set(key,String(value));
+      body.set("account_id",accountId);
+      const video=form.get("video");if(video instanceof File&&video.size>0)body.set("video",video,video.name);
+     }else{
+      const data={...payload,account_id:accountId};
+      if(provider==="facebook"&&target.page_id)data.page_id=String(target.page_id);
+      body=JSON.stringify(data);headers["Content-Type"]="application/json";
+     }
+     const endpoint=new URL("/api/social-auth/"+provider+"/publish",url.origin);
+     const response=await fetch(endpoint.toString(),{method:"POST",headers,body});
+     const result=await response.json().catch(()=>({error:"Provider returned an unreadable response."}));
+     results.push({provider,account_id:accountId,published:response.ok&&result.published===true,post_url:result.post_url||null,error:response.ok?null:(result.error||"Publishing failed."),status:response.status});
+    }catch(error){
+     results.push({provider,account_id:accountId,published:false,error:String(error?.message||"Publishing request failed.")});
+    }
+   }
+   const published=results.filter(x=>x.published).length;
+   return json({published:published===results.length,partial:published>0&&published<results.length,success_count:published,total_count:results.length,results},published===results.length?201:207);
+  }
+
   if(action==="twitch"&&parts[1]==="insights"&&request.method==="GET"){
    if(owner||staff||user.role!=="USER")return json({error:"Twitch channel insights are available only to standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before accessing Twitch insights."},403);
