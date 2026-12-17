@@ -38,7 +38,7 @@ jobs:
           scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
           if not scripts:
               raise SystemExit('No module script found in connect-accounts.html')
-          Path('/tmp/connect-accounts.mjs').write_text('\\n'.join(scripts))
+          Path('/tmp/connect-accounts.mjs').write_text('\n'.join(scripts))
           PY
           node --check /tmp/connect-accounts.mjs
       - name: Check social API quota dashboard module syntax
@@ -50,7 +50,7 @@ jobs:
           scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
           if not scripts:
               raise SystemExit('No module script found in social-api-usage.html')
-          Path('/tmp/social-api-usage.mjs').write_text('\\n'.join(scripts))
+          Path('/tmp/social-api-usage.mjs').write_text('\n'.join(scripts))
           PY
           node --check /tmp/social-api-usage.mjs
       - name: Run integrated production checks
