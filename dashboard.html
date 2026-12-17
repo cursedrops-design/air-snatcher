@@ -408,9 +408,7 @@ $("multiAccountPublishForm").onsubmit=async e=>{
  button.disabled=true;button.textContent="Publishing…";notice.textContent="Publishing separately to each selected account…";results.innerHTML="";
  try{
   const form=new FormData();form.set("targets",JSON.stringify(targets));form.set("payload",JSON.stringify({message:$("multiAccountMessage").value,link:$("multiAccountLink").value,campaign_id:$("multiAccountCampaign").value}));
-  const response=await fetch("/api/social-auth/campaign/publish-all",{method:"POST",headers:{Authorization:"Bearer "+await getIdToken()},body:form});
-  const data=await response.json().catch(()=>({error:"Unexpected publishing response."}));
-  if(!response.ok&&response.status!==207)throw new Error(data.error||"Campaign publishing failed.");
+  const data=await api("/api/social-auth/campaign/publish-all",{method:"POST",body:form});
   results.innerHTML=(data.results||[]).map(r=>'<div class="rounded-lg border border-slate-200 p-3"><strong>'+esc((r.provider||"").toUpperCase())+'</strong> · '+(r.published?'Published':'Not published')+(r.post_url?' · <a class="underline font-bold" target="_blank" rel="noopener noreferrer" href="'+esc(r.post_url)+'">Open post</a>':'')+(r.error?'<p class="text-xs text-rose-700 mt-1">'+esc(r.error)+'</p>':'')+'</div>').join("");
   notice.textContent=(data.success_count||0)+" of "+(data.total_count||targets.length)+" accounts published successfully.";
  }catch(error){notice.textContent=error.message}
