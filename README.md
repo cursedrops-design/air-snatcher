@@ -73,8 +73,8 @@ For a Cloudflare Pages preview, register that preview origin's matching callback
 ## Integrated production release notes
 
 - The User workspace, Primary Super Admin workspace, campaign API, social OAuth API and creator rewards API share the existing Firebase identity and D1 user records.
-- Creator reward accounts are read from authorised \`social_accounts\` rows joined to encrypted-token records. A task is only shown and can only be started when the user has authorised that exact platform.
+- Creator reward accounts are read from authorised `social_accounts` rows joined to encrypted-token records. A task is only shown and can only be started when the user has authorised that exact platform.
 - Reward task platform choices currently match supported OAuth providers: YouTube, Facebook, Instagram, Twitch and Mastodon. X and Reddit are retired; Bluesky is coming later after official OAuth support.
 - Provider API access remains free-only. Missing usage/reset signals, unknown quota state or exhausted free limits fail closed; no paid fallback or automatic recharge is used.
-- Production deployment is not considered complete until GitHub Actions checks pass, Cloudflare Pages reports a successful deployment, \`/api/health\` confirms the D1 binding, Firebase sign-in works on the production domain, and a real user can complete the signup → login → campaign → authorised social account → task → verified reward flow.
-- Do not re-run the original \`schema.sql\` against a populated production database as a reset procedure. Use only reviewed additive migrations and preserve the existing \`AIR_SNATCHER_DB\` binding and \`SOCIAL_TOKEN_ENCRYPTION_KEY\`.
+- Production deployment is not considered complete until GitHub Actions checks pass, Cloudflare Pages reports a successful deployment, `/api/health` confirms the D1 binding, Firebase sign-in works on the production domain, and a real user can complete the signup → login → campaign → authorised social account → task → verified reward flow.
+- Do not re-run the original `schema.sql` against a populated production database as a reset procedure. Use only reviewed additive migrations and preserve the existing `AIR_SNATCHER_DB` binding and `SOCIAL_TOKEN_ENCRYPTION_KEY`.
