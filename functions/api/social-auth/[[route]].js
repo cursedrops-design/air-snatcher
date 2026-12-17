@@ -291,7 +291,9 @@ export async function onRequest({request,env}){
    if(configured.length<32)return json({error:"Campaign scheduler secret is not configured."},503);
    if(!constantTimeTextEqual(supplied,configured))return json({error:"Scheduler authentication failed."},401);
    if(!env.FIREBASE_SERVICE_ACCOUNT_EMAIL||!env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY)return json({error:"Firebase service-account credentials are not configured for scheduled publishing."},503);
-   const nowIso=new Date().toISOString(),due=await db.prepare("SELECT id,user_id,targets_json,payload_json,scheduled_at FROM social_publish_schedules WHERE status='QUEUED' AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 3").bind(nowIso).all();
+   const nowSeconds=Math.floor(Date.now()/1000),nowIso=new Date(nowSeconds*1000).toISOString();
+   await db.prepare("UPDATE social_publish_schedules SET status='FAILED',last_error=COALESCE(last_error,'Scheduler execution timed out; inspect publishing history before retrying manually.'),finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE status='PROCESSING' AND lease_until<=?").bind(nowSeconds).run();
+   const due=await db.prepare("SELECT id,user_id,targets_json,payload_json,scheduled_at FROM social_publish_schedules WHERE status='QUEUED' AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 3").bind(nowIso).all();
    const results=[];
    for(const job of due.results||[]){
     const claim=await db.prepare("UPDATE social_publish_schedules SET status='PROCESSING',attempts=attempts+1,lease_until=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='QUEUED'").bind(Math.floor(Date.now()/1000)+240,job.id).run();
@@ -334,7 +336,7 @@ export async function onRequest({request,env}){
    }
    if(action==="campaign"&&parts[1]==="schedules"&&request.method==="GET"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
-    const rows=await db.prepare("SELECT id,campaign_id,targets_json,payload_json,scheduled_at,status,created_at,updated_at FROM social_publish_schedules WHERE user_id=? ORDER BY scheduled_at DESC LIMIT 100").bind(who.id).all();
+    const rows=await db.prepare("SELECT id,campaign_id,targets_json,payload_json,scheduled_at,status,attempts,last_error,finished_at,created_at,updated_at FROM social_publish_schedules WHERE user_id=? ORDER BY scheduled_at DESC LIMIT 100").bind(who.id).all();
     return json({schedules:rows.results||[]});
    }
    if(action==="campaign"&&parts[1]==="schedules"&&request.method==="POST"){
