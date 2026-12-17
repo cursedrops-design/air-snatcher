@@ -431,6 +431,35 @@ export async function onRequest({request,env}){
     const history=[...(rows.results||[]),...(direct.results||[])].sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||""))).slice(0,100);
     return json({history});
    }
+   if(action==="campaign"&&parts[1]==="analytics"&&request.method==="GET"){
+    if(owner||staff||user.role!=="USER")return json({error:"Publishing analytics are available only to standard User accounts."},403);
+    await db.prepare("CREATE TABLE IF NOT EXISTS campaign_social_posts (id TEXT PRIMARY KEY,campaign_id TEXT,owner_id TEXT NOT NULL,platform TEXT NOT NULL,account_id TEXT NOT NULL,remote_post_id TEXT NOT NULL,post_url TEXT NOT NULL DEFAULT '',message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    const [historyRows,directRows,scheduleRows]=await Promise.all([
+     db.prepare("SELECT id,provider,account_id,account_name,published,post_url,error,created_at FROM social_publish_history WHERE user_id=? ORDER BY created_at DESC LIMIT 1000").bind(who.id).all(),
+     db.prepare("SELECT id,platform AS provider,account_id,post_url,CASE WHEN status='PUBLISHED' THEN 1 ELSE 0 END AS published,created_at,status FROM campaign_social_posts WHERE owner_id=? ORDER BY created_at DESC LIMIT 1000").bind(who.id).all(),
+     db.prepare("SELECT status,last_error,scheduled_at FROM social_publish_schedules WHERE user_id=? ORDER BY created_at DESC LIMIT 500").bind(who.id).all()
+    ]);
+    const merged=[...(historyRows.results||[]),...(directRows.results||[])],seen=new Set(),items=[];
+    for(const row of merged){
+     const key=[row.provider,row.account_id,row.post_url||"",row.created_at||""].join("|");
+     if(seen.has(key))continue;seen.add(key);
+     items.push({...row,published:Number(row.published)===1||row.status==="PUBLISHED"});
+    }
+    items.sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")));
+    const now=Date.now(),cutoff=now-30*86400000,completed=items.filter(item=>item.published||item.error||item.status==="FAILED"),published=items.filter(item=>item.published).length,failed=completed.length-published;
+    const platformMap=new Map(),accountMap=new Map(),dayMap=new Map();
+    for(const item of items){
+     const provider=String(item.provider||"unknown"),account=String(item.account_name||item.account_id||provider),day=String(item.created_at||"").slice(0,10);
+     const p=platformMap.get(provider)||{provider,total:0,published:0,failed:0};p.total++;if(item.published)p.published++;else if(item.error||item.status==="FAILED")p.failed++;platformMap.set(provider,p);
+     const a=accountMap.get(provider+":"+account)||{provider,account_name:account,total:0,published:0,failed:0};a.total++;if(item.published)a.published++;else if(item.error||item.status==="FAILED")a.failed++;accountMap.set(provider+":"+account,a);
+     if(day){const d=dayMap.get(day)||{date:day,published:0,failed:0};if(item.published)d.published++;else if(item.error||item.status==="FAILED")d.failed++;dayMap.set(day,d);}
+    }
+    const recent=items.filter(item=>{const t=Date.parse(item.created_at||"");return Number.isFinite(t)&&t>=cutoff});
+    const recentPublished=recent.filter(item=>item.published).length,recentFailed=recent.filter(item=>!item.published&&(item.error||item.status==="FAILED")).length;
+    const scheduleSummary={total:(scheduleRows.results||[]).length,QUEUED:0,PAUSED:0,PROCESSING:0,PUBLISHED:0,PARTIAL:0,FAILED:0,CANCELLED:0};
+    for(const row of scheduleRows.results||[]){const paused=String(row.last_error||"").startsWith("Provider quota/rate-limit pause:");const key=paused?"PAUSED":String(row.status||"").toUpperCase();if(Object.prototype.hasOwnProperty.call(scheduleSummary,key))scheduleSummary[key]++;}
+    return json({summary:{total_posts:items.length,published,failed,success_rate:completed.length?Math.round(published/completed.length*100):0,last_30_days:{total:recent.length,published:recentPublished,failed:recentFailed}},by_platform:[...platformMap.values()].sort((a,b)=>b.total-a.total),by_account:[...accountMap.values()].sort((a,b)=>b.total-a.total).slice(0,20),daily:[...dayMap.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-30),schedules:scheduleSummary});
+   }
    if(action==="campaign"&&parts[1]==="schedules"&&request.method==="GET"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
     const rows=await db.prepare("SELECT id,campaign_id,targets_json,payload_json,scheduled_at,status,attempts,last_error,finished_at,created_at,updated_at FROM social_publish_schedules WHERE user_id=? ORDER BY scheduled_at DESC LIMIT 100").bind(who.id).all();
