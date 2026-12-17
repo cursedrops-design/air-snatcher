@@ -68,8 +68,10 @@ async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_usage (provider TEXT NOT NULL,window_type TEXT NOT NULL,window_key TEXT NOT NULL,used_units INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(provider,window_type,window_key))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_provider_pauses (provider TEXT PRIMARY KEY,paused_until INTEGER,pause_reason TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  for(const p of ["youtube","meta","twitch","bluesky","mastodon"]) await db.prepare("INSERT OR IGNORE INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit) VALUES (?,0,0,0)").bind(p).run();
- // YouTube Data API v3 has an official 10,000-unit daily allocation; the channels.list call used here costs 1 unit. It has no universal monthly quota, so do not invent one.
- await db.prepare("UPDATE social_api_quota_policies SET enabled=1,daily_limit=10000,monthly_limit=0,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube' AND enabled=0 AND daily_limit=0 AND monthly_limit=0").run();
+ // Apply the official YouTube daily allocation once only; a later owner pause must never be overridden.
+ await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_bootstrap (provider TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ const ytBootstrap=await db.prepare("INSERT OR IGNORE INTO social_api_quota_bootstrap(provider) VALUES ('youtube')").run();
+ if(ytBootstrap.meta?.changes>0) await db.prepare("UPDATE social_api_quota_policies SET enabled=1,daily_limit=10000,monthly_limit=0,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube' AND enabled=0 AND daily_limit=0 AND monthly_limit=0").run();
 }
 async function cryptoKey(env){const secret=env.SOCIAL_TOKEN_ENCRYPTION_KEY;if(!secret||secret.length<32)throw new Error("SOCIAL_TOKEN_ENCRYPTION_KEY must be configured with at least 32 characters.");const raw=await crypto.subtle.digest("SHA-256",enc(secret));return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"])}
 async function seal(value,env){const iv=crypto.getRandomValues(new Uint8Array(12)),key=await cryptoKey(env),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc(value));return b64url(iv)+"."+b64url(cipher)}
