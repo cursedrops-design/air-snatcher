@@ -469,6 +469,28 @@ export async function onRequest({request,env}){
    }
    return json({error:"Method not allowed."},405);
   }
+  if(action==="campaign"&&parts[1]==="approvals"){
+   if(owner||staff||user.role!=="USER")return json({error:"Publishing approvals are available only to standard User accounts."},403);
+   await db.prepare("CREATE TABLE IF NOT EXISTS social_post_approvals (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,library_id TEXT NOT NULL,title TEXT NOT NULL,content_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),reviewer_id TEXT,review_note TEXT NOT NULL DEFAULT '',submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewed_at TEXT)").run();
+   await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_post_approvals_user_submitted ON social_post_approvals(user_id,submitted_at DESC)").run();
+   if(request.method==="GET"){
+    const rows=await db.prepare("SELECT id,library_id,title,status,review_note,submitted_at,reviewed_at FROM social_post_approvals WHERE user_id=? ORDER BY submitted_at DESC LIMIT 100").bind(who.id).all();
+    return json({approvals:rows.results||[]});
+   }
+   if(request.method==="POST"){
+    const body=await request.json().catch(()=>null),libraryId=String(body?.library_id||"");
+    if(!/^[a-f0-9-]{36}$/i.test(libraryId))return json({error:"Choose a saved draft or template to submit."},400);
+    const item=await db.prepare("SELECT id,kind,title,content_json FROM social_post_library WHERE id=? AND user_id=?").bind(libraryId,who.id).first();
+    if(!item)return json({error:"Saved post not found."},404);
+    const pending=await db.prepare("SELECT id FROM social_post_approvals WHERE library_id=? AND user_id=? AND status='PENDING'").bind(libraryId,who.id).first();
+    if(pending)return json({error:"This post already has a pending review request."},409);
+    const id=crypto.randomUUID();
+    await db.prepare("INSERT INTO social_post_approvals (id,user_id,library_id,title,content_json) VALUES (?,?,?,?,?)").bind(id,who.id,libraryId,item.title,item.content_json).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"POST_APPROVAL_REQUESTED","SOCIAL_POST_APPROVAL",id,JSON.stringify({library_id:libraryId,title:item.title,kind:item.kind})).run();
+    return json({success:true,id,status:"PENDING"},201);
+   }
+   return json({error:"Method not allowed."},405);
+  }
   // Campaign multi-account publisher: fan out only to explicitly selected accounts.
   // Every target is sent through its existing provider endpoint so ownership,
   // campaign status, accepted policy, scopes, and free-quota guards remain authoritative.
