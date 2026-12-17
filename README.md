@@ -52,8 +52,7 @@ Configure these for Production (and Preview separately if you intend to test on 
 - `META_APP_ID`, `META_APP_SECRET` — Facebook and Instagram (Instagram connection requires a professional Instagram account linked to a Facebook Page and the permissions granted by Meta).
 - `X_CLIENT_ID` — X OAuth 2.0 client (PKCE is used; a client secret may also be configured if required by the app type).
 - `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`.
-- `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`.
-
+  
 Register this exact OAuth callback URL in each provider's developer console:
 
 `https://air-snatcher.pages.dev/api/social-auth/callback`
