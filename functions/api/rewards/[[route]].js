@@ -23,7 +23,7 @@ async function schema(db){
  "CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,transaction_type TEXT NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,reference_id TEXT,description TEXT NOT NULL DEFAULT '',metadata_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS idx_coin_transactions_user ON coin_transactions(user_id,created_at DESC)",
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_coin_signup_bonus_once ON coin_transactions(user_id,transaction_type) WHERE transaction_type='SIGNUP_BONUS'",
- "CREATE TABLE IF NOT EXISTS social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'CONNECTED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))",
+ "CREATE TABLE IF NOT EXISTS reward_social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'CONNECTED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))",
  "CREATE TABLE IF NOT EXISTS reward_tasks (id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,platform TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',destination_url TEXT NOT NULL,reward_coins INTEGER NOT NULL CHECK(reward_coins>0),timer_seconds INTEGER NOT NULL DEFAULT 30,active INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
 
  "CREATE INDEX IF NOT EXISTS idx_reward_tasks_active ON reward_tasks(active,category,created_at DESC)",
@@ -106,20 +106,20 @@ export async function onRequest({request,env}){
   const user=await ensureUser(db,who);
   if(route==="wallet"&&request.method==="GET")return json(await wallet(db,user.id));
   if(route==="accounts"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT id,platform,handle,profile_url,created_at FROM social_accounts WHERE user_id=? ORDER BY platform").bind(user.id).all();
+   const rows=await db.prepare("SELECT id,platform,handle,profile_url,created_at FROM reward_social_accounts WHERE user_id=? ORDER BY platform").bind(user.id).all();
    return json({accounts:rows.results||[],platforms});
   }
   if(route==="accounts"&&request.method==="POST"){
    const b=await request.json().catch(()=>null),platform=safeText(b?.platform,20),handle=safeText(b?.handle,100),profile=safeText(b?.profile_url,500);
    if(!platforms.includes(platform)||!handle||!safeDestination(platform,profile))return json({error:"Choose a supported platform and enter its official HTTPS profile URL."},400);
    const aid=id();
-   await db.prepare("INSERT INTO social_accounts(id,user_id,platform,handle,profile_url) VALUES (?,?,?,?,?) ON CONFLICT(user_id,platform) DO UPDATE SET handle=excluded.handle,profile_url=excluded.profile_url,updated_at=CURRENT_TIMESTAMP").bind(aid,user.id,platform,handle,profile).run();
+   await db.prepare("INSERT INTO reward_social_accounts(id,user_id,platform,handle,profile_url) VALUES (?,?,?,?,?) ON CONFLICT(user_id,platform) DO UPDATE SET handle=excluded.handle,profile_url=excluded.profile_url,updated_at=CURRENT_TIMESTAMP").bind(aid,user.id,platform,handle,profile).run();
    return json({success:true,account:{platform,handle,profile_url:profile}},201);
   }
   if(route==="accounts"&&request.method==="DELETE"){
    const platform=safeText(url.searchParams.get("platform"),20);
    if(!platforms.includes(platform))return json({error:"Choose a supported platform."},400);
-   await db.prepare("DELETE FROM social_accounts WHERE user_id=? AND platform=?").bind(user.id,platform).run();
+   await db.prepare("DELETE FROM reward_social_accounts WHERE user_id=? AND platform=?").bind(user.id,platform).run();
    return json({success:true});
   }
   if(route==="tasks"&&request.method==="GET"){
