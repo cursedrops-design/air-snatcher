@@ -481,6 +481,13 @@ async function loadMultiAccountPublisher(){
     const select=document.createElement("select");select.dataset.pageFor=a.id;select.innerHTML='<option value="">Loading Facebook Pages…</option>';card.append(select);
     try{const pages=await api("/api/social-auth/facebook/pages?account_id="+encodeURIComponent(a.id));select.innerHTML='<option value="">Choose a Facebook Page</option>'+(pages.pages||[]).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name||p.id)+'</option>').join("");if(!pages.pages?.length)check.disabled=true;}catch(e){select.innerHTML='<option value="">Pages unavailable: '+esc(e.message)+'</option>';check.disabled=true;}
    }
+   if(a.provider!=="youtube"){
+    const customize=document.createElement("details");customize.className="rounded-lg border border-slate-200 bg-slate-50 p-2";
+    const summary=document.createElement("summary");summary.className="cursor-pointer text-xs font-bold text-slate-700";summary.textContent="Customize this account's post (optional)";
+    const caption=document.createElement("textarea");caption.dataset.accountOverride=a.id;caption.rows=2;caption.maxLength=a.provider==="facebook"?63206:a.provider==="instagram"?2200:a.provider==="bluesky"?300:500;caption.placeholder="Leave blank to use shared text / platform text";caption.className="mt-2 w-full rounded-lg border border-slate-300 p-2 text-sm";
+    const help=document.createElement("p");help.className="text-[11px] text-slate-500 mt-1";help.textContent="This text applies only to "+(a.display_name||a.username||a.provider)+" ("+a.provider.toUpperCase()+"). It overrides the shared and platform-specific text for this account.";
+    customize.append(summary,caption,help);card.append(customize);
+   }
    if(a.publishing_available===false){check.disabled=true;const hint=document.createElement("p");hint.className="text-xs text-amber-700";hint.textContent=a.publishing_reason||"Publishing permission is not available.";card.append(hint)}
    wrap.append(card);
   }
@@ -496,8 +503,9 @@ $("multiAccountPublishForm").onsubmit=async e=>{
  if(targets.some(t=>t.provider==="youtube")&&!$("multiAccountVideo").files[0]){notice.textContent="Choose a video file for the selected YouTube account(s).";return}
  if(targets.some(t=>t.provider==="instagram")&&!$("multiAccountImageUrl").value.trim()){notice.textContent="Enter a public HTTPS photo URL for the selected Instagram account(s).";return}
  const overrides={facebook:$("multiOverrideFacebook").value.trim(),instagram:$("multiOverrideInstagram").value.trim(),bluesky:$("multiOverrideBluesky").value.trim(),mastodon:$("multiOverrideMastodon").value.trim()};
+ const accountOverrides={};$("multiAccountTargets").querySelectorAll("textarea[data-account-override]").forEach(field=>{const value=field.value.trim();if(value)accountOverrides[field.dataset.accountOverride]=value;});
  const shared=$("multiAccountMessage").value.trim();
- const payload={message:shared,link:$("multiAccountLink").value.trim(),image_url:$("multiAccountImageUrl").value.trim(),campaign_id:$("multiAccountCampaign").value,platform_overrides:overrides,title:$("multiAccountYoutubeTitle").value.trim()||shared.slice(0,100),description:$("multiAccountYoutubeDescription").value.trim()||shared,privacy:$("multiAccountYoutubePrivacy").value};
+ const payload={message:shared,link:$("multiAccountLink").value.trim(),image_url:$("multiAccountImageUrl").value.trim(),campaign_id:$("multiAccountCampaign").value,platform_overrides:overrides,account_overrides:accountOverrides,title:$("multiAccountYoutubeTitle").value.trim()||shared.slice(0,100),description:$("multiAccountYoutubeDescription").value.trim()||shared,privacy:$("multiAccountYoutubePrivacy").value};
  button.disabled=true;button.textContent="Publishing…";notice.textContent="Sending one post to "+targets.length+" selected account(s)…";results.innerHTML="";
  try{
   const form=new FormData();form.set("targets",JSON.stringify(targets));form.set("payload",JSON.stringify(payload));
