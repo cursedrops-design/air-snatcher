@@ -41,7 +41,9 @@ async function schema(db){
  "CREATE INDEX IF NOT EXISTS idx_creator_verification_status ON creator_verification_requests(status,created_at DESC)",
  "CREATE TABLE IF NOT EXISTS creator_collaboration_requests (id TEXT PRIMARY KEY,sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','ACCEPTED','DECLINED','CANCELLED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS idx_creator_collaboration_recipient ON creator_collaboration_requests(recipient_id,status,created_at DESC)",
- "CREATE INDEX IF NOT EXISTS idx_creator_collaboration_sender ON creator_collaboration_requests(sender_id,status,created_at DESC)"
+ "CREATE INDEX IF NOT EXISTS idx_creator_collaboration_sender ON creator_collaboration_requests(sender_id,status,created_at DESC)",
+ "CREATE TABLE IF NOT EXISTS creator_collaboration_messages (id TEXT PRIMARY KEY,collaboration_id TEXT NOT NULL REFERENCES creator_collaboration_requests(id) ON DELETE CASCADE,sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,message TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE INDEX IF NOT EXISTS idx_creator_collaboration_messages_thread ON creator_collaboration_messages(collaboration_id,created_at ASC)"
  ];
  for(const sql of statements)await db.prepare(sql).run();
  try{await db.prepare("ALTER TABLE creator_profiles ADD COLUMN show_social_accounts INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
@@ -216,6 +218,24 @@ export async function onRequest({request,env}){
    const statusText=status==="ACCEPTED"?"accepted":status==="DECLINED"?"declined":"cancelled";
    await notifyCreator(db,recipient,"Collaboration request "+statusText,"A creator collaboration request was "+statusText+". Open Creator Hub → Collaborations for details.","UPDATE");
    return json({success:true,status});
+  }
+  const collaborationMessages=route.match(/^collaborations\/([a-f0-9-]{36})\/messages$/i);
+  if(collaborationMessages&&(request.method==="GET"||request.method==="POST")){
+   const thread=await db.prepare("SELECT id,sender_id,recipient_id,status FROM creator_collaboration_requests WHERE id=?").bind(collaborationMessages[1]).first();
+   if(!thread||![thread.sender_id,thread.recipient_id].includes(user.id))return json({error:"Collaboration conversation not found."},404);
+   if(thread.status!=="ACCEPTED")return json({error:"Accept the collaboration request before opening its project conversation."},409);
+   if(request.method==="GET"){
+    const rows=await db.prepare("SELECT m.id,m.sender_id,m.message,m.created_at,u.display_name AS sender_name FROM creator_collaboration_messages m JOIN users u ON u.id=m.sender_id WHERE m.collaboration_id=? ORDER BY m.created_at ASC LIMIT 200").bind(thread.id).all();
+    return json({messages:rows.results||[],collaboration_id:thread.id});
+   }
+   const body=await request.json().catch(()=>null),message=safeText(body?.message,2000);
+   if(message.length<1)return json({error:"Write a message before sending."},400);
+   const recent=await db.prepare("SELECT COUNT(*) AS total FROM creator_collaboration_messages WHERE sender_id=? AND created_at>=datetime('now','-1 hour')").bind(user.id).first();
+   if(Number(recent?.total||0)>=60)return json({error:"You can send up to 60 collaboration messages per hour."},429);
+   const messageId=id(),recipient=thread.sender_id===user.id?thread.recipient_id:thread.sender_id;
+   await db.prepare("INSERT INTO creator_collaboration_messages(id,collaboration_id,sender_id,message) VALUES (?,?,?,?)").bind(messageId,thread.id,user.id,message).run();
+   await notifyCreator(db,recipient,"New collaboration project message",(user.display_name||"Your collaborator")+" sent a message in your accepted project conversation.","UPDATE");
+   return json({success:true,id:messageId},201);
   }
   if(route==="admin/verifications"&&request.method==="GET"){
    if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
