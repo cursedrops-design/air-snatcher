@@ -107,7 +107,7 @@ if(!login.includes("Bluesky")||!publicHome.includes("Bluesky"))throw new Error("
 if(!dashboard.includes('value="Bluesky"><span')||dashboard.includes('value="Bluesky" disabled')||dashboard.includes("Bluesky · Coming soon"))throw new Error("Bluesky must be enabled as a campaign channel.");
 
 
-if(!accountApi.includes('ACCOUNT_EMAIL_CHANGED')||!api.includes('verified_by:"FIREBASE"')||!api.includes('previous_email:previousEmail')||!api.includes('new_email:identity.email'))throw new Error("Verified email changes must be written to the Primary Admin audit log with before/after values.");
+if(!accountApi.includes('ACCOUNT_EMAIL_CHANGED')||!accountApi.includes('verified_by:"FIREBASE"')||!accountApi.includes('previous_email:previousEmail')||!accountApi.includes('new_email:identity.email'))throw new Error("Verified email changes must be written to the Primary Admin audit log with before/after values.");
 if(!accountApi.includes('const existingOwner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? LIMIT 1")')||!accountApi.includes('(!existingOwner&&identity.email!==configuredEmail)'))throw new Error("An already-activated Primary Super Admin must remain recoverable after changing their verified email without weakening initial owner bootstrap.");
 if(!primaryAdmin.includes('value="ACCOUNT_EMAIL_CHANGED"')||!primaryAdmin.includes('ACCOUNT_EMAIL_CHANGED:"Verified account email changed"'))throw new Error("Primary Admin audit UI must filter and label verified account email changes.");
 for(const file of ["functions/api/[[route]].js","functions/api/social-auth/[[route]].js","functions/api/rewards/[[route]].js","scripts/smoke-deployed-site.mjs"]){
