@@ -1,6 +1,16 @@
 const allowedCampaignChannels=["YouTube","Facebook","Instagram","Bluesky","Twitch","Mastodon","Other"];
 function parseCampaignChannels(value,fallback=[]){if(value===undefined)return fallback;if(!Array.isArray(value))return null;const channels=[...new Set(value.map(x=>String(x).trim()))];return channels.some(x=>!allowedCampaignChannels.includes(x))?null:channels;}
 let campaignExtrasSchemaReady=false;
+let campaignTaskOperationsSchemaReady=false;
+async function ensureCampaignTaskOperationsSchema(db){
+ if(campaignTaskOperationsSchemaReady)return;
+ for(const [column,definition] of [["priority","TEXT NOT NULL DEFAULT 'NORMAL'"],["workstream","TEXT NOT NULL DEFAULT 'OTHER'"],["assignee_label","TEXT NOT NULL DEFAULT ''"],["review_due_date","TEXT"]]){
+  try{await db.prepare("ALTER TABLE campaign_tasks ADD COLUMN "+column+" "+definition).run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
+ }
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_tasks_priority_due ON campaign_tasks(priority,due_date)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_tasks_review_due ON campaign_tasks(review_due_date,status)").run();
+ campaignTaskOperationsSchemaReady=true;
+}
 async function ensureCampaignExtrasSchema(db){
  if(campaignExtrasSchemaReady)return;
  for(const [column,definition] of [["post_url","TEXT"],["tier","TEXT NOT NULL DEFAULT 'FREE'"]]){
@@ -359,7 +369,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     query("membership_payments","SELECT id,enquiry_id,plan_key,amount,currency,method,status,verified_at,created_at FROM membership_payments WHERE user_id=? ORDER BY created_at DESC LIMIT 500",[user.id]),
     query("activity_log","SELECT id,action,entity_type,entity_id,details_json,created_at FROM activity_log WHERE actor_id=? ORDER BY created_at DESC LIMIT 5000",[user.id])
    ]);
-   const campaignIds=campaigns.map(c=>c.id),tasks=campaignIds.length?await (async()=>{if(!await tableExists("campaign_tasks"))return[];const rows=[];for(let i=0;i<campaignIds.length;i+=80){const batch=campaignIds.slice(i,i+80),marks=batch.map(()=>"?").join(",");const result=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE campaign_id IN ("+marks+") ORDER BY created_at DESC").bind(...batch).all();rows.push(...(result.results||[]))}return rows})():[];
+   const campaignIds=campaigns.map(c=>c.id),tasks=campaignIds.length?await (async()=>{if(!await tableExists("campaign_tasks"))return[];const rows=[];for(let i=0;i<campaignIds.length;i+=80){const batch=campaignIds.slice(i,i+80),marks=batch.map(()=>"?").join(",");const result=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,priority,workstream,assignee_label,review_due_date,created_at,updated_at FROM campaign_tasks WHERE campaign_id IN ("+marks+") ORDER BY created_at DESC").bind(...batch).all();rows.push(...(result.results||[]))}return rows})():[];
    const accountUsername=await db.prepare("SELECT username FROM users WHERE id=?").bind(user.id).first();
    return json({exported_at:new Date().toISOString(),format:"AIR_SNATCHER_ACCOUNT_EXPORT_V1",notice:"This export contains account data and activity metadata. OAuth access tokens, password hashes, private credentials and uploaded media files are intentionally excluded.",account:{id:user.id,email:user.email,display_name:user.display_name,username:accountUsername?.username||null,role:user.role,status:user.status,plan_key:user.plan_key,created_at:user.created_at},campaigns,tasks,social_accounts:socialAccounts,publishing_history:publishHistory,wallet,coin_transactions:coinTransactions,reward_submissions:rewardSubmissions,creator_profile:creatorProfile,collaborations,collaboration_messages:collaborationMessages,notifications,support_tickets:supportTickets,support_ticket_messages:supportTicketMessages,account_closure_requests:accountClosureRequests,notification_preferences:notificationPreferences,publishing_schedules:publishingSchedules,policy_acceptance:policyAcceptance,membership_enquiries:membershipEnquiries,membership_payments:membershipPayments,account_activity:accountActivity});
   }
@@ -563,6 +573,7 @@ if(route==="primary-admin/support-tickets"){
     if(!ownerAccess)return json({error:"Campaign oversight is reserved for the Primary Super Admin."},403);
     if(request.method==="GET"){
      await ensureCampaignReferralSchema(db);
+     await ensureCampaignTaskOperationsSchema(db);
      const page=Math.max(1,Math.min(100000,Number.parseInt(url.searchParams.get("page")||"1",10)||1)),pageSize=50,offset=(page-1)*pageSize;
      const search=String(url.searchParams.get("q")||"").trim().slice(0,120),status=String(url.searchParams.get("status")||"").trim();
      const where=["u.role='USER'","NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id)","NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)"],values=[];
@@ -571,7 +582,7 @@ if(route==="primary-admin/support-tickets"){
      const clause=where.join(" AND ");
      const count=await db.prepare("SELECT COUNT(*) AS total FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE "+clause).bind(...values).first();
      const summaryRows=await db.prepare("SELECT c.status,COUNT(*) AS total FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) GROUP BY c.status").all();
-     const rows=await db.prepare("SELECT c.id,c.owner_id,c.name,c.objective,c.post_url,c.tier,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,u.email AS owner_email,u.display_name AS owner_name,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_task_count,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id) AS referral_clicks,(SELECT COUNT(*) FROM campaign_post_clicks pc WHERE pc.campaign_id=c.id) AS post_clicks FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE "+clause+" ORDER BY c.created_at DESC LIMIT ? OFFSET ?").bind(...values,pageSize,offset).all();
+     const rows=await db.prepare("SELECT c.id,c.owner_id,c.name,c.objective,c.post_url,c.tier,c.status,c.start_date,c.end_date,c.created_at,c.updated_at,u.email AS owner_email,u.display_name AS owner_name,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status<>'DONE' AND t.due_date<date('now')) AS overdue_task_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status<>'DONE' AND t.review_due_date<date('now')) AS overdue_review_count,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status<>'DONE' AND t.priority IN ('HIGH','URGENT')) AS high_priority_task_count,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id) AS referral_clicks,(SELECT COUNT(*) FROM campaign_post_clicks pc WHERE pc.campaign_id=c.id) AS post_clicks FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE "+clause+" ORDER BY c.created_at DESC LIMIT ? OFFSET ?").bind(...values,pageSize,offset).all();
      const summary={total:0,DRAFT:0,ACTIVE:0,PAUSED:0,COMPLETED:0,ARCHIVED:0};for(const row of summaryRows.results||[]){const n=Number(row.total||0);summary[row.status]=n;summary.total+=n;}
      return json({campaigns:rows.results||[],page,page_size:pageSize,total:Number(count?.total||0),has_more:offset+pageSize<Number(count?.total||0),summary});
     }
@@ -1065,6 +1076,7 @@ if(route==="primary-admin/support-tickets"){
    const campaign=await db.prepare("SELECT id,name,objective,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
    return json({campaign});
   }
+  if(/^campaigns\/[a-f0-9-]+\/tasks(?:\/[a-f0-9-]+)?$/.test(route))await ensureCampaignTaskOperationsSchema(db);
   const taskMatch=route.match(/^campaigns\/([a-f0-9-]+)\/tasks\/([a-f0-9-]+)$/);
   if(taskMatch&&request.method==="DELETE"){
    const campaignId=taskMatch[1],taskId=taskMatch[2];
@@ -1083,21 +1095,24 @@ if(route==="primary-admin/support-tickets"){
    if(["COMPLETED","ARCHIVED"].includes(owned.status))return json({error:"Tasks in a completed or archived campaign cannot be changed. Reopen the campaign first."},409);
    const body=await request.json().catch(()=>null);
    if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
-   const current=await db.prepare("SELECT id,title,description,status,due_date FROM campaign_tasks WHERE id=? AND campaign_id=?").bind(taskId,campaignId).first();
+   const current=await db.prepare("SELECT id,title,description,status,due_date,priority,workstream,assignee_label,review_due_date FROM campaign_tasks WHERE id=? AND campaign_id=?").bind(taskId,campaignId).first();
    if(!current)return json({error:"Task not found."},404);
    if(body.status!==undefined){
     if(!["TODO","IN_PROGRESS","DONE"].includes(body.status))return json({error:"Invalid task status."},400);
     await db.prepare("UPDATE campaign_tasks SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND campaign_id=?").bind(body.status,taskId,campaignId).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_UPDATED","CAMPAIGN_TASK",taskId,JSON.stringify({campaign_id:campaignId,status:body.status})).run();
    }else{
-    const title=String(body.title??current.title).trim(),description=String(body.description??current.description??"").trim(),due=body.due_date!==undefined?(body.due_date||null):current.due_date;
+    const title=String(body.title??current.title).trim(),description=String(body.description??current.description??"").trim(),due=body.due_date!==undefined?(body.due_date||null):current.due_date,reviewDue=body.review_due_date!==undefined?(body.review_due_date||null):current.review_due_date,priority=String(body.priority??current.priority??"NORMAL").toUpperCase(),workstream=String(body.workstream??current.workstream??"OTHER").toUpperCase(),assignee=String(body.assignee_label??current.assignee_label??"").trim();
     if(title.length<2||title.length>120)return json({error:"Task title must be between 2 and 120 characters."},400);
     if(description.length>3000)return json({error:"Task description is too long."},400);
-    if(due&&!validDateOnly(due))return json({error:"Please provide a valid due date."},400);
-    await db.prepare("UPDATE campaign_tasks SET title=?,description=?,due_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND campaign_id=?").bind(title,description,due,taskId,campaignId).run();
-    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_EDITED","CAMPAIGN_TASK",taskId,JSON.stringify({campaign_id:campaignId,title})).run();
+    if(due&&!validDateOnly(due)||reviewDue&&!validDateOnly(reviewDue))return json({error:"Please provide valid due and review deadline dates."},400);
+    if(!["LOW","NORMAL","HIGH","URGENT"].includes(priority))return json({error:"Invalid task priority."},400);
+    if(!["CONTENT","DESIGN","REVIEW","PUBLISHING","ANALYTICS","OTHER"].includes(workstream))return json({error:"Invalid task workstream."},400);
+    if(assignee.length>80)return json({error:"Assignee label must be 80 characters or fewer."},400);
+    await db.prepare("UPDATE campaign_tasks SET title=?,description=?,due_date=?,priority=?,workstream=?,assignee_label=?,review_due_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND campaign_id=?").bind(title,description,due,priority,workstream,assignee,reviewDue,taskId,campaignId).run();
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_EDITED","CAMPAIGN_TASK",taskId,JSON.stringify({campaign_id:campaignId,title,priority,workstream,assignee_label:assignee,review_due_date:reviewDue})).run();
    }
-   const task=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE id=?").bind(taskId).first();
+   const task=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,priority,workstream,assignee_label,review_due_date,created_at,updated_at FROM campaign_tasks WHERE id=?").bind(taskId).first();
    return json({task});
   }
   const match=route.match(/^campaigns\/([a-f0-9-]+)(\/tasks)?$/),campaignId=match?.[1];
@@ -1105,17 +1120,20 @@ if(route==="primary-admin/support-tickets"){
    const campaign=await db.prepare("SELECT id,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,user.id).first();
    if(!campaign)return json({error:"Campaign not found."},404);
    if(match[2]&&request.method==="GET"){
-    const rows=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE campaign_id=? ORDER BY created_at DESC LIMIT 10").bind(campaignId).all();
+    const rows=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,priority,workstream,assignee_label,review_due_date,created_at,updated_at FROM campaign_tasks WHERE campaign_id=? ORDER BY CASE priority WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'NORMAL' THEN 2 ELSE 3 END,due_date ASC,created_at DESC LIMIT 100").bind(campaignId).all();
     return json({tasks:rows.results||[]});
    }
    if(match[2]&&request.method==="POST"){
     if(["COMPLETED","ARCHIVED"].includes(campaign.status))return json({error:"Tasks cannot be added to a completed or archived campaign. Reopen the campaign first."},409);
     const body=await request.json().catch(()=>null);
     if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
-    const title=String(body.title||"").trim(),description=String(body.description||"").trim(),due=body.due_date?String(body.due_date):null;
+    const title=String(body.title||"").trim(),description=String(body.description||"").trim(),due=body.due_date?String(body.due_date):null,reviewDue=body.review_due_date?String(body.review_due_date):null,priority=String(body.priority||"NORMAL").toUpperCase(),workstream=String(body.workstream||"OTHER").toUpperCase(),assignee=String(body.assignee_label||"").trim();
     if(title.length<2||title.length>120)return json({error:"Task title must be between 2 and 120 characters."},400);
     if(description.length>3000)return json({error:"Task description is too long."},400);
-    if(due&&!validDateOnly(due))return json({error:"Please provide a valid due date."},400);
+    if(due&&!validDateOnly(due)||reviewDue&&!validDateOnly(reviewDue))return json({error:"Please provide valid due and review deadline dates."},400);
+    if(!["LOW","NORMAL","HIGH","URGENT"].includes(priority))return json({error:"Invalid task priority."},400);
+    if(!["CONTENT","DESIGN","REVIEW","PUBLISHING","ANALYTICS","OTHER"].includes(workstream))return json({error:"Invalid task workstream."},400);
+    if(assignee.length>80)return json({error:"Assignee label must be 80 characters or fewer."},400);
     const taskCount=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks WHERE campaign_id=?").bind(campaignId).first();
     if((taskCount?.total||0)>=10)return json({error:"This campaign has reached the 10-task technical limit."},409);
     const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND starts_at<=CURRENT_TIMESTAMP").bind(user.id).first();
@@ -1131,9 +1149,9 @@ if(route==="primary-admin/support-tickets"){
     const usageReservation=await reserveFacilityUsage(db,user.id,"tasks");
     if(!usageReservation.allowed)return json({error:"Task creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"tasks",used:usageReservation.used,limit:usageReservation.limit},429);
     const id=crypto.randomUUID();
-    await db.prepare("INSERT INTO campaign_tasks (id,campaign_id,title,description,status,due_date) VALUES (?,?,?,?,'TODO',?)").bind(id,campaignId,title,description,due).run();
+    await db.prepare("INSERT INTO campaign_tasks (id,campaign_id,title,description,status,due_date,priority,workstream,assignee_label,review_due_date) VALUES (?,?,?,?,'TODO',?,?,?,?,?)").bind(id,campaignId,title,description,due,priority,workstream,assignee,reviewDue).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_TASK_CREATED","CAMPAIGN_TASK",id,JSON.stringify({campaign_id:campaignId,title})).run();
-    const task=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,created_at,updated_at FROM campaign_tasks WHERE id=?").bind(id).first();
+    const task=await db.prepare("SELECT id,campaign_id,title,description,status,due_date,priority,workstream,assignee_label,review_due_date,created_at,updated_at FROM campaign_tasks WHERE id=?").bind(id).first();
     return json({task},201);
    }
   }
