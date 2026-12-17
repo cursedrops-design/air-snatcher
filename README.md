@@ -67,7 +67,7 @@ For a Cloudflare Pages preview, register that preview origin's matching callback
 - Mastodon uses per-instance OAuth app registration; users enter their own public HTTPS server domain.
 - Bluesky connects with a dedicated Bluesky App Password (never the user's main password). The password is used only to verify the account; the resulting access and refresh session tokens are encrypted at rest. Session refresh and publishing use the official AT Protocol endpoints, with rate-limit pauses enforced from `Retry-After`.
 - A shared email address does not enumerate accounts on other platforms. Users must authorise each provider separately.
-- Tokens remain server-side and are not returned by the API. Disconnecting removes the saved account and encrypted token from Air Snatcher; users can also revoke access in the provider's own security settings.
+- Tokens remain server-side and are not returned by the API. Disconnecting removes the saved account and encrypted token from Air Snatcher; users can also revoke access in the provider's own security settings. The connection manager also displays token-expiry health and publishing-permission readiness, with a reconnect action when the saved authorisation needs attention; token values and raw scopes are never exposed in the UI.
 
 
 ## Integrated production release notes
