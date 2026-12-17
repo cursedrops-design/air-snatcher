@@ -259,6 +259,22 @@ export async function onRequest({request,env}){
   const user=await db.prepare("SELECT id,role,status FROM users WHERE id=?").bind(who.id).first();if(!user||user.status!=="ACTIVE")return json({error:"Account is unavailable."},403);
   const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
   const staff=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+
+  if(action==="twitch"&&parts[1]==="insights"&&request.method==="GET"){
+   if(owner||staff||user.role!=="USER")return json({error:"Twitch channel insights are available only to standard User accounts."},403);
+   const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before accessing Twitch insights."},403);
+   const accountId=String(url.searchParams.get("account_id")||"");
+   if(!accountId)return json({error:"Choose a connected Twitch account."},400);
+   const row=await db.prepare("SELECT a.provider_user_id,a.username,a.display_name,t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='twitch'").bind(accountId,who.id).first();
+   if(!row)return json({error:"Connected Twitch account not found."},404);
+   const access=await unseal(row.access_token_enc,env),channelId=String(row.provider_user_id||"");
+   if(!/^\d{1,30}$/.test(channelId))return json({error:"Twitch channel identity is invalid. Reconnect the account and try again."},409);
+   const response=await providerFetch(db,"twitch","https://api.twitch.tv/helix/streams?user_id="+encodeURIComponent(channelId),{headers:{Authorization:"Bearer "+access,"Client-Id":env.TWITCH_CLIENT_ID}});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)return json({error:data.message||"Twitch live channel data is unavailable for this account."},502);
+   const stream=(data.data||[])[0]||null;
+   return json({channel:{id:channelId,username:row.username,display_name:row.display_name},is_live:!!stream,stream:stream?{title:stream.title,game_name:stream.game_name,viewer_count:Number(stream.viewer_count||0),started_at:stream.started_at,language:stream.language,thumbnail_url:stream.thumbnail_url}:null,checked_at:new Date().toISOString(),publishing_supported:false,publishing_reason:"Twitch does not provide a general-purpose API for publishing ordinary channel videos or posts. Stream broadcasting is handled by creator streaming software."});
+  }
   if(action==="facebook"&&parts[1]==="pages"&&request.method==="GET"){
    if(owner||staff||user.role!=="USER")return json({error:"Facebook Page access is available only to standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before accessing Facebook Pages."},403);
@@ -454,6 +470,7 @@ export async function onRequest({request,env}){
     if(provider==="facebook"){publishingAvailable=scopes.includes("pages_manage_posts");publishingReason=publishingAvailable?"Page publishing permission is granted.":"Reconnect Facebook and approve Page publishing permissions.";}
     if(provider==="instagram"){publishingAvailable=scopes.includes("instagram_basic")&&scopes.includes("instagram_content_publish");publishingReason=publishingAvailable?"Instagram photo publishing permissions are granted.":"Reconnect Instagram and approve instagram_basic plus instagram_content_publish permissions."; }
     if(provider==="youtube"){publishingAvailable=scopes.includes("https://www.googleapis.com/auth/youtube.upload");publishingReason=publishingAvailable?"YouTube upload permission is granted.":"This connection is read-only; upload permission is not yet enabled.";}
+    if(provider==="twitch"){publishingAvailable=false;publishingReason="Twitch channel insights are supported. Twitch does not offer general-purpose API publishing for ordinary channel posts/videos.";}
     if(provider==="bluesky"){publishingAvailable=true;publishingReason="Connected Bluesky session can publish posts.";}
     if(provider==="mastodon"){publishingAvailable=scopes.includes("write:statuses");publishingReason=publishingAvailable?"Mastodon status publishing permission is granted.":"Reconnect Mastodon and approve write:statuses permission.";}
     return {...row,scope:undefined,permissions:scopes,connection_status:"CONNECTED",verification_status:"VERIFIED",publishing_available:publishingAvailable,publishing_reason:publishingReason};
