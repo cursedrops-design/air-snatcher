@@ -84,6 +84,9 @@ if(!socialAuth.includes('action==="instagram"&&parts[1]==="publish"')||!socialAu
 if(!socialAuth.includes('Instagram publishing is available only to standard User accounts.')||!socialAuth.includes('Only active campaigns can publish social posts.')||!socialAuth.includes('"instagram",accountId'))throw new Error("Instagram publishing must enforce User access, account ownership and campaign association.");
 if(!socialAuth.includes('Instagram photo publishing permissions are granted.')||!socialAuth.includes('publishing_available:publishingAvailable'))throw new Error("Instagram publishing readiness must reflect granted permissions.");
 if(!dashboard.includes('id="instagramPublishForm"')||!dashboard.includes('/api/social-auth/instagram/publish')||!dashboard.includes('id="instagramPublishCampaign"')||!dashboard.includes('Check & publish photo'))throw new Error("Dashboard must provide Instagram photo publishing and media processing.");
+if(!socialAuth.includes('const allowed=new Set(["facebook","instagram","bluesky","mastodon"])')||!socialAuth.includes("safePublicHttpsUrl(imageUrl)")||!socialAuth.includes("instagram_content_publish"))throw new Error("Instagram scheduling must enforce public HTTPS media URLs and verified publishing permission.");
+if(!dashboard.includes('id="multiAccountImageUrl"')||!dashboard.includes('image_url:$("multiAccountImageUrl").value')||!dashboard.includes("payload.image_url")||!dashboard.includes("Open Instagram photo"))throw new Error("Multi-account publishing and scheduled-post editing must preserve Instagram photo URLs.");
+if(!dashboard.includes('["facebook","instagram","bluesky","mastodon"]')||!dashboard.includes("Instagram photo URL (required when Instagram is selected)"))throw new Error("Instagram must be selectable for multi-account and scheduled publishing.");
 
 
 
