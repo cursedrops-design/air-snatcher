@@ -59,9 +59,9 @@ function usageCard(provider,day,cap){
 function render(data){
  const usage=data.usage||[],pauses=data.pauses||[],policies=data.policies||[];
  $("providers").innerHTML=items.map(item=>{
-  const p=policies.find(x=>x.provider===item.id)||{},day=usage.find(x=>x.provider===item.id&&x.window_type==="daily"),pause=pauses.find(x=>x.provider===item.id),enabled=Number(p.enabled)===1,yt=item.id==="youtube",pending=item.mode==="pending",configured=enabled&&Number(p.daily_limit)>0;
+  const p=policies.find(x=>x.provider===item.id)||{},day=usage.find(x=>x.provider===item.id&&x.window_type==="daily"),pause=pauses.find(x=>x.provider===item.id),enabled=Number(p.enabled)===1,yt=item.id==="youtube",pending=item.mode==="pending",configured=enabled&&Number(p.daily_limit)>0,used=Number(day?.used_units||0),cap=Number(p.daily_limit||0),paused=!!pause||(yt&&cap>0&&used>=cap);
   const logos=item.logos.map(url=>'<img src="'+url+'" alt="" loading="lazy">').join("");
-  const status=pending?'<span class="status pending">OAUTH PENDING</span>':configured?'<span class="status good">ACTIVE · FREE ONLY</span>':'<span class="status paused">PAUSED · SAFE</span>';
+  const status=pending?'<span class="status pending">OAUTH PENDING</span>':paused?'<span class="status paused">PAUSED · SAFE</span>':configured?'<span class="status good">ACTIVE · FREE ONLY</span>':'<span class="status paused">PAUSED · SAFE</span>';
   let content='';
   if(yt){
    const cap=Number(p.daily_limit||0);
