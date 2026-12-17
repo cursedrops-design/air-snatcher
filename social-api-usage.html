@@ -5,7 +5,7 @@
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 const $=id=>document.getElementById(id);let auth;
-const items=[["youtube","YouTube","https://cdn.simpleicons.org/youtube/FF0033"],["meta","Facebook","https://cdn.simpleicons.org/facebook/0866FF"],["meta","Instagram","https://cdn.simpleicons.org/instagram/E4405F"],["twitch","Twitch","https://cdn.simpleicons.org/twitch/9146FF"],["reddit","Reddit","https://cdn.simpleicons.org/reddit/FF4500"],["bluesky","Bluesky","https://cdn.simpleicons.org/bluesky/0285FF"]];
+const items=[["youtube","YouTube","https://cdn.simpleicons.org/youtube/FF0033"],["meta","Facebook","https://cdn.simpleicons.org/facebook/0866FF"],["meta","Instagram","https://cdn.simpleicons.org/instagram/E4405F"],["twitch","Twitch","https://cdn.simpleicons.org/twitch/9146FF"],["mastodon","Mastodon","https://cdn.simpleicons.org/mastodon/6364FF"],["bluesky","Bluesky","https://cdn.simpleicons.org/bluesky/0285FF"]];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function say(t,bad=false){$("notice").textContent=t;$("notice").className="rounded-xl border p-3 mt-4 text-sm "+(bad?"bg-red-50 text-red-800 border-red-200":"bg-stone-50")}
 async function api(method="GET",body){const token=await auth.currentUser.getIdToken();const r=await fetch("/api/social-auth/owner-quotas",{method,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:body?JSON.stringify(body):undefined,cache:"no-store"});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed");return d}
