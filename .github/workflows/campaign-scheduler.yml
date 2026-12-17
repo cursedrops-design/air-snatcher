@@ -18,8 +18,8 @@ jobs:
           SCHEDULER_SECRET: ${{ secrets.CAMPAIGN_SCHEDULER_SECRET }}
         run: |
           if [ -z "$SCHEDULER_SECRET" ]; then
-            echo "::notice::CAMPAIGN_SCHEDULER_SECRET is not configured yet. No scheduled posts were processed."
-            exit 0
+            echo "::error::CAMPAIGN_SCHEDULER_SECRET is missing. Scheduled posts remain queued and were not processed."
+            exit 1
           fi
           curl --fail-with-body --silent --show-error --retry 2 --retry-delay 5 --max-time 150 \
             -X POST "https://air-snatcher.pages.dev/api/social-auth/scheduler/run" \
