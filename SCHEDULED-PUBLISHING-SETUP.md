@@ -1,0 +1,33 @@
+# AIR SNATCHER scheduled publishing setup
+
+The scheduler uses the existing Cloudflare Pages project and existing D1 database. It does not create a Worker or a second database.
+
+## Required Cloudflare Pages production secrets
+
+In Cloudflare Dashboard, open **Workers & Pages → air-snatcher → Settings → Variables and Secrets**. Add these as encrypted production secrets:
+
+- `CAMPAIGN_SCHEDULER_SECRET`: a newly generated random secret with at least 32 characters.
+- `FIREBASE_SERVICE_ACCOUNT_EMAIL`: the `client_email` value from a Firebase service-account JSON key for the same Firebase project used by AIR SNATCHER.
+- `FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY`: the `private_key` value from that JSON key. Paste the full PEM key; preserve the BEGIN/END lines. The runtime also accepts escaped newline sequences.
+
+Generate the service-account key from the Firebase project used by AIR SNATCHER. Grant it only the minimum Firebase Authentication permissions needed to mint custom authentication tokens. Never put the private key in the repository, frontend, GitHub Actions, or a chat message.
+
+After adding or changing Pages production secrets, trigger a new Pages deployment so the Functions runtime receives them.
+
+## Required GitHub Actions secret
+
+In GitHub, open **cursedrops-design/air-snatcher → Settings → Secrets and variables → Actions → New repository secret**:
+
+- Name: `CAMPAIGN_SCHEDULER_SECRET`
+- Value: the exact same random value configured in Cloudflare Pages.
+
+Do not share this secret with users or place it in source code.
+
+## Operation
+
+- GitHub Actions requests due jobs every five minutes. GitHub may delay scheduled workflows, so execution is not guaranteed at the exact minute.
+- The endpoint requires the shared secret and processes at most three due queue entries per run.
+- Each post is sent through the existing authenticated multi-account publishing endpoint. That rechecks the account owner, active User role, accepted policy, connected account, campaign, provider permissions, and current free-quota/rate-limit protections.
+- Failed or ambiguous runs are not automatically retried, to avoid accidental duplicate posts. Inspect publishing history before manually rescheduling.
+- This queue currently supports text/link publishing to Facebook Pages, Bluesky and Mastodon. YouTube video and Instagram photo scheduling need durable media storage and are not included.
+- If the secrets are missing, the workflow safely does no publishing. No paid API fallback is used.
