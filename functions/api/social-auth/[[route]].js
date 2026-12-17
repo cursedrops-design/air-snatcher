@@ -66,6 +66,9 @@ async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS social_oauth_tokens (account_id TEXT PRIMARY KEY REFERENCES social_accounts(id) ON DELETE CASCADE,access_token_enc TEXT NOT NULL,refresh_token_enc TEXT,expires_at INTEGER,scope TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_history (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,provider TEXT NOT NULL,account_id TEXT NOT NULL,account_name TEXT NOT NULL DEFAULT '',published INTEGER NOT NULL DEFAULT 0,post_url TEXT,error TEXT,http_status INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_publish_history_user_created ON social_publish_history(user_id,created_at DESC)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_schedules (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,targets_json TEXT NOT NULL,payload_json TEXT NOT NULL,scheduled_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'QUEUED' CHECK(status IN ('QUEUED','CANCELLED','PROCESSING','PUBLISHED','PARTIAL','FAILED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_publish_schedules_due ON social_publish_schedules(status,scheduled_at)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_publish_schedules_user ON social_publish_schedules(user_id,scheduled_at DESC)").run();
  // Preserve every legacy social account and token. OAuth persistence below uses explicit
  // lookup/update/insert operations and does not require a legacy UNIQUE constraint.
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_provider_user_lookup ON social_accounts(provider,provider_user_id)").run();
@@ -269,6 +272,60 @@ export async function onRequest({request,env}){
     if(owner||staff||user.role!=="USER")return json({error:"Publishing history is available only to standard User accounts."},403);
     const rows=await db.prepare("SELECT h.id,h.campaign_id,COALESCE(c.name,'') AS campaign_name,h.provider,h.account_id,h.account_name,h.published,h.post_url,h.error,h.http_status,h.created_at FROM social_publish_history h LEFT JOIN campaigns c ON c.id=h.campaign_id AND c.owner_id=h.user_id WHERE h.user_id=? ORDER BY h.created_at DESC,h.rowid DESC LIMIT 100").bind(who.id).all();
     return json({history:rows.results||[]});
+   }
+   if(action==="campaign"&&parts[1]==="schedules"&&request.method==="GET"){
+    if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
+    const rows=await db.prepare("SELECT id,campaign_id,targets_json,payload_json,scheduled_at,status,created_at,updated_at FROM social_publish_schedules WHERE user_id=? ORDER BY scheduled_at DESC LIMIT 100").bind(who.id).all();
+    return json({schedules:rows.results||[]});
+   }
+   if(action==="campaign"&&parts[1]==="schedules"&&request.method==="POST"){
+    if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
+    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
+    if(!accepted)return json({error:"Accept the Air Snatcher policy before scheduling posts."},403);
+    const body=await request.json().catch(()=>null);
+    if(!body||typeof body!=="object"||Array.isArray(body))return json({error:"A valid JSON request is required."},400);
+    const rawTime=String(body.scheduled_at||"");
+    if(!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(rawTime))return json({error:"Choose a valid date and time with a timezone."},400);
+    const scheduledMs=Date.parse(rawTime),now=Date.now();
+    if(!Number.isFinite(scheduledMs)||scheduledMs<now+5*60*1000||scheduledMs>now+90*24*60*60*1000)return json({error:"Schedule posts at least 5 minutes ahead and no more than 90 days ahead."},400);
+    if(!Array.isArray(body.targets)||body.targets.length<1||body.targets.length>12)return json({error:"Select between 1 and 12 connected accounts."},400);
+    const allowed=new Set(["facebook","bluesky","mastodon"]),seen=new Set(),targets=[];
+    for(const target of body.targets){
+     const provider=String(target?.provider||"").toLowerCase(),accountId=String(target?.account_id||""),pageId=String(target?.page_id||"");
+     if(!allowed.has(provider)||!accountId||seen.has(provider+":"+accountId))return json({error:"A selected account is unsupported or duplicated. Scheduled posts currently support Facebook, Bluesky and Mastodon."},400);
+     seen.add(provider+":"+accountId);
+     const account=await db.prepare("SELECT a.id,a.provider,t.scope,t.refresh_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider=?").bind(accountId,who.id,provider).first();
+     if(!account)return json({error:"One selected social account is no longer connected to your User account."},409);
+     if(provider==="facebook"&&!pageId)return json({error:"Choose a Facebook Page for every selected Facebook account."},400);
+     if(provider==="mastodon"&&!String(account.scope||"").split(/[ ,]+/).includes("write:statuses"))return json({error:"Reconnect the Mastodon account with write:statuses permission before scheduling."},403);
+     if(provider==="bluesky"&&!account.refresh_token_enc)return json({error:"Reconnect the Bluesky account before scheduling."},403);
+     targets.push({provider,account_id:accountId,...(provider==="facebook"?{page_id:pageId}:{})});
+    }
+    const message=String(body.message||"").trim(),link=String(body.link||"").trim(),campaignId=String(body.campaign_id||"");
+    if(!message||message.length>2200)return json({error:"Enter post text of up to 2,200 characters."},400);
+    if(targets.some(t=>t.provider==="bluesky")&&message.length>300)return json({error:"Bluesky posts must be 300 characters or fewer."},400);
+    if(targets.some(t=>t.provider==="mastodon")&&(message.length+(link?link.length+1:0))>500)return json({error:"Mastodon posts must be 500 characters or fewer, including the link."},400);
+    if(link){try{const u=new URL(link);if(u.protocol!=="https:"||u.username||u.password||u.href.length>2048)throw Error();}catch{return json({error:"Link must be a valid public HTTPS URL."},400)}}
+    if(campaignId){
+     const campaign=await db.prepare("SELECT id,channels_json,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,who.id).first();
+     if(!campaign)return json({error:"Campaign not found."},404);
+     if(campaign.status!=="ACTIVE")return json({error:"Only active campaigns can have scheduled posts."},409);
+     let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
+     const selected=new Set(channels.map(x=>String(x).toLowerCase()));
+     if(targets.some(t=>!selected.has(t.provider)))return json({error:"Every scheduled platform must be selected in the linked campaign."},400);
+    }
+    const pending=await db.prepare("SELECT COUNT(*) AS total FROM social_publish_schedules WHERE user_id=? AND status='QUEUED'").bind(who.id).first();
+    if(Number(pending?.total||0)>=30)return json({error:"You have reached the limit of 30 queued scheduled posts."},409);
+    const id=crypto.randomUUID(),scheduledAt=new Date(scheduledMs).toISOString(),payload={message,link,campaign_id:campaignId||null};
+    await db.prepare("INSERT INTO social_publish_schedules (id,user_id,campaign_id,targets_json,payload_json,scheduled_at,status) VALUES (?,?,?,?,?,?,'QUEUED')").bind(id,who.id,campaignId||null,JSON.stringify(targets),JSON.stringify(payload),scheduledAt).run();
+    return json({success:true,schedule:{id,campaign_id:campaignId||null,targets,scheduled_at:scheduledAt,status:"QUEUED"},execution:"PENDING_SCHEDULER_SETUP"},201);
+   }
+   const scheduleMatch=route.match(/^campaign\\/schedules\\/([a-f0-9-]+)$/);
+   if(scheduleMatch&&request.method==="DELETE"){
+    if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
+    const result=await db.prepare("UPDATE social_publish_schedules SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(scheduleMatch[1],who.id).run();
+    if(!(result.meta?.changes>0))return json({error:"Queued schedule not found or it can no longer be cancelled."},404);
+    return json({success:true});
    }
    if(action==="campaign"&&parts[1]==="publish-all"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Campaign publishing is available only to standard User accounts."},403);
