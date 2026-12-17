@@ -474,8 +474,8 @@ export async function onRequest({request,env}){
    await db.prepare("CREATE TABLE IF NOT EXISTS social_post_approvals (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,library_id TEXT NOT NULL,title TEXT NOT NULL,content_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),reviewer_id TEXT,review_note TEXT NOT NULL DEFAULT '',submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewed_at TEXT)").run();
    await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_post_approvals_user_submitted ON social_post_approvals(user_id,submitted_at DESC)").run();
    if(request.method==="GET"){
-    const rows=await db.prepare("SELECT id,library_id,title,status,review_note,submitted_at,reviewed_at FROM social_post_approvals WHERE user_id=? ORDER BY submitted_at DESC LIMIT 100").bind(who.id).all();
-    return json({approvals:rows.results||[]});
+    const rows=await db.prepare("SELECT id,library_id,title,content_json,status,review_note,submitted_at,reviewed_at FROM social_post_approvals WHERE user_id=? ORDER BY submitted_at DESC LIMIT 100").bind(who.id).all();
+    return json({approvals:(rows.results||[]).map(row=>({...row,content:(()=>{try{return JSON.parse(row.content_json)}catch{return {}}})()}))});
    }
    if(request.method==="POST"){
     const body=await request.json().catch(()=>null),libraryId=String(body?.library_id||"");
