@@ -77,13 +77,21 @@ async function ensureSocialAccountsCompatibility(db){
  }
  const legacyPlatform=["platform","platform_name","network","social_platform"].find(name=>columns.has(name));
  if(legacyPlatform){
-  const mapping="CASE lower(trim("+legacyPlatform+")) WHEN 'youtube' THEN 'youtube' WHEN 'facebook' THEN 'facebook' WHEN 'instagram' THEN 'instagram' WHEN 'twitch' THEN 'twitch' WHEN 'bluesky' THEN 'bluesky' ELSE lower(trim("+legacyPlatform+")) END";
+  const mapping="CASE lower(trim("+legacyPlatform+")) WHEN 'youtube' THEN 'youtube' WHEN 'facebook' THEN 'facebook' WHEN 'instagram' THEN 'instagram' WHEN 'twitch' THEN 'twitch' WHEN 'bluesky' THEN 'bluesky' WHEN 'mastodon' THEN 'mastodon' ELSE lower(trim("+legacyPlatform+")) END";
   await db.prepare("UPDATE social_accounts SET provider="+mapping+" WHERE provider IS NULL OR provider=''").run();
  }
  const legacyExternalId=["platform_user_id","external_user_id","social_user_id"].find(name=>columns.has(name));
  if(legacyExternalId) await db.prepare("UPDATE social_accounts SET provider_user_id="+legacyExternalId+" WHERE provider_user_id IS NULL OR provider_user_id=''").run();
  await db.prepare("UPDATE social_accounts SET connected_at=COALESCE(NULLIF(connected_at,''),CURRENT_TIMESTAMP),updated_at=COALESCE(NULLIF(updated_at,''),CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id,connected_at DESC)").run();
+ // Legacy D1 databases may lack the exact unique key required by OAuth's ON CONFLICT(provider,provider_user_id).
+ const uniqueIndex=await db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_social_accounts_provider_user_unique'").first();
+ if(!uniqueIndex){
+  const tokenTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='social_oauth_tokens'").first();
+  if(tokenTable) await db.prepare("DELETE FROM social_oauth_tokens WHERE account_id IN (SELECT id FROM social_accounts WHERE rowid NOT IN (SELECT MIN(rowid) FROM social_accounts GROUP BY provider,provider_user_id))").run();
+  await db.prepare("DELETE FROM social_accounts WHERE rowid NOT IN (SELECT MIN(rowid) FROM social_accounts GROUP BY provider,provider_user_id)").run();
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_accounts_provider_user_unique ON social_accounts(provider,provider_user_id)").run();
+ }
 }
 
 let certCache={value:null,expires:0};
@@ -199,6 +207,13 @@ export async function onRequest(context){
   if(!videoId||!title)return json({error:"YouTube's latest video feed was incomplete. Try again later."},502);
   return new Response(JSON.stringify({video:{title,url:"https://www.youtube.com/watch?v="+videoId,thumbnail:"https://i.ytimg.com/vi/"+videoId+"/hqdefault.jpg",published_at:published}}),{headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"public, max-age=60","X-Content-Type-Options":"nosniff"}});
  }
+ if(request.method==="GET"&&route==="health"){
+  if(!env.AIR_SNATCHER_DB)return json({ok:false,service:"air-snatcher-api",database:"unavailable"},503);
+  try{
+   await env.AIR_SNATCHER_DB.prepare("SELECT 1 AS ok").first();
+   return json({ok:true,service:"air-snatcher-api",database:"connected"});
+  }catch(e){return json({ok:false,service:"air-snatcher-api",database:"error"},503);}
+ }
  if(request.method==="GET"&&route==="config"){
   const firebase={apiKey:env.FIREBASE_API_KEY,authDomain:env.FIREBASE_AUTH_DOMAIN,projectId:env.FIREBASE_PROJECT_ID,appId:env.FIREBASE_APP_ID,messagingSenderId:env.FIREBASE_MESSAGING_SENDER_ID,storageBucket:env.FIREBASE_STORAGE_BUCKET};
   if(!firebase.apiKey||!firebase.projectId||!firebase.authDomain||!firebase.appId)return json({error:"Firebase public configuration is incomplete."},503);
@@ -237,7 +252,7 @@ export async function onRequest(context){
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found."},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
