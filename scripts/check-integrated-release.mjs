@@ -51,6 +51,16 @@ const dashboard=fs.readFileSync("dashboard.html","utf8");
 const publicHome=fs.readFileSync("index.html","utf8");
 const socialAuth=fs.readFileSync("functions/api/social-auth/[[route]].js","utf8");
 const legacyAdmin=fs.readFileSync("admin.html","utf8");
+
+const primaryAdmin=fs.readFileSync("primary-admin.html","utf8");
+const accountApi=fs.readFileSync("functions/api/[[route]].js","utf8");
+if(!login.includes('url:location.origin+"/login.html"'))throw new Error("User password recovery must return to the login page.");
+if(!primaryAdmin.includes('id="ownerForgotPassword"')||!primaryAdmin.includes('id="ownerEmailForm"')||!primaryAdmin.includes('id="ownerPasswordForm"'))throw new Error("Primary Super Admin must have separate password recovery, Change Email and Change Password controls.");
+if(!primaryAdmin.includes('url:location.origin+"/primary-admin.html"')||!primaryAdmin.includes("verifyBeforeUpdateEmail")||!primaryAdmin.includes("reauthenticateWithCredential"))throw new Error("Primary Super Admin recovery and email change must use verified Firebase flows.");
+if(!dashboard.includes('url:location.origin+"/login.html"')||!dashboard.includes("verifyBeforeUpdateEmail"))throw new Error("User Change Email must send a verified update and return to login.");
+if(!legacyAdmin.includes('url:location.origin+"/admin.html"'))throw new Error("Staff password reset must return to its admin sign-in page.");
+if(!accountApi.includes('UPDATE users SET email=?')||!accountApi.includes('UPDATE primary_admins SET email=?'))throw new Error("Verified email changes must sync to existing User and Primary Admin D1 records.");
+
 if(!login.includes("sendPasswordResetEmail")||!login.includes('id="forgotBtn"'))throw new Error("Login must expose the Firebase password-reset flow.");
 if(!dashboard.includes("verifyBeforeUpdateEmail")||!dashboard.includes("reauthenticateWithCredential")||!dashboard.includes("reauthenticateWithPopup"))throw new Error("Change Email must reauthenticate and verify the new address before updating.");
 if(!dashboard.includes("updatePassword")||!dashboard.includes('id="changePasswordForm"'))throw new Error("Change Password must be available separately from Change Email.");
