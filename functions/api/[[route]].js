@@ -362,7 +362,11 @@ export async function onRequest(context){
     await db.prepare("CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,subject TEXT NOT NULL,category TEXT NOT NULL,message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','IN_PROGRESS','WAITING_USER','RESOLVED')),owner_reply TEXT NOT NULL DEFAULT '',replied_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_tickets_user_created ON support_tickets(user_id,created_at DESC)").run();
     if(request.method==="GET"){
-     const rows=await db.prepare("SELECT t.id,t.user_id,t.subject,t.category,t.message,t.status,t.owner_reply,t.replied_at,t.created_at,t.updated_at,u.email,u.display_name FROM support_tickets t INNER JOIN users u ON u.id=t.user_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) ORDER BY CASE t.status WHEN 'OPEN' THEN 0 WHEN 'IN_PROGRESS' THEN 1 WHEN 'WAITING_USER' THEN 2 ELSE 3 END,t.updated_at DESC LIMIT 200").all();
+     const status=String(url.searchParams.get("status")||"").toUpperCase(),q=String(url.searchParams.get("q")||"").trim().slice(0,120);
+     const where=["u.role='USER'","NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id)","NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)"],values=[];
+     if(["OPEN","IN_PROGRESS","WAITING_USER","RESOLVED"].includes(status)){where.push("t.status=?");values.push(status)}
+     if(q){where.push("(t.subject LIKE ? OR t.message LIKE ? OR u.email LIKE ? OR u.display_name LIKE ?)");const term="%"+q+"%";values.push(term,term,term,term)}
+     const rows=await db.prepare("SELECT t.id,t.user_id,t.subject,t.category,t.message,t.status,t.owner_reply,t.replied_at,t.created_at,t.updated_at,u.email,u.display_name FROM support_tickets t INNER JOIN users u ON u.id=t.user_id WHERE "+where.join(" AND ")+" ORDER BY CASE t.status WHEN 'OPEN' THEN 0 WHEN 'IN_PROGRESS' THEN 1 WHEN 'WAITING_USER' THEN 2 ELSE 3 END,t.updated_at DESC LIMIT 200").bind(...values).all();
      const summary=await db.prepare("SELECT status,COUNT(*) AS total FROM support_tickets GROUP BY status").all();
      return json({tickets:rows.results||[],summary:Object.fromEntries((summary.results||[]).map(x=>[x.status,Number(x.total||0)]))});
     }
@@ -371,9 +375,18 @@ export async function onRequest(context){
      if(!id||id.length>100)return json({error:"Choose a valid support request."},400);
      if(reply.length>3000)return json({error:"Reply must be 3000 characters or fewer."},400);
      if(!["OPEN","IN_PROGRESS","WAITING_USER","RESOLVED"].includes(status))return json({error:"Choose a valid support status."},400);
-     const changed=await db.prepare("UPDATE support_tickets SET owner_reply=?,replied_at=CASE WHEN ?<>'' THEN CURRENT_TIMESTAMP ELSE replied_at END,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM users u WHERE u.id=support_tickets.user_id AND u.role='USER')").bind(reply,status,id).run();
-     if(!(changed.meta?.changes>0))return json({error:"Support request not found."},404);
-     return json({success:true});
+     const prior=await db.prepare("SELECT t.user_id,t.subject,t.owner_reply,t.status FROM support_tickets t INNER JOIN users u ON u.id=t.user_id WHERE t.id=? AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(id).first();
+     if(!prior)return json({error:"Support request not found."},404);
+     const changed=await db.prepare("UPDATE support_tickets SET owner_reply=?,replied_at=CASE WHEN ?<>'' THEN CURRENT_TIMESTAMP ELSE replied_at END,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(reply,status,id).run();
+     if(!(changed.meta?.changes>0))return json({error:"Support request could not be updated."},409);
+     if(reply!==String(prior.owner_reply||"")||status!==prior.status){
+      await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+      await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+      const announcementId=crypto.randomUUID(),title="Support update: "+String(prior.subject||"Your request").slice(0,80),message=reply||("Your support request status changed to "+status.replaceAll("_"," ").toLowerCase()+".");
+      await db.prepare("INSERT INTO platform_announcements (id,title,message,category,created_by,recipient_count) VALUES (?,?,?,'IMPORTANT',?,1)").bind(announcementId,title,message,user.id).run();
+      await db.prepare("INSERT INTO platform_notifications (id,user_id,announcement_id,title,message,category) VALUES (?,?,?, ?,?,'IMPORTANT')").bind(crypto.randomUUID(),prior.user_id,announcementId,title,message).run();
+     }
+     return json({success:true,notified:reply!==String(prior.owner_reply||"")||status!==prior.status});
     }
     return json({error:"Method not allowed."},405);
    }
