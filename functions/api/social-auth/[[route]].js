@@ -451,7 +451,16 @@ export async function onRequest({request,env}){
     if(targets.some(t=>t.provider==="instagram")&&!imageUrl)return json({error:"Add a public HTTPS Instagram photo URL before scheduling to Instagram."},400);
     const now=Date.now();if(!Number.isFinite(scheduledMs)||scheduledMs<now+5*60*1000||scheduledMs>now+90*24*60*60*1000)return json({error:"Choose a new time between 5 minutes and 90 days from now."},400);
     let priorPayload={};try{priorPayload=JSON.parse(existing.payload_json||"{}")}catch{}
-     const payload={message,link,image_url:imageUrl,campaign_id:existing.campaign_id||null,platform_overrides:priorPayload.platform_overrides&&typeof priorPayload.platform_overrides==="object"?priorPayload.platform_overrides:{}};
+    const rawOverrides=body.platform_overrides&&typeof body.platform_overrides==="object"&&!Array.isArray(body.platform_overrides)?body.platform_overrides:(priorPayload.platform_overrides||{});
+    const platformOverrides={};for(const provider of ["facebook","instagram","bluesky","mastodon"]){
+     const value=String(rawOverrides[provider]||"").trim();if(!value)continue;
+     const limit=provider==="bluesky"?300:provider==="mastodon"?500:provider==="instagram"?2200:63206;
+     if(value.length>limit)return json({error:provider.toUpperCase()+" caption must be "+limit+" characters or fewer."},400);
+     if(provider==="bluesky"&&link&&value.length+1+link.length>300)return json({error:"Bluesky caption and link must fit within 300 characters."},400);
+     if(provider==="mastodon"&&link&&value.length+1+link.length>500)return json({error:"Mastodon caption and link must fit within 500 characters."},400);
+     platformOverrides[provider]=value;
+    }
+    const payload={message,link,image_url:imageUrl,campaign_id:existing.campaign_id||null,platform_overrides:platformOverrides};
     const result=await db.prepare("UPDATE social_publish_schedules SET payload_json=?,scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(JSON.stringify(payload),new Date(scheduledMs).toISOString(),scheduleId,who.id).run();
     if(!(result.meta?.changes>0))return json({error:"This schedule changed while you were editing it. Refresh and try again."},409);
     return json({success:true});
