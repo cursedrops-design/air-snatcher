@@ -27,7 +27,7 @@ const social=fs.readFileSync("functions/api/social-auth/[[route]].js","utf8");
 const rewards=fs.readFileSync("functions/api/rewards/[[route]].js","utf8");
 const userRewards=fs.readFileSync("rewards.html","utf8");
 const ownerRewards=fs.readFileSync("rewards-admin.html","utf8");
-const expected=["YouTube","Facebook","Instagram","Twitch","Mastodon"];
+const expected=["YouTube","Facebook","Instagram","Bluesky","Twitch","Mastodon"];
 const declared=rewards.match(/const platforms=\[([^\]]+)\]/)?.[1]||"";
 for(const platform of expected){
   if(!declared.includes('"'+platform+'"'))throw new Error("Rewards API missing supported platform: "+platform);
@@ -45,6 +45,18 @@ const schema=fs.readFileSync("schema.sql","utf8");
 if(schema.includes("\\n"))throw new Error("D1 schema contains escaped newline text.");
 const schemaTest=spawnSync("python3",["-c","import sqlite3,sys; s=sys.stdin.read(); db=sqlite3.connect(':memory:'); db.executescript(s); db.executescript(s); cols={r[1] for r in db.execute('PRAGMA table_info(users)')}; assert {'id','email','password_hash','plan_key','role','status'} <= cols"],{input:schema,encoding:"utf8"});
 if(schemaTest.status!==0)throw new Error("Fresh/repeated D1 schema validation failed.\\n"+(schemaTest.stderr||schemaTest.stdout));
+
+const login=fs.readFileSync("login.html","utf8");
+const dashboard=fs.readFileSync("dashboard.html","utf8");
+const publicHome=fs.readFileSync("index.html","utf8");
+const legacyAdmin=fs.readFileSync("admin.html","utf8");
+if(!login.includes("sendPasswordResetEmail")||!login.includes('id="forgotBtn"'))throw new Error("Login must expose the Firebase password-reset flow.");
+if(!dashboard.includes("verifyBeforeUpdateEmail")||!dashboard.includes("reauthenticateWithCredential")||!dashboard.includes("reauthenticateWithPopup"))throw new Error("Change Email must reauthenticate and verify the new address before updating.");
+if(!dashboard.includes("updatePassword")||!dashboard.includes('id="changePasswordForm"'))throw new Error("Change Password must be available separately from Change Email.");
+if(legacyAdmin.includes("<option>X</option>")||legacyAdmin.includes("<option>Reddit</option>"))throw new Error("Retired X/Reddit task options must not be offered.");
+if(publicHome.includes(">X</span>")||publicHome.includes("Reddit</span>"))throw new Error("Retired X/Reddit platforms must not appear on the public homepage.");
+if(login.includes("<span>X</span>"))throw new Error("Retired X platform must not appear on login.");
+
 for(const file of ["functions/api/[[route]].js","functions/api/social-auth/[[route]].js","functions/api/rewards/[[route]].js","scripts/smoke-deployed-site.mjs"]){
   const result=spawnSync(process.execPath,["--check",file],{encoding:"utf8"});
   if(result.status!==0)throw new Error("Backend syntax failed: "+file+"\n"+(result.stderr||result.stdout));
