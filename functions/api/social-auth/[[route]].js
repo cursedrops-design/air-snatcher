@@ -685,12 +685,14 @@ export async function onRequest({request,env}){
     if(imageUrl&&!safePublicHttpsUrl(imageUrl))return json({error:"Instagram image must be a public HTTPS URL without credentials or a private/local host."},400);
     if(targets.some(t=>t.provider==="instagram")&&!imageUrl)return json({error:"Add a public HTTPS Instagram photo URL before scheduling to Instagram."},400);
     if(campaignId){
-     const campaign=await db.prepare("SELECT id,channels_json,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,who.id).first();
+     const campaign=await db.prepare("SELECT id,channels_json,status,start_date,end_date,name FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,who.id).first();
      if(!campaign)return json({error:"Campaign not found."},404);
      if(campaign.status!=="ACTIVE")return json({error:"Only active campaigns can have scheduled posts."},409);
      let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
      const selected=new Set(channels.map(x=>String(x).toLowerCase()));
      if(targets.some(t=>!selected.has(t.provider)))return json({error:"Every scheduled platform must be selected in the linked campaign."},400);
+     const outsideCampaignWindow=occurrenceTimes.map(stamp=>new Date(stamp).toISOString()).filter(value=>{const day=value.slice(0,10);return (campaign.start_date&&day<String(campaign.start_date).slice(0,10))||(campaign.end_date&&day>String(campaign.end_date).slice(0,10));});
+     if(outsideCampaignWindow.length&&!body.confirm_deadline_overrun)return json({error:"One or more scheduled posts fall outside this campaign's planned date window. Review the campaign dates and confirm if you still want to continue.",code:"CAMPAIGN_WINDOW_CONFIRMATION_REQUIRED",campaign:{id:campaign.id,name:campaign.name,start_date:campaign.start_date,end_date:campaign.end_date},outside_dates:outsideCampaignWindow},409);
     }
     const pending=await db.prepare("SELECT COUNT(*) AS total FROM social_publish_schedules WHERE user_id=? AND status='QUEUED'").bind(who.id).first();
     if(Number(pending?.total||0)+occurrenceTimes.length>30)return json({error:"This batch would exceed the limit of 30 queued scheduled posts. Reduce the recurrence count or clear queued posts first."},409);
