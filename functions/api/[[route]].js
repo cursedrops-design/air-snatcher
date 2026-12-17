@@ -629,7 +629,7 @@ if(route==="primary-admin/support-tickets"){
     if(request.method!=="GET")return json({error:"Method not allowed."},405);
     const status=String(url.searchParams.get("status")||"").toUpperCase();
     const allowedStatuses=["QUEUED","PROCESSING","PUBLISHED","PARTIAL","FAILED","CANCELLED"];
-    const filter=allowedStatuses.includes(status)?" AND s.status=?":"";
+    const pausedFilter=status==="PAUSED",filter=pausedFilter?" AND s.status='QUEUED' AND s.last_error LIKE 'Provider quota/rate-limit pause:%'":allowedStatuses.includes(status)?" AND s.status=?":"";
     const bindValues=allowedStatuses.includes(status)?[status]:[];
     const rows=await db.prepare("SELECT s.id,s.user_id,s.campaign_id,s.targets_json,s.payload_json,s.scheduled_at,s.status,s.attempts,s.last_error,s.created_at,s.updated_at,u.email AS owner_email,u.display_name AS owner_name,c.name AS campaign_name FROM social_publish_schedules s JOIN users u ON u.id=s.user_id LEFT JOIN campaigns c ON c.id=s.campaign_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)"+filter+" ORDER BY s.scheduled_at DESC LIMIT 200").bind(...bindValues).all();
     const scheduleRows=rows.results||[],scheduleIds=scheduleRows.map(row=>String(row.id)),history=[];
