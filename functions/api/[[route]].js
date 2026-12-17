@@ -232,7 +232,7 @@ export async function onRequest(context){
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-analytics","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -312,6 +312,24 @@ export async function onRequest(context){
    const profile=await db.prepare("SELECT id,email,display_name,username,role,status,created_at FROM users WHERE id=?").bind(user.id).first();
    return json({profile});
   }
+  if(route==="notifications"||route==="notifications/read"){
+   await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+   await db.prepare("CREATE INDEX IF NOT EXISTS idx_platform_notifications_user_created ON platform_notifications(user_id,created_at DESC)").run();
+   if(user.role!=="USER")return json({error:"Notifications are available in the standard User workspace only."},403);
+   if(route==="notifications"&&request.method==="GET"){
+    const [rows,unread]=await Promise.all([db.prepare("SELECT id,announcement_id,title,message,category,created_at,read_at FROM platform_notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all(),db.prepare("SELECT COUNT(*) AS total FROM platform_notifications WHERE user_id=? AND read_at IS NULL").bind(user.id).first()]);
+    return json({notifications:rows.results||[],unread_count:Number(unread?.total||0)});
+   }
+   if(route==="notifications/read"&&request.method==="POST"){
+    let body={};try{body=await request.json()}catch{return json({error:"Invalid request body."},400)}
+    if(body.all===true){const result=await db.prepare("UPDATE platform_notifications SET read_at=CURRENT_TIMESTAMP WHERE user_id=? AND read_at IS NULL").bind(user.id).run();return json({success:true,marked_read:Number(result.meta?.changes||0)})}
+    const id=String(body.id||"").trim();if(!id||id.length>100)return json({error:"Choose a valid notification."},400);
+    const result=await db.prepare("UPDATE platform_notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND read_at IS NULL").bind(id,user.id).run();
+    return json({success:true,marked_read:Number(result.meta?.changes||0)});
+   }
+   return json({error:"Method not allowed."},405);
+  }
   if(route.startsWith("primary-admin/")){
    const ownerAccess=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
    const staffAccess=ownerAccess?null:await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();
@@ -342,6 +360,28 @@ export async function onRequest(context){
      await db.prepare("UPDATE campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,campaignId).run();
      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_STATUS_UPDATED","CAMPAIGN",campaignId,JSON.stringify({name:campaign.name,status,owner_id:campaign.owner_id,changed_by:"PRIMARY_SUPER_ADMIN"})).run();
      return json({success:true,campaign_id:campaignId,status});
+    }
+    return json({error:"Method not allowed."},405);
+   }
+   if(route==="primary-admin/announcements"){
+    if(!ownerAccess)return json({error:"Only the Primary Super Admin can send platform announcements."},403);
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_platform_notifications_user_created ON platform_notifications(user_id,created_at DESC)").run();
+    if(request.method==="GET"){const rows=await db.prepare("SELECT id,title,message,category,recipient_count,created_at FROM platform_announcements ORDER BY created_at DESC LIMIT 30").all();return json({announcements:rows.results||[]})}
+    if(request.method==="POST"){
+     let body={};try{body=await request.json()}catch{return json({error:"Invalid request body."},400)}
+     const title=String(body.title||"").trim(),message=String(body.message||"").trim(),category=String(body.category||"UPDATE").toUpperCase();
+     if(title.length<3||title.length>100)return json({error:"Title must be between 3 and 100 characters."},400);
+     if(message.length<5||message.length>1200)return json({error:"Message must be between 5 and 1,200 characters."},400);
+     if(!["UPDATE","MAINTENANCE","IMPORTANT"].includes(category))return json({error:"Choose a valid announcement category."},400);
+     const id=crypto.randomUUID();
+     await db.prepare("INSERT INTO platform_announcements (id,title,message,category,created_by,recipient_count) VALUES (?,?,?,?,?,0)").bind(id,title,message,category,user.id).run();
+     const result=await db.prepare("INSERT INTO platform_notifications (id,user_id,announcement_id,title,message,category) SELECT lower(hex(randomblob(16))),u.id,?,?,?,?,? FROM users u WHERE u.role='USER' AND u.status='ACTIVE' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(id,title,message,category).run();
+     const recipientCount=Number(result.meta?.changes||0);
+     await db.prepare("UPDATE platform_announcements SET recipient_count=? WHERE id=?").bind(recipientCount,id).run();
+     await db.prepare("INSERT INTO admin_audit_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"PLATFORM_ANNOUNCEMENT_SENT","ANNOUNCEMENT",id,JSON.stringify({title,category,recipient_count:recipientCount})).run();
+     return json({success:true,announcement:{id,title,message,category,recipient_count:recipientCount}},201);
     }
     return json({error:"Method not allowed."},405);
    }
