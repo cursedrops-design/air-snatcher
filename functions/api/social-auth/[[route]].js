@@ -349,7 +349,14 @@ export async function onRequest({request,env}){
     if(!blocked){
      const resumedAt=new Date((nowSeconds+60)*1000).toISOString();
      const resumed=await db.prepare("UPDATE social_publish_schedules SET scheduled_at=?,last_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='QUEUED' AND last_error LIKE 'Provider quota/rate-limit pause:%'").bind(resumedAt,job.id).run();
-     if(resumed.meta?.changes>0)await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,"SCHEDULED_POST_RESUMED","SCHEDULED_POST",job.id,JSON.stringify({scheduled_at:resumedAt,reason:"Provider reset elapsed or Primary Super Admin verified and cleared the pause."})).run();
+     if(resumed.meta?.changes>0){
+      const announcementId=crypto.randomUUID(),notificationId=crypto.randomUUID(),notificationTitle="Scheduled post resumed",notificationMessage="The provider pause has cleared. Your remaining scheduled account(s) have returned to the publishing queue.";
+      await db.batch([
+       db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,"SCHEDULED_POST_RESUMED","SCHEDULED_POST",job.id,JSON.stringify({scheduled_at:resumedAt,reason:"Provider reset elapsed or Primary Super Admin verified and cleared the pause."})),
+       db.prepare("INSERT INTO platform_announcements (id,title,message,category,created_by,recipient_count) VALUES (?,?,?,'IMPORTANT','system:scheduler',1)").bind(announcementId,notificationTitle,notificationMessage),
+       db.prepare("INSERT INTO platform_notifications (id,user_id,announcement_id,title,message,category) VALUES (?,?,?, ?,?,'IMPORTANT')").bind(notificationId,job.user_id,announcementId,notificationTitle,notificationMessage)
+      ]);
+     }
     }else if(!unknownReset&&nextReset>0&&job.scheduled_at!==new Date(nextReset*1000).toISOString())await db.prepare("UPDATE social_publish_schedules SET scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='QUEUED'").bind(new Date(nextReset*1000).toISOString(),job.id).run();
    }
    const due=await db.prepare("SELECT id,user_id,targets_json,payload_json,scheduled_at,attempts FROM social_publish_schedules WHERE status='QUEUED' AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 2").bind(nowIso).all();
