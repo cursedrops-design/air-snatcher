@@ -474,6 +474,68 @@ export async function onRequest({request,env}){
     const schedules=(rows.results||[]).map(row=>({...row,results:bySchedule.get(String(row.id))||[]}));
     return json({schedules});
    }
+   if(action==="campaign"&&parts[1]==="schedules"&&parts[2]==="bulk"&&request.method==="POST"){
+    if(owner||staff||user.role!=="USER")return json({error:"Bulk schedule management is available only to standard User accounts."},403);
+    const body=await request.json().catch(()=>null);
+    if(!body||typeof body!=="object"||Array.isArray(body))return json({error:"A valid bulk request is required."},400);
+    const operation=String(body.operation||"").toLowerCase(),ids=Array.isArray(body.ids)?[...new Set(body.ids.map(value=>String(value)))]:[];
+    if(!["cancel","move","duplicate"].includes(operation))return json({error:"Choose cancel, move, or duplicate."},400);
+    if(!ids.length||ids.length>20||ids.some(id=>!/^[a-f0-9-]{36}$/i.test(id)))return json({error:"Select between 1 and 20 valid schedules."},400);
+    const marks=ids.map(()=>"?").join(",");
+    const selected=await db.prepare("SELECT id,targets_json,payload_json,scheduled_at,status,campaign_id FROM social_publish_schedules WHERE user_id=? AND id IN ("+marks+")").bind(who.id,...ids).all();
+    const rows=selected.results||[];
+    if(rows.length!==ids.length)return json({error:"One or more selected schedules do not belong to this account or no longer exist. Refresh the calendar."},409);
+    if(rows.some(row=>row.status!=="QUEUED"))return json({error:"Bulk actions are limited to queued posts. Refresh and select only queued posts."},409);
+    const now=Date.now(),batch=[];
+    if(operation==="cancel"){
+     for(const row of rows){
+      batch.push(db.prepare("UPDATE social_publish_schedules SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(row.id,who.id));
+      batch.push(db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_BULK_CANCELLED","SCHEDULED_POST",row.id,JSON.stringify({bulk_count:rows.length})));
+     }
+     const results=await db.batch(batch);for(let i=0;i<results.length;i+=2)if(!(results[i]?.meta?.changes>0))return json({error:"A selected schedule changed during bulk cancellation. Refresh and review the queue."},409);
+     return json({success:true,operation,updated:rows.length});
+    }
+    const baseMs=Date.parse(String(body.base_time||""));
+    if(!Number.isFinite(baseMs)||baseMs<now+5*60*1000||baseMs>now+90*24*60*60*1000)return json({error:"Choose a new base time at least 5 minutes and no more than 90 days ahead."},400);
+    const ordered=[...rows].sort((a,b)=>Date.parse(a.scheduled_at)-Date.parse(b.scheduled_at)),firstMs=Date.parse(ordered[0].scheduled_at);
+    const planned=ordered.map(row=>({row,stamp:baseMs+(Date.parse(row.scheduled_at)-firstMs)}));
+    if(planned.some(item=>!Number.isFinite(item.stamp)||item.stamp<now+5*60*1000||item.stamp>now+90*24*60*60*1000))return json({error:"The full batch must fit between 5 minutes and 90 days from now."},400);
+    const queuedCount=await db.prepare("SELECT COUNT(*) AS total FROM social_publish_schedules WHERE user_id=? AND status='QUEUED'").bind(who.id).first();
+    if(operation==="duplicate"&&Number(queuedCount?.total||0)+rows.length>30)return json({error:"Duplicating this batch would exceed the 30 queued-post limit."},409);
+    const selectedIds=new Set(ids),targetKeys=new Set();
+    for(const row of rows){let targets=[];try{targets=JSON.parse(row.targets_json||"[]")}catch{}for(const target of targets)targetKeys.add(String(target.account_id||""));}
+    const low=Math.min(...planned.map(item=>item.stamp))-10*60*1000,high=Math.max(...planned.map(item=>item.stamp))+10*60*1000;
+    const nearby=await db.prepare("SELECT id,scheduled_at,targets_json FROM social_publish_schedules WHERE user_id=? AND status='QUEUED' AND scheduled_at>=? AND scheduled_at<=?").bind(who.id,new Date(low).toISOString(),new Date(high).toISOString()).all();
+    const conflicts=[];
+    for(const existing of nearby.results||[]){
+     if(operation==="move"&&selectedIds.has(String(existing.id)))continue;
+     let targets=[];try{targets=JSON.parse(existing.targets_json||"[]")}catch{}
+     if(!targets.some(target=>targetKeys.has(String(target.account_id||""))))continue;
+     const stamp=Date.parse(existing.scheduled_at||"");
+     if(planned.some(item=>Math.abs(item.stamp-stamp)<10*60*1000))conflicts.push({schedule_id:existing.id,scheduled_at:existing.scheduled_at});
+    }
+    for(let i=0;i<planned.length;i++)for(let j=i+1;j<planned.length;j++){
+     if(Math.abs(planned[i].stamp-planned[j].stamp)<10*60*1000){
+      let left=[],right=[];try{left=JSON.parse(planned[i].row.targets_json||"[]")}catch{}try{right=JSON.parse(planned[j].row.targets_json||"[]")}catch{}
+      if(left.some(a=>right.some(b=>String(a.account_id)===String(b.account_id))))conflicts.push({schedule_id:planned[j].row.id,scheduled_at:new Date(planned[j].stamp).toISOString()});
+     }
+    }
+    if(conflicts.length&&!body.confirm_conflicts)return json({error:"The new batch overlaps another queued post on one or more selected accounts within 10 minutes.",code:"SCHEDULE_CONFLICT",conflicts},409);
+    for(const item of planned){
+     const stamp=new Date(item.stamp).toISOString();
+     if(operation==="move"){
+      batch.push(db.prepare("UPDATE social_publish_schedules SET scheduled_at=?,last_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(stamp,item.row.id,who.id));
+      batch.push(db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_BULK_MOVED","SCHEDULED_POST",item.row.id,JSON.stringify({scheduled_at:stamp,bulk_count:rows.length})));
+     }else{
+      let payload={};try{payload=JSON.parse(item.row.payload_json||"{}")}catch{}
+      const copyId=crypto.randomUUID(),copyPayload={...payload,copied_from_schedule_id:item.row.id,recurrence_batch_id:null,recurrence_index:null,recurrence_total:null};
+      batch.push(db.prepare("INSERT INTO social_publish_schedules (id,user_id,campaign_id,targets_json,payload_json,scheduled_at,status) VALUES (?,?,?,?,?,?,'QUEUED')").bind(copyId,who.id,item.row.campaign_id||null,item.row.targets_json,JSON.stringify(copyPayload),stamp));
+      batch.push(db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_DUPLICATED","SCHEDULED_POST",copyId,JSON.stringify({copied_from:item.row.id,scheduled_at:stamp})));
+     }
+    }
+    const results=await db.batch(batch);for(let i=0;i<results.length;i+=2)if(!(results[i]?.meta?.changes>0))return json({error:"A selected schedule changed during the bulk operation. Refresh and review the queue."},409);
+    return json({success:true,operation,updated:rows.length,created:operation==="duplicate"?rows.length:0,conflicts:conflicts.length});
+   }
    if(action==="campaign"&&parts[1]==="schedules"&&request.method==="POST"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
     const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
