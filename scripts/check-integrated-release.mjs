@@ -51,6 +51,8 @@ const dashboard=fs.readFileSync("dashboard.html","utf8");
 const publicHome=fs.readFileSync("index.html","utf8");
 const socialAuth=fs.readFileSync("functions/api/social-auth/[[route]].js","utf8");
 const legacyAdmin=fs.readFileSync("admin.html","utf8");
+const quotaDashboard=fs.readFileSync("social-api-usage.html","utf8");
+const connectPage=fs.readFileSync("connect-accounts.html","utf8");
 
 const primaryAdmin=fs.readFileSync("primary-admin.html","utf8");
 const accountApi=fs.readFileSync("functions/api/[[route]].js","utf8");
@@ -67,6 +69,11 @@ if(!dashboard.includes("updatePassword")||!dashboard.includes('id="changePasswor
 if(!primaryAdmin.includes('Open submitted proof')||!primaryAdmin.includes('s.proof_note')||!primaryAdmin.includes('Reason for rejecting this proof (required):'))throw new Error("Primary Owner review queue must expose submitted proof evidence and require a reason for rejection.");
 if(!dashboard.includes('id="campaignAnalyticsPanel"')||!dashboard.includes('id="analyticsReferralVisits"')||!dashboard.includes('id="analyticsPostClicks"')||!dashboard.includes('function renderCampaignAnalytics()'))throw new Error("Campaign analytics dashboard must show tracked referral visits, post clicks and task completion.");
 if(!socialAuth.includes('action==="bluesky"&&parts[1]==="publish"')||!socialAuth.includes("com.atproto.server.refreshSession")||!socialAuth.includes("com.atproto.repo.createRecord")||!socialAuth.includes("pauseBlueskyForRateLimit"))throw new Error("Bluesky publishing must refresh sessions, publish official AT Protocol records and pause on 429.");
+if(!socialAuth.includes("Bluesky connections are paused by the Primary Super Admin")||!socialAuth.includes("Bluesky publishing is paused by the Primary Super Admin")||!socialAuth.includes("bluesky:!!env.SOCIAL_TOKEN_ENCRYPTION_KEY")||!socialAuth.includes('["meta","twitch","mastodon","bluesky"]'))throw new Error("Bluesky account connection and publishing must be gated by the owner-controlled free-access policy.");
+if(!socialAuth.includes("Bluesky scheduling is paused by the Primary Super Admin")||!socialAuth.includes("publishingAvailable=blueskyEnabled"))throw new Error("Bluesky schedules and account status must respect the owner-controlled access switch.");
+if(!quotaDashboard.includes("AT Protocol App Password")||!quotaDashboard.includes("Retry-After monitored")||!quotaDashboard.includes("Enable monitored free access")||quotaDashboard.includes("Bluesky OAuth is not implemented")||!quotaDashboard.includes("Token encryption key missing"))throw new Error("Primary owner quota dashboard must expose accurate Bluesky free-access controls and encryption readiness.");
+if(!connectPage.includes("ownerPaused")||!connectPage.includes("Paused by Primary Super Admin")||!connectPage.includes("add.disabled=ownerPaused||!p.configured"))throw new Error("Social account connection UI must show owner pause and require token encryption readiness.");
+if(!socialAuth.includes("Scheduled posts currently support Facebook, Instagram, Bluesky and Mastodon."))throw new Error("Scheduled publishing validation must list Instagram as a supported target.");
 if(!dashboard.includes('id="blueskyPublishForm"')||!dashboard.includes("/api/social-auth/bluesky/publish"))throw new Error("Bluesky publishing UI must be connected to its authenticated API.");
 if(!dashboard.includes('id="facebookPublishForm"')||!dashboard.includes("/api/social-auth/facebook/publish")||!dashboard.includes("/api/social-auth/facebook/pages?account_id="))throw new Error("Facebook publishing UI must load managed Pages and call the authenticated publishing API.");
 for(const branch of ['Facebook Page access is available only to standard User accounts.','Facebook insights are available only to standard User accounts.','Facebook publishing is available only to standard User accounts.'])if(!socialAuth.includes(branch))throw new Error("Facebook social API endpoints must enforce standard User-only access.");
