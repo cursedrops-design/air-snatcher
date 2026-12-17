@@ -348,11 +348,17 @@ export async function onRequest({request,env}){
      const total=Number(outcome.total_count||targets.length),success=Number(outcome.success_count||0);
      const status=publishResponse.ok&&success===total&&total>0?"PUBLISHED":publishResponse.ok&&success>0?"PARTIAL":"FAILED";
      const errors=(outcome.results||[]).filter(item=>!item.published).map(item=>String(item.error||"Publishing failed.")).slice(0,5).join("; ");
-     await db.prepare("UPDATE social_publish_schedules SET status=?,last_error=?,finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(status,errors||(!publishResponse.ok?String(outcome.error||"Scheduled publishing failed.").slice(0,1000):null),job.id).run();
+     await db.batch([
+      db.prepare("UPDATE social_publish_schedules SET status=?,last_error=?,finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(status,errors||(!publishResponse.ok?String(outcome.error||"Scheduled publishing failed.").slice(0,1000):null),job.id),
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,status==="PUBLISHED"?"SCHEDULED_POST_PUBLISHED":status==="PARTIAL"?"SCHEDULED_POST_PARTIAL":"SCHEDULED_POST_FAILED","SCHEDULED_POST",job.id,JSON.stringify({success_count:success,total_count:total,attempt: Number(job.attempts||0)+1}))
+     ]);
      results.push({id:job.id,status,success_count:success,total_count:total});
     }catch(error){
      const message=String(error?.message||"Scheduled publishing failed.").slice(0,1000);
-     await db.prepare("UPDATE social_publish_schedules SET status='FAILED',last_error=?,finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(message,job.id).run();
+     await db.batch([
+      db.prepare("UPDATE social_publish_schedules SET status='FAILED',last_error=?,finished_at=CURRENT_TIMESTAMP,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(message,job.id),
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,"SCHEDULED_POST_FAILED","SCHEDULED_POST",job.id,JSON.stringify({error:message,attempt:Number(job.attempts||0)+1}))
+     ]);
      results.push({id:job.id,status:"FAILED",error:message});
     }
    }
@@ -437,7 +443,10 @@ export async function onRequest({request,env}){
     const pending=await db.prepare("SELECT COUNT(*) AS total FROM social_publish_schedules WHERE user_id=? AND status='QUEUED'").bind(who.id).first();
     if(Number(pending?.total||0)>=30)return json({error:"You have reached the limit of 30 queued scheduled posts."},409);
     const id=crypto.randomUUID(),scheduledAt=new Date(scheduledMs).toISOString(),payload={message,link,image_url:imageUrl,campaign_id:campaignId||null,platform_overrides:platformOverrides,account_overrides:accountOverrides};
-    await db.prepare("INSERT INTO social_publish_schedules (id,user_id,campaign_id,targets_json,payload_json,scheduled_at,status) VALUES (?,?,?,?,?,?,'QUEUED')").bind(id,who.id,campaignId||null,JSON.stringify(targets),JSON.stringify(payload),scheduledAt).run();
+    await db.batch([
+     db.prepare("INSERT INTO social_publish_schedules (id,user_id,campaign_id,targets_json,payload_json,scheduled_at,status) VALUES (?,?,?,?,?,?,'QUEUED')").bind(id,who.id,campaignId||null,JSON.stringify(targets),JSON.stringify(payload),scheduledAt),
+     db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_CREATED","SCHEDULED_POST",id,JSON.stringify({scheduled_at:scheduledAt,target_count:targets.length,providers:[...new Set(targets.map(target=>target.provider))]}))
+    ]);
     return json({success:true,schedule:{id,campaign_id:campaignId||null,targets,scheduled_at:scheduledAt,status:"QUEUED"}},201);
    }
    const scheduleId=parts[2]||"";
@@ -469,14 +478,21 @@ export async function onRequest({request,env}){
     const selectedAccountIds=new Set(targets.map(target=>String(target.account_id||""))),accountOverrides={};
     for(const [accountId,rawValue] of Object.entries(rawAccountOverrides)){if(!selectedAccountIds.has(accountId))continue;const value=String(rawValue||"").trim();if(!value)continue;const target=targets.find(item=>String(item.account_id||"")===accountId),provider=String(target?.provider||"").toLowerCase(),max=provider==="facebook"?63206:provider==="instagram"?2200:provider==="bluesky"?300:provider==="mastodon"?500:0;if(!max)return json({error:"Per-account text customization is not supported for one selected account."},400);if(value.length>max)return json({error:provider.toUpperCase()+" account-specific text exceeds its "+max+" character limit."},400);if(provider==="bluesky"&&link&&value.length+link.length+1>300)return json({error:"Bluesky account text and link must fit within 300 characters."},400);if(provider==="mastodon"&&link&&value.length+link.length+1>500)return json({error:"Mastodon account text and link must fit within 500 characters."},400);accountOverrides[accountId]=value;}
     const payload={message,link,image_url:imageUrl,campaign_id:existing.campaign_id||null,platform_overrides:platformOverrides,account_overrides:accountOverrides};
-    const result=await db.prepare("UPDATE social_publish_schedules SET payload_json=?,scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(JSON.stringify(payload),new Date(scheduledMs).toISOString(),scheduleId,who.id).run();
-    if(!(result.meta?.changes>0))return json({error:"This schedule changed while you were editing it. Refresh and try again."},409);
+    const updatedAt=new Date(scheduledMs).toISOString();
+    const batchResult=await db.batch([
+     db.prepare("UPDATE social_publish_schedules SET payload_json=?,scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(JSON.stringify(payload),updatedAt,scheduleId,who.id),
+     db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_UPDATED","SCHEDULED_POST",scheduleId,JSON.stringify({scheduled_at:updatedAt,target_count:targets.length}))
+    ]);
+    if(!(batchResult[0]?.meta?.changes>0))return json({error:"This schedule changed while you were editing it. Refresh and try again."},409);
     return json({success:true});
    }
    if(action==="campaign"&&parts[1]==="schedules"&&parts.length===3&&/^[a-f0-9-]{36}$/i.test(scheduleId)&&request.method==="DELETE"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
-    const result=await db.prepare("UPDATE social_publish_schedules SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(scheduleId,who.id).run();
-    if(!(result.meta?.changes>0))return json({error:"Queued schedule not found or it can no longer be cancelled."},404);
+    const batchResult=await db.batch([
+     db.prepare("UPDATE social_publish_schedules SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(scheduleId,who.id),
+     db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_CANCELLED","SCHEDULED_POST",scheduleId,JSON.stringify({}))
+    ]);
+    if(!(batchResult[0]?.meta?.changes>0))return json({error:"Queued schedule not found or it can no longer be cancelled."},404);
     return json({success:true});
    }
    if(action==="campaign"&&parts[1]==="schedules"&&parts.length===4&&/^[a-f0-9-]{36}$/i.test(scheduleId)&&parts[3]==="retry"&&request.method==="POST"){
@@ -489,8 +505,11 @@ export async function onRequest({request,env}){
     const retryTargets=targets.filter(item=>!completed.has(String(item.provider)+":"+String(item.account_id)));
     if(!retryTargets.length)return json({error:"Every target already has a confirmed successful post. No retry is needed."},409);
     const scheduledAt=new Date(Date.now()+5*60*1000).toISOString();
-    const result=await db.prepare("UPDATE social_publish_schedules SET targets_json=?,status='QUEUED',scheduled_at=?,last_error=NULL,finished_at=NULL,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status IN ('FAILED','PARTIAL')").bind(JSON.stringify(retryTargets),scheduledAt,scheduleId,who.id).run();
-    if(!(result.meta?.changes>0))return json({error:"This schedule changed while retry was being prepared. Refresh and try again."},409);
+    const batchResult=await db.batch([
+     db.prepare("UPDATE social_publish_schedules SET targets_json=?,status='QUEUED',scheduled_at=?,last_error=NULL,finished_at=NULL,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status IN ('FAILED','PARTIAL')").bind(JSON.stringify(retryTargets),scheduledAt,scheduleId,who.id),
+     db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_RETRY_QUEUED","SCHEDULED_POST",scheduleId,JSON.stringify({retry_target_count:retryTargets.length,scheduled_at:scheduledAt}))
+    ]);
+    if(!(batchResult[0]?.meta?.changes>0))return json({error:"This schedule changed while retry was being prepared. Refresh and try again."},409);
     return json({success:true,retry_count:retryTargets.length,scheduled_at:scheduledAt,warning:"Only accounts without a confirmed successful result were queued. If a provider accepted a post but its confirmation was lost before history was recorded, a duplicate remains possible."});
    }
 
@@ -575,6 +594,7 @@ export async function onRequest({request,env}){
     await db.prepare("INSERT INTO social_publish_history (id,user_id,campaign_id,provider,account_id,account_name,published,post_url,error,http_status,schedule_id,message) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,historyCampaignId,String(item.provider||"unknown"),String(item.account_id||"").slice(0,100),accountName,item.published?1:0,item.post_url?String(item.post_url).slice(0,2048):null,item.error?String(item.error).slice(0,1000):null,Number.isInteger(item.status)?item.status:null,linkedSchedule?scheduleId:null,historyMessage).run();
     }
     const published=results.filter(x=>x.published).length;
+   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SOCIAL_POST_PUBLISH_ATTEMPTED","SOCIAL_PUBLISH_BATCH",crypto.randomUUID(),JSON.stringify({success_count:published,total_count:results.length,failed_count:results.length-published,providers:[...new Set(results.map(item=>String(item.provider||"unknown")))]})).run();
    return json({published:published===results.length,partial:published>0&&published<results.length,success_count:published,total_count:results.length,results},published===results.length?201:207);
   }
 
