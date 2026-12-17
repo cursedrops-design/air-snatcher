@@ -535,7 +535,7 @@ export async function onRequest({request,env}){
      }else{
       const data={...payload,account_id:accountId};
       if(override){if(provider==="instagram")data.caption=override;else data.message=override;}
-      delete data.account_overrides;
+      delete data.account_overrides;delete data.youtube_account_overrides;
       if(provider==="facebook"&&target.page_id)data.page_id=String(target.page_id);
       body=JSON.stringify(data);headers["Content-Type"]="application/json";
      }
