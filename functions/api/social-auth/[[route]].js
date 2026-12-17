@@ -436,7 +436,7 @@ export async function onRequest({request,env}){
     await db.prepare("CREATE TABLE IF NOT EXISTS campaign_social_posts (id TEXT PRIMARY KEY,campaign_id TEXT,owner_id TEXT NOT NULL,platform TEXT NOT NULL,account_id TEXT NOT NULL,remote_post_id TEXT NOT NULL,post_url TEXT NOT NULL DEFAULT '',message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     const [historyRows,directRows,scheduleRows]=await Promise.all([
      db.prepare("SELECT id,provider,account_id,account_name,published,post_url,error,created_at FROM social_publish_history WHERE user_id=? ORDER BY created_at DESC LIMIT 1000").bind(who.id).all(),
-     db.prepare("SELECT id,platform AS provider,account_id,post_url,CASE WHEN status='PUBLISHED' THEN 1 ELSE 0 END AS published,created_at,status FROM campaign_social_posts WHERE owner_id=? ORDER BY created_at DESC LIMIT 1000").bind(who.id).all(),
+     db.prepare("SELECT p.id,p.platform AS provider,p.account_id,COALESCE(a.display_name,a.username,'Connected account') AS account_name,p.post_url,CASE WHEN p.status='PUBLISHED' THEN 1 ELSE 0 END AS published,p.created_at,p.status FROM campaign_social_posts p LEFT JOIN social_accounts a ON a.id=p.account_id AND a.user_id=p.owner_id WHERE p.owner_id=? ORDER BY p.created_at DESC LIMIT 1000").bind(who.id).all(),
      db.prepare("SELECT status,last_error,scheduled_at FROM social_publish_schedules WHERE user_id=? ORDER BY created_at DESC LIMIT 500").bind(who.id).all()
     ]);
     const merged=[...(historyRows.results||[]),...(directRows.results||[])],seen=new Set(),items=[];
