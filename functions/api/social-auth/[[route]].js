@@ -252,6 +252,8 @@ export async function onRequest({request,env}){
   const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
   const staff=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
   if(action==="facebook"&&parts[1]==="pages"&&request.method==="GET"){
+   if(owner||staff||user.role!=="USER")return json({error:"Facebook Page access is available only to standard User accounts."},403);
+   const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before accessing Facebook Pages."},403);
    const accountId=String(url.searchParams.get("account_id")||"");
    const row=await db.prepare("SELECT a.id,t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
    if(!row)return json({error:"Connect a Facebook account first."},404);
@@ -262,6 +264,8 @@ export async function onRequest({request,env}){
    return json({pages:(data.data||[]).map(p=>({id:p.id,name:p.name||"Facebook Page",category:p.category||"",url:p.link||"https://www.facebook.com/"+p.id,tasks:p.tasks||[]})),has_more:!!data.paging?.next});
   }
   if(action==="facebook"&&parts[1]==="insights"&&request.method==="GET"){
+   if(owner||staff||user.role!=="USER")return json({error:"Facebook insights are available only to standard User accounts."},403);
+   const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before accessing Facebook insights."},403);
    const accountId=String(url.searchParams.get("account_id")||""),pageId=String(url.searchParams.get("page_id")||"");
    if(!accountId||!pageId)return json({error:"Facebook account and Page are required."},400);
    const row=await db.prepare("SELECT t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
@@ -279,6 +283,8 @@ export async function onRequest({request,env}){
    return json({page:{id:pageId},insights:data.data||[]});
   }
   if(action==="facebook"&&parts[1]==="publish"&&request.method==="POST"){
+   if(owner||staff||user.role!=="USER")return json({error:"Facebook publishing is available only to standard User accounts."},403);
+   const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
    const body=await request.json().catch(()=>null),accountId=String(body?.account_id||""),pageId=String(body?.page_id||""),message=String(body?.message||"").trim(),link=String(body?.link||"").trim(),campaignId=String(body?.campaign_id||"");
    if(!accountId||!pageId||message.length<1||message.length>63206)return json({error:"Choose a Page and enter a valid post message."},400);
    if(link){try{const u=new URL(link);if(u.protocol!=="https:")throw Error();}catch{return json({error:"Post link must be a valid HTTPS URL."},400)}}

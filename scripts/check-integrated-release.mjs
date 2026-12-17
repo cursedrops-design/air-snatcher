@@ -66,6 +66,9 @@ if(!dashboard.includes("verifyBeforeUpdateEmail")||!dashboard.includes("reauthen
 if(!dashboard.includes("updatePassword")||!dashboard.includes('id="changePasswordForm"'))throw new Error("Change Password must be available separately from Change Email.");
 if(!socialAuth.includes('action==="bluesky"&&parts[1]==="publish"')||!socialAuth.includes("com.atproto.server.refreshSession")||!socialAuth.includes("com.atproto.repo.createRecord")||!socialAuth.includes("pauseBlueskyForRateLimit"))throw new Error("Bluesky publishing must refresh sessions, publish official AT Protocol records and pause on 429.");
 if(!dashboard.includes('id="blueskyPublishForm"')||!dashboard.includes("/api/social-auth/bluesky/publish"))throw new Error("Bluesky publishing UI must be connected to its authenticated API.");
+if(!dashboard.includes('id="facebookPublishForm"')||!dashboard.includes("/api/social-auth/facebook/publish")||!dashboard.includes("/api/social-auth/facebook/pages?account_id="))throw new Error("Facebook publishing UI must load managed Pages and call the authenticated publishing API.");
+for(const branch of ['Facebook Page access is available only to standard User accounts.','Facebook insights are available only to standard User accounts.','Facebook publishing is available only to standard User accounts.'])if(!socialAuth.includes(branch))throw new Error("Facebook social API endpoints must enforce standard User-only access.");
+
 if(legacyAdmin.includes("<option>X</option>")||legacyAdmin.includes("<option>Reddit</option>"))throw new Error("Retired X/Reddit task options must not be offered.");
 if(publicHome.includes(">X</span>")||publicHome.includes("Reddit</span>"))throw new Error("Retired X/Reddit platforms must not appear on the public homepage.");
 if(login.includes("<span>X</span>"))throw new Error("Retired X platform must not appear on login.");
