@@ -68,6 +68,8 @@ async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_usage (provider TEXT NOT NULL,window_type TEXT NOT NULL,window_key TEXT NOT NULL,used_units INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(provider,window_type,window_key))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_provider_pauses (provider TEXT PRIMARY KEY,paused_until INTEGER,pause_reason TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  for(const p of ["youtube","meta","twitch","bluesky","mastodon"]) await db.prepare("INSERT OR IGNORE INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit) VALUES (?,0,0,0)").bind(p).run();
+ // YouTube Data API v3 has an official 10,000-unit daily allocation; the channels.list call used here costs 1 unit. It has no universal monthly quota, so do not invent one.
+ await db.prepare("UPDATE social_api_quota_policies SET enabled=1,daily_limit=10000,monthly_limit=0,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube' AND enabled=0 AND daily_limit=0 AND monthly_limit=0").run();
 }
 async function cryptoKey(env){const secret=env.SOCIAL_TOKEN_ENCRYPTION_KEY;if(!secret||secret.length<32)throw new Error("SOCIAL_TOKEN_ENCRYPTION_KEY must be configured with at least 32 characters.");const raw=await crypto.subtle.digest("SHA-256",enc(secret));return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"])}
 async function seal(value,env){const iv=crypto.getRandomValues(new Uint8Array(12)),key=await cryptoKey(env),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc(value));return b64url(iv)+"."+b64url(cipher)}
@@ -100,11 +102,11 @@ function nextPacificMidnight(){const d=new Date(),parts=new Intl.DateTimeFormat(
 async function checkProviderQuota(db,provider){
  const quotaKey=quotaProvider(provider);
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
- if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||Number(p.monthly_limit)<=0)return {allowed:false,reason:"Verified free daily and monthly limits are not configured. This platform is paused to prevent paid usage."};
+ if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0))return {allowed:false,reason:"Verified free quota policy is not configured. This platform is paused to prevent paid usage."};
  const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))return {allowed:false,reason:pause.pause_reason};
  const keys=quotaKeys(provider);
- for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],["monthly",keys.month,Number(p.monthly_limit)]]){
+ for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
   const row=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(quotaKey,kind,key).first();
   if(Number(row?.used_units||0)>=limit)return {allowed:false,reason:"Free "+kind+" quota exhausted. Platform will resume when the quota window resets."};
  }
@@ -113,12 +115,12 @@ async function checkProviderQuota(db,provider){
 async function providerFetch(db,provider,url,options){
  const quotaKey=quotaProvider(provider);
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
- if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||Number(p.monthly_limit)<=0)throw new Error("FREE_QUOTA_PAUSED: Verified free daily and monthly limits are not configured. This provider is safely paused.");
+ if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0))throw new Error("FREE_QUOTA_PAUSED: Verified free quota policy is not configured. This provider is safely paused.");
  const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))throw new Error("FREE_QUOTA_PAUSED: "+pause.pause_reason);
  if(pause)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).run();
  const keys=quotaKeys(provider);
- for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],["monthly",keys.month,Number(p.monthly_limit)]]){
+ for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
   await db.prepare("INSERT OR IGNORE INTO social_api_quota_usage(provider,window_type,window_key,used_units) VALUES (?,?,?,0)").bind(quotaKey,kind,key).run();
   const u=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(quotaKey,kind,key).first();
   if(Number(u?.used_units||0)>=limit)throw new Error("FREE_QUOTA_PAUSED: Free "+kind+" quota exhausted. Requests will resume when this quota window resets.");
@@ -210,7 +212,7 @@ export async function onRequest({request,env}){
    if(request.method==="POST"){
     const body=await request.json().catch(()=>null),provider=String(body?.provider||"").toLowerCase(),daily=Math.floor(Number(body?.daily_limit)),monthly=Math.floor(Number(body?.monthly_limit)),enabled=body?.enabled===true?1:0;
     if(!["youtube","meta","twitch","bluesky","mastodon"].includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0||daily>100000000||monthly>100000000)return json({error:"Enter valid verified free daily and monthly limits."},400);
-    if(enabled&&(!daily||!monthly))return json({error:"Both verified free daily and monthly limits are required before enabling fetching."},400);
+    if(enabled&&(!daily||(provider!=="youtube"&&!monthly)||(provider==="youtube"&&monthly!==0)))return json({error:provider==="youtube"?"YouTube uses its official daily quota allocation; monthly cap must remain 0.":"Both verified free daily and monthly limits are required before enabling fetching."},400);
     await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET enabled=excluded.enabled,daily_limit=excluded.daily_limit,monthly_limit=excluded.monthly_limit,updated_at=CURRENT_TIMESTAMP").bind(provider,enabled,daily,monthly).run();
     if(body?.clear_pause===true)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
    }
@@ -226,7 +228,7 @@ export async function onRequest({request,env}){
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
    const rows=await db.prepare("SELECT a.id,a.provider,a.provider_user_id,a.username,a.display_name,a.profile_url,a.connected_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
    const quotaPolicies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all();
-   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&Number(q?.daily_limit)>0&&Number(q?.monthly_limit)>0,connected:(rows.results||[]).filter(x=>x.provider===p)}});
+   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&Number(q?.daily_limit)>0&&(quotaKey==="youtube"||Number(q?.monthly_limit)>0),connected:(rows.results||[]).filter(x=>x.provider===p)}});
    return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:rows.results?.length||0,connected:rows.results||[],providers,privileged:!!owner||!!staff});
   }
   if(action==="start"&&request.method==="POST"){
