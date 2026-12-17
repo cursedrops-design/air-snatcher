@@ -328,6 +328,7 @@ export async function onRequest({request,env}){
      if(enabled&&daily===0)return json({error:"Set a positive daily safety cap before enabling YouTube requests."},400);
     }else if(provider==="meta"||provider==="twitch"||provider==="mastodon"){
      if(daily!==0||monthly!==0)return json({error:"These providers use official response rate-limit signals, not invented daily or monthly caps. Keep both numeric caps at zero."},400);
+     if(enabled&&provider!=="mastodon"&&!providerConfig(provider==="meta"?"facebook":"twitch",env,url.origin+"/api/social-auth/callback"))return json({error:"Provider developer credentials are missing in Cloudflare Worker secrets. Configure the official client ID and secret before enabling monitored access."},409);
      if(enabled&&provider==="meta"&&body?.meta_signal_acknowledged!==true)return json({error:"Meta must remain paused until its official usage headers have been observed and validated."},409);
      if(body?.clear_pause===true){if(body?.reset_verified!==true)return json({error:"Confirm that the provider dashboard or official reset header verifies recovery before clearing this pause."},409);await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();await db.prepare("DELETE FROM social_api_rate_limit_state WHERE provider=?").bind(provider).run();}
     }else{
@@ -339,7 +340,8 @@ export async function onRequest({request,env}){
     if(body?.clear_pause===true)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
    }
    const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT * FROM social_api_quota_policies WHERE provider IN ('youtube','meta','twitch','bluesky','mastodon') ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all(),rateStates=await db.prepare("SELECT provider,remaining,limit_value,reset_at,signal,updated_at FROM social_api_rate_limit_state").all();
-   return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],rate_states:rateStates.results||[],windows:w});
+   const callback=url.origin+"/api/social-auth/callback",providerConfiguration={youtube:!!providerConfig("youtube",env,callback),meta:!!providerConfig("facebook",env,callback),twitch:!!providerConfig("twitch",env,callback),mastodon:true,bluesky:false};
+   return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],rate_states:rateStates.results||[],provider_configuration:providerConfiguration,windows:w});
   }
   if(action==="quota-status"&&request.method==="GET"){
    const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider IN ('youtube','meta','twitch','bluesky','mastodon')").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT provider,paused_until,pause_reason FROM social_api_provider_pauses").all();
