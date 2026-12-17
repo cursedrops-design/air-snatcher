@@ -49,10 +49,13 @@ if(schemaTest.status!==0)throw new Error("Fresh/repeated D1 schema validation fa
 const login=fs.readFileSync("login.html","utf8");
 const dashboard=fs.readFileSync("dashboard.html","utf8");
 const publicHome=fs.readFileSync("index.html","utf8");
+const socialAuth=fs.readFileSync("functions/api/social-auth/[[route]].js","utf8");
 const legacyAdmin=fs.readFileSync("admin.html","utf8");
 if(!login.includes("sendPasswordResetEmail")||!login.includes('id="forgotBtn"'))throw new Error("Login must expose the Firebase password-reset flow.");
 if(!dashboard.includes("verifyBeforeUpdateEmail")||!dashboard.includes("reauthenticateWithCredential")||!dashboard.includes("reauthenticateWithPopup"))throw new Error("Change Email must reauthenticate and verify the new address before updating.");
 if(!dashboard.includes("updatePassword")||!dashboard.includes('id="changePasswordForm"'))throw new Error("Change Password must be available separately from Change Email.");
+if(!socialAuth.includes('action==="bluesky"&&parts[1]==="publish"')||!socialAuth.includes("com.atproto.server.refreshSession")||!socialAuth.includes("com.atproto.repo.createRecord")||!socialAuth.includes("pauseBlueskyForRateLimit"))throw new Error("Bluesky publishing must refresh sessions, publish official AT Protocol records and pause on 429.");
+if(!dashboard.includes('id="blueskyPublishForm"')||!dashboard.includes("/api/social-auth/bluesky/publish"))throw new Error("Bluesky publishing UI must be connected to its authenticated API.");
 if(legacyAdmin.includes("<option>X</option>")||legacyAdmin.includes("<option>Reddit</option>"))throw new Error("Retired X/Reddit task options must not be offered.");
 if(publicHome.includes(">X</span>")||publicHome.includes("Reddit</span>"))throw new Error("Retired X/Reddit platforms must not appear on the public homepage.");
 if(login.includes("<span>X</span>"))throw new Error("Retired X platform must not appear on login.");
