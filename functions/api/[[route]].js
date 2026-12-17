@@ -251,7 +251,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -995,6 +995,50 @@ if(route==="primary-admin/support-tickets"){
     await db.prepare("DELETE FROM campaigns WHERE id=? AND owner_id=?").bind(c.id,user.id).run();
    }
    return json({success:true,deleted:rows.length});
+  }
+  const campaignDuplicateMatch=route.match(/^campaigns\/([a-f0-9-]+)\/duplicate$/);
+  if(campaignDuplicateMatch&&request.method==="POST"){
+   const sourceId=campaignDuplicateMatch[1],body=await request.json().catch(()=>({}));
+   const source=await db.prepare("SELECT id,name,objective,post_url,tier,channels_json FROM campaigns WHERE id=? AND owner_id=?").bind(sourceId,user.id).first();
+   if(!source)return json({error:"Campaign not found."},404);
+   const name=String(body.name||("Copy of "+source.name)).trim();
+   if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
+   const includeTasks=body.include_tasks===true,includeContent=body.include_content===true;
+   const taskRows=includeTasks?(await db.prepare("SELECT title,description FROM campaign_tasks WHERE campaign_id=? ORDER BY created_at ASC LIMIT 100").bind(sourceId).all()).results||[]:[];
+   if(includeTasks&&taskRows.length>=100)return json({error:"This campaign has too many tasks to duplicate in one operation. Duplicate the campaign without tasks and add its task structure manually."},409);
+   const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND starts_at<=CURRENT_TIMESTAMP").bind(user.id).first();
+   let effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
+   let planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key=?").bind(effectivePlan).first();
+   if(!planRow||!planRow.active){effectivePlan="FREE";planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
+   let campaignLimit=effectivePlan==="FREE"?5:null,taskLimit=effectivePlan==="FREE"?20:null;
+   try{const limits=JSON.parse(planRow?.limits_json||"{}");if(Number.isInteger(limits.campaigns)&&limits.campaigns>=0)campaignLimit=limits.campaigns;if(Number.isInteger(limits.tasks)&&limits.tasks>=0)taskLimit=limits.tasks;}catch{}
+   const counts=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=?").bind(user.id).first();
+   if(campaignLimit!==null&&Number(counts?.total||0)>=campaignLimit)return json({error:"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:Number(counts?.total||0),plan:effectivePlan},409);
+   if(taskRows.length&&taskLimit!==null){
+    const taskCount=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?").bind(user.id).first();
+    if(Number(taskCount?.total||0)+taskRows.length>taskLimit)return json({error:"Copying these tasks would exceed your plan limit of "+taskLimit+" total tasks.",limit:taskLimit,used:Number(taskCount?.total||0),requested:taskRows.length,plan:effectivePlan},409);
+   }
+   const campaignUsage=await reserveFacilityUsage(db,user.id,"campaigns");
+   if(!campaignUsage.allowed)return json({error:"Campaign duplication is temporarily paused because your campaign usage limit has been reached.",facility:"campaigns",used:campaignUsage.used,limit:campaignUsage.limit},429);
+   const id=crypto.randomUUID(),statements=[
+    db.prepare("INSERT INTO campaigns (id,owner_id,name,objective,post_url,tier,channels_json,status,start_date,end_date) VALUES (?,?,?,?,?,?,?,'DRAFT',NULL,NULL)").bind(id,user.id,name,source.objective||"",source.post_url||null,source.tier||"FREE",source.channels_json||"[]")
+   ];
+   for(const task of taskRows)statements.push(db.prepare("INSERT INTO campaign_tasks (id,campaign_id,title,description,status,due_date) VALUES (?,?,?,?,'TODO',NULL)").bind(crypto.randomUUID(),id,task.title,task.description||""));
+   let copiedLibraryItems=0;
+   if(includeContent){
+    await db.prepare("CREATE TABLE IF NOT EXISTS social_post_library (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('DRAFT','TEMPLATE')),title TEXT NOT NULL,content_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_post_library_user_kind_updated ON social_post_library(user_id,kind,updated_at DESC)").run();
+    const library=await db.prepare("SELECT kind,title,content_json FROM social_post_library WHERE user_id=? AND json_extract(content_json,'$.campaign_id')=? ORDER BY updated_at DESC LIMIT 40").bind(user.id,sourceId).all();
+    for(const item of library.results||[]){
+     const content=(()=>{try{return JSON.parse(item.content_json)}catch{return {}}})();content.campaign_id=id;
+     statements.push(db.prepare("INSERT INTO social_post_library (id,user_id,kind,title,content_json) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),user.id,item.kind,item.title,JSON.stringify(content)));
+     copiedLibraryItems++;
+    }
+   }
+   statements.push(db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_DUPLICATED","CAMPAIGN",id,JSON.stringify({source_campaign_id:sourceId,name,task_count:taskRows.length,copied_library_items:copiedLibraryItems})));
+   await db.batch(statements);
+   const campaign=await db.prepare("SELECT id,name,objective,post_url,tier,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(id,user.id).first();
+   return json({success:true,campaign,copied_tasks:taskRows.length,copied_library_items:copiedLibraryItems},201);
   }
   const campaignStatusMatch=route.match(/^campaigns\/([a-f0-9-]+)$/);
   if(campaignStatusMatch&&request.method==="PATCH"){
