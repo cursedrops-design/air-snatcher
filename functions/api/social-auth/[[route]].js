@@ -9,9 +9,9 @@ function constantTimeTextEqual(left,right){
  return diff===0;
 }
 async function createFirebaseUserIdToken(uid,env){
- const email=String(env.FIREBASE_SERVICE_ACCOUNT_EMAIL||"").trim(),pem=String(env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY||"").replace(/\\\\n/g,"\\n");
+ const email=String(env.FIREBASE_SERVICE_ACCOUNT_EMAIL||"").trim(),pem=String(env.FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY||"").replace(/\\n/g,"\n");
  if(!email||!pem.includes("BEGIN PRIVATE KEY")||!env.FIREBASE_API_KEY)throw new Error("SCHEDULER_FIREBASE_CREDENTIALS_MISSING");
- const raw=pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\\\s/g,"");
+ const raw=pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"");
  const der=Uint8Array.from(atob(raw),ch=>ch.charCodeAt(0));
  const key=await crypto.subtle.importKey("pkcs8",der,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
  const now=Math.floor(Date.now()/1000);
