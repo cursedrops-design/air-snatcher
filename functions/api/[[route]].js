@@ -232,7 +232,7 @@ export async function onRequest(context){
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-analytics","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -344,6 +344,23 @@ export async function onRequest(context){
      return json({success:true,campaign_id:campaignId,status});
     }
     return json({error:"Method not allowed."},405);
+   }
+   if(route==="primary-admin/campaign-analytics"){
+    if(!ownerAccess)return json({error:"Platform-wide campaign analytics are reserved for the Primary Super Admin."},403);
+    if(request.method!=="GET")return json({error:"Method not allowed."},405);
+    await ensureCampaignReferralSchema(db);
+    const eligible="u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)";
+    const [campaignStats,referralStats,taskStats,publishStats,scheduleStats,providers,topCampaigns]=await Promise.all([
+     db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN c.status='ACTIVE' THEN 1 ELSE 0 END) AS active,SUM(CASE WHEN c.status='COMPLETED' THEN 1 ELSE 0 END) AS completed FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE "+eligible).all(),
+     db.prepare("SELECT COUNT(*) AS total FROM campaign_referral_clicks rc JOIN campaigns c ON c.id=rc.campaign_id JOIN users u ON u.id=c.owner_id WHERE "+eligible).first(),
+     db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN t.status='DONE' THEN 1 ELSE 0 END) AS completed FROM campaign_tasks t JOIN campaigns c ON c.id=t.campaign_id JOIN users u ON u.id=c.owner_id WHERE "+eligible).first(),
+     db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN h.published=1 THEN 1 ELSE 0 END) AS published FROM social_publish_history h JOIN users u ON u.id=h.user_id WHERE "+eligible).first(),
+     db.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN s.status='QUEUED' THEN 1 ELSE 0 END) AS queued,SUM(CASE WHEN s.status='FAILED' THEN 1 ELSE 0 END) AS failed FROM social_publish_schedules s JOIN users u ON u.id=s.user_id WHERE "+eligible).first(),
+     db.prepare("SELECT h.provider,COUNT(*) AS attempts,SUM(CASE WHEN h.published=1 THEN 1 ELSE 0 END) AS published FROM social_publish_history h JOIN users u ON u.id=h.user_id WHERE "+eligible+" GROUP BY h.provider ORDER BY attempts DESC").all(),
+     db.prepare("SELECT c.id,c.name,c.status,u.display_name AS owner_name,u.email AS owner_email,(SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id) AS referral_visits,(SELECT COUNT(*) FROM campaign_post_clicks pc WHERE pc.campaign_id=c.id) AS post_clicks,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS tasks,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_tasks FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE "+eligible+" ORDER BY (SELECT COUNT(*) FROM campaign_referral_clicks rc WHERE rc.campaign_id=c.id)+(SELECT COUNT(*) FROM campaign_post_clicks pc WHERE pc.campaign_id=c.id)+(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') DESC,c.created_at DESC LIMIT 10").all()
+    ]);
+    const c=campaignStats.results?.[0]||{},p=publishStats||{},s=scheduleStats||{},t=taskStats||{};
+    return json({metrics:{campaigns:Number(c.total||0),active_campaigns:Number(c.active||0),completed_campaigns:Number(c.completed||0),referral_visits:Number(referralStats?.total||0),tasks:Number(t.total||0),completed_tasks:Number(t.completed||0),publish_attempts:Number(p.total||0),published_posts:Number(p.published||0),queued_posts:Number(s.queued||0),failed_schedules:Number(s.failed||0)},providers:providers.results||[],top_campaigns:topCampaigns.results||[],generated_at:new Date().toISOString(),metric_note:"Counts reflect recorded referral visits, task records, publishing attempts and schedule statuses. Impressions, reach and sales are not inferred."});
    }
    if(route==="primary-admin/scheduled-posts"){
     if(!ownerAccess)return json({error:"Scheduled-post oversight is reserved for the Primary Super Admin."},403);
