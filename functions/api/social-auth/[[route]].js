@@ -64,11 +64,9 @@ async function schema(db){
  }
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id,connected_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_oauth_tokens (account_id TEXT PRIMARY KEY REFERENCES social_accounts(id) ON DELETE CASCADE,access_token_enc TEXT NOT NULL,refresh_token_enc TEXT,expires_at INTEGER,scope TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
- // Older D1 installations may have social_accounts without the UNIQUE(provider,provider_user_id) constraint.
- // Remove duplicate legacy rows (and their stale tokens) before adding the exact unique index required by OAuth upsert.
- await db.prepare("DELETE FROM social_oauth_tokens WHERE account_id IN (SELECT id FROM social_accounts WHERE rowid NOT IN (SELECT MIN(rowid) FROM social_accounts GROUP BY provider,provider_user_id))").run();
- await db.prepare("DELETE FROM social_accounts WHERE rowid NOT IN (SELECT MIN(rowid) FROM social_accounts GROUP BY provider,provider_user_id)").run();
- await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_accounts_provider_user_unique ON social_accounts(provider,provider_user_id)").run();
+ // Preserve every legacy social account and token. OAuth persistence below uses explicit
+ // lookup/update/insert operations and does not require a legacy UNIQUE constraint.
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_provider_user_lookup ON social_accounts(provider,provider_user_id)").run();
 
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_policies (provider TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,daily_limit INTEGER NOT NULL DEFAULT 0,monthly_limit INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_usage (provider TEXT NOT NULL,window_type TEXT NOT NULL,window_key TEXT NOT NULL,used_units INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(provider,window_type,window_key))").run();
@@ -159,7 +157,11 @@ async function providerFetch(db,provider,url,options){
   if(!response.ok){try{const body=await response.clone().json(),code=Number(body.error?.code);if(code===4||code===17){pauseUntil=null;pauseReason="Meta returned a documented app/user rate-limit error. Paused until the official usage window is verified clear.";}}catch{}}
  }
  if(provider==="youtube"&&response.status===403){try{const body=await response.clone().json();const reasons=(body.error?.errors||[]).map(x=>x.reason);if(reasons.includes("quotaExceeded")||reasons.includes("dailyLimitExceeded")){pauseUntil=nextPacificMidnight();pauseReason="YouTube free daily quota exhausted. Paused until the official midnight Pacific Time quota reset.";}else if(reasons.includes("rateLimitExceeded")||reasons.includes("userRateLimitExceeded")){pauseUntil=nextPacificMidnight();pauseReason="YouTube rate limit reached. Paused until the next official midnight Pacific Time quota window.";}}catch{}}
- if(pauseReason){await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET paused_until=excluded.paused_until,pause_reason=excluded.pause_reason,updated_at=CURRENT_TIMESTAMP").bind(quotaKey,pauseUntil,pauseReason).run();throw new Error("FREE_QUOTA_PAUSED: "+pauseReason)}
+ if(pauseReason){
+  const pauseUpdate=await db.prepare("UPDATE social_api_provider_pauses SET paused_until=?,pause_reason=?,updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(pauseUntil,pauseReason,quotaKey).run();
+  if(!(pauseUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP)").bind(quotaKey,pauseUntil,pauseReason).run();
+  throw new Error("FREE_QUOTA_PAUSED: "+pauseReason)
+ }
  return response;
 }
 
@@ -195,9 +197,15 @@ export async function onRequest({request,env}){
    const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=?").bind(row.provider,profile.id).first();
    if(existing&&existing.user_id!==row.user_id)return Response.redirect(url.origin+"/connect-accounts.html?error=linked_elsewhere",302);
    const id=existing?.id||crypto.randomUUID();
-   await db.prepare("INSERT INTO social_accounts (id,user_id,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(provider,provider_user_id) DO UPDATE SET username=excluded.username,display_name=excluded.display_name,profile_url=excluded.profile_url,updated_at=CURRENT_TIMESTAMP").bind(id,row.user_id,row.provider,profile.id,profile.username,profile.name,profile.url).run();
+   if(existing){
+    await db.prepare("UPDATE social_accounts SET username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profile.username,profile.name,profile.url,id).run();
+   }else{
+    await db.prepare("INSERT INTO social_accounts (id,user_id,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,profile.id,profile.username,profile.name,profile.url).run();
+   }
    const accessEnc=await seal(td.access_token,env),refreshEnc=td.refresh_token?await seal(td.refresh_token,env):null,expires=td.expires_in?Math.floor(Date.now()/1000)+Number(td.expires_in):null;
-   await db.prepare("INSERT INTO social_oauth_tokens (account_id,access_token_enc,refresh_token_enc,expires_at,scope,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(account_id) DO UPDATE SET access_token_enc=excluded.access_token_enc,refresh_token_enc=COALESCE(excluded.refresh_token_enc,social_oauth_tokens.refresh_token_enc),expires_at=excluded.expires_at,scope=excluded.scope,updated_at=CURRENT_TIMESTAMP").bind(id,accessEnc,refreshEnc,expires,Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"")).run();
+   const tokenScope=Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"");
+   const tokenUpdate=await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=COALESCE(?,refresh_token_enc),expires_at=?,scope=?,updated_at=CURRENT_TIMESTAMP WHERE account_id=?").bind(accessEnc,refreshEnc,expires,tokenScope,id).run();
+   if(!(tokenUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_oauth_tokens (account_id,access_token_enc,refresh_token_enc,expires_at,scope,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(id,accessEnc,refreshEnc,expires,tokenScope).run();
    return Response.redirect(url.origin+"/connect-accounts.html?connected="+encodeURIComponent(row.provider),302);
   }
   const who=await identity(request,env);
@@ -213,7 +221,9 @@ export async function onRequest({request,env}){
   }
   if(action==="policy"&&request.method==="POST"){
    const body=await request.json().catch(()=>null);if(body?.version!=="2026-12-16"||body?.accepted!==true)return json({error:"Please accept the current policy to continue."},400);
-   await db.prepare("INSERT INTO social_policy_acceptances (user_id,policy_version,accepted_at) VALUES (?,? ,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET policy_version=excluded.policy_version,accepted_at=CURRENT_TIMESTAMP").bind(who.id,body.version).run();return json({accepted:true,version:body.version});
+   const policyUpdate=await db.prepare("UPDATE social_policy_acceptances SET policy_version=?,accepted_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(body.version,who.id).run();
+   if(!(policyUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_policy_acceptances (user_id,policy_version,accepted_at) VALUES (?,? ,CURRENT_TIMESTAMP)").bind(who.id,body.version).run();
+   return json({accepted:true,version:body.version});
   }
   if(action==="owner-quotas"&&(request.method==="GET"||request.method==="POST")){
    if(!owner)return json({error:"Primary Super Admin access required."},403);
@@ -221,7 +231,8 @@ export async function onRequest({request,env}){
     const body=await request.json().catch(()=>null),provider=String(body?.provider||"").toLowerCase(),daily=Math.floor(Number(body?.daily_limit)),monthly=Math.floor(Number(body?.monthly_limit)),enabled=body?.enabled===true?1:0;
     if(!["youtube","meta","twitch","bluesky","mastodon"].includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0||daily>100000000||monthly>100000000)return json({error:"Enter valid verified free daily and monthly limits."},400);
     if(enabled&&(!daily||(provider!=="youtube"&&!monthly)||(provider==="youtube"&&monthly!==0)))return json({error:provider==="youtube"?"YouTube uses its official daily quota allocation; monthly cap must remain 0.":"Both verified free daily and monthly limits are required before enabling fetching."},400);
-    await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(provider) DO UPDATE SET enabled=excluded.enabled,daily_limit=excluded.daily_limit,monthly_limit=excluded.monthly_limit,updated_at=CURRENT_TIMESTAMP").bind(provider,enabled,daily,monthly).run();
+    const policyUpdate=await db.prepare("UPDATE social_api_quota_policies SET enabled=?,daily_limit=?,monthly_limit=?,updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(enabled,daily,monthly,provider).run();
+    if(!(policyUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)").bind(provider,enabled,daily,monthly,provider).run();
     if(body?.clear_pause===true)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
    }
    const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT * FROM social_api_quota_policies WHERE provider IN ('youtube','meta','twitch','bluesky','mastodon') ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all();
