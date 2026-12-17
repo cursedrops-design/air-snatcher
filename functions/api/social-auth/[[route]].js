@@ -167,7 +167,7 @@ export async function onRequest({request,env}){
    if(cfg.secret&&row.provider!=="reddit")form.set("client_secret",cfg.secret);if(row.code_verifier)form.set("code_verifier",row.code_verifier);
    const headers={"Content-Type":"application/x-www-form-urlencoded"};
    if(row.provider==="reddit"){headers.Authorization="Basic "+btoa(cfg.id+":"+(cfg.secret||""));headers["User-Agent"]="AirSnatcher/1.0";}
-   let tr;if(row.provider==="facebook"||row.provider==="instagram"){const tokenUrl=new URL(cfg.token);for(const [k,v] of form)tokenUrl.searchParams.set(k,v);tr=await fetch(tokenUrl.toString(),{method:"GET"});}else{tr=await fetch(cfg.token,{method:"POST",headers,body:form.toString()});}const td=await tr.json().catch(()=>({}));
+   let tr;if(row.provider==="facebook"||row.provider==="instagram"){const tokenUrl=new URL(cfg.token);for(const [k,v] of form)tokenUrl.searchParams.set(k,v);tr=await fetch(tokenUrl.toString(),{method:"GET"});}else if(row.provider==="mastodon"){tr=await providerFetch(db,"mastodon",cfg.token,{method:"POST",headers,body:form.toString()});}else{tr=await fetch(cfg.token,{method:"POST",headers,body:form.toString()});}const td=await tr.json().catch(()=>({}));
    if(!tr.ok||!td.access_token)return Response.redirect(url.origin+"/connect-accounts.html?error=token",302);
    const profile=await getProfile(row.provider,td.access_token,env,db,row.instance_url||null);
    const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=?").bind(row.provider,profile.id).first();
