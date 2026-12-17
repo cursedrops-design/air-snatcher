@@ -84,7 +84,7 @@ async function unseal(value,env){if(!value||!value.includes("."))throw new Error
 function providerConfig(p,env,redirect){
  const cfg={
  youtube:{id:env.GOOGLE_CLIENT_ID,secret:env.GOOGLE_CLIENT_SECRET,auth:"https://accounts.google.com/o/oauth2/v2/auth",token:"https://oauth2.googleapis.com/token",scope:"openid email https://www.googleapis.com/auth/youtube.readonly",pkce:true},
- facebook:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email",pkce:false},
+ facebook:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,pages_read_engagement,read_insights,pages_manage_posts",pkce:false},
  instagram:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,instagram_basic",pkce:false},
 
  twitch:{id:env.TWITCH_CLIENT_ID,secret:env.TWITCH_CLIENT_SECRET,auth:"https://id.twitch.tv/oauth2/authorize",token:"https://id.twitch.tv/oauth2/token",scope:"user:read:email",pkce:false},
@@ -214,6 +214,61 @@ export async function onRequest({request,env}){
   const user=await db.prepare("SELECT id,role,status FROM users WHERE id=?").bind(who.id).first();if(!user||user.status!=="ACTIVE")return json({error:"Account is unavailable."},403);
   const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
   const staff=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+  if(action==="facebook"&&parts[1]==="pages"&&request.method==="GET"){
+   const accountId=String(url.searchParams.get("account_id")||"");
+   const row=await db.prepare("SELECT a.id,t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
+   if(!row)return json({error:"Connect a Facebook account first."},404);
+   const access=await unseal(row.access_token_enc,env);
+   const response=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/me/accounts?fields=id,name,category,link,tasks&limit=100",{headers:{Authorization:"Bearer "+access}});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)return json({error:data.error?.message||"Facebook Pages could not be fetched."},502);
+   return json({pages:(data.data||[]).map(p=>({id:p.id,name:p.name||"Facebook Page",category:p.category||"",url:p.link||"https://www.facebook.com/"+p.id,tasks:p.tasks||[]})),has_more:!!data.paging?.next});
+  }
+  if(action==="facebook"&&parts[1]==="insights"&&request.method==="GET"){
+   const accountId=String(url.searchParams.get("account_id")||""),pageId=String(url.searchParams.get("page_id")||"");
+   if(!accountId||!pageId)return json({error:"Facebook account and Page are required."},400);
+   const row=await db.prepare("SELECT t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
+   if(!row)return json({error:"Facebook account not found."},404);
+   const userToken=await unseal(row.access_token_enc,env);
+   const pagesResponse=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/me/accounts?fields=id,access_token&limit=100",{headers:{Authorization:"Bearer "+userToken}});
+   const pagesData=await pagesResponse.json().catch(()=>({}));
+   if(!pagesResponse.ok)return json({error:pagesData.error?.message||"Facebook Page access could not be verified."},502);
+   const page=(pagesData.data||[]).find(p=>String(p.id)===pageId);
+   if(!page?.access_token)return json({error:"This Page is not managed by the connected Facebook account."},403);
+   const metrics="page_impressions,page_engaged_users,page_post_engagements";
+   const response=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/"+encodeURIComponent(pageId)+"/insights?metric="+metrics+"&period=day",{headers:{Authorization:"Bearer "+page.access_token}});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)return json({error:data.error?.message||"Facebook Page insights are unavailable for this Page or permission set."},502);
+   return json({page:{id:pageId},insights:data.data||[]});
+  }
+  if(action==="facebook"&&parts[1]==="publish"&&request.method==="POST"){
+   const body=await request.json().catch(()=>null),accountId=String(body?.account_id||""),pageId=String(body?.page_id||""),message=String(body?.message||"").trim(),link=String(body?.link||"").trim(),campaignId=String(body?.campaign_id||"");
+   if(!accountId||!pageId||message.length<1||message.length>63206)return json({error:"Choose a Page and enter a valid post message."},400);
+   if(link){try{const u=new URL(link);if(u.protocol!=="https:")throw Error();}catch{return json({error:"Post link must be a valid HTTPS URL."},400)}}
+   if(campaignId){
+    const campaign=await db.prepare("SELECT id,channels_json,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,who.id).first();
+    if(!campaign)return json({error:"Campaign not found."},404);
+    let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
+    if(!channels.map(x=>String(x).toLowerCase()).includes("facebook"))return json({error:"Facebook is not selected as a channel for this campaign."},400);
+    if(campaign.status!=="ACTIVE")return json({error:"Only active campaigns can publish social posts."},409);
+   }
+   const row=await db.prepare("SELECT t.access_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='facebook'").bind(accountId,who.id).first();
+   if(!row)return json({error:"Facebook account not found."},404);
+   const userToken=await unseal(row.access_token_enc,env);
+   const pagesResponse=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/me/accounts?fields=id,access_token&limit=100",{headers:{Authorization:"Bearer "+userToken}});
+   const pagesData=await pagesResponse.json().catch(()=>({}));
+   if(!pagesResponse.ok)return json({error:pagesData.error?.message||"Facebook Page access could not be verified."},502);
+   const page=(pagesData.data||[]).find(p=>String(p.id)===pageId);
+   if(!page?.access_token)return json({error:"This Page is not managed by the connected Facebook account."},403);
+   const form=new URLSearchParams({message});if(link)form.set("link",link);
+   const response=await providerFetch(db,"facebook","https://graph.facebook.com/v27.0/"+encodeURIComponent(pageId)+"/feed",{method:"POST",headers:{"Authorization":"Bearer "+page.access_token,"Content-Type":"application/x-www-form-urlencoded"},body:form.toString()});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok||!result.id)return json({error:result.error?.message||"Facebook did not confirm that the post was published."},502);
+   await db.prepare("CREATE TABLE IF NOT EXISTS campaign_social_posts (id TEXT PRIMARY KEY,campaign_id TEXT,owner_id TEXT NOT NULL,platform TEXT NOT NULL,account_id TEXT NOT NULL,remote_post_id TEXT NOT NULL,post_url TEXT NOT NULL DEFAULT '',message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   const postUrl="https://www.facebook.com/"+result.id.replace("_","/posts/");
+   await db.prepare("INSERT INTO campaign_social_posts(id,campaign_id,owner_id,platform,account_id,remote_post_id,post_url,message,status) VALUES (?,?,?,?,?,?,?,?, 'PUBLISHED')").bind(crypto.randomUUID(),campaignId||null,who.id,"facebook",accountId,result.id,postUrl,message).run();
+   return json({published:true,post_id:result.id,post_url:postUrl},201);
+  }
   if(action==="skip"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Social onboarding is only available for standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Please accept the Air Snatcher policy before continuing."},403);
