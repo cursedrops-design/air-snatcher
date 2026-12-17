@@ -251,7 +251,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -359,6 +359,14 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    catch(e){if(/unique/i.test(e.message||""))return json({error:"That username is already taken."},409);throw e;}
    const profile=await db.prepare("SELECT id,email,display_name,username,role,status,created_at FROM users WHERE id=?").bind(user.id).first();
    return json({profile});
+  }
+  if(route==="notification-preferences"){
+   if(user.role!=="USER")return json({error:"Notification preferences are available in the standard User workspace only."},403);
+   await db.prepare("CREATE TABLE IF NOT EXISTS platform_notification_preferences (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,announcements_enabled INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("INSERT OR IGNORE INTO platform_notification_preferences (user_id) VALUES (?)").bind(user.id).run();
+   if(request.method==="GET"){const p=await db.prepare("SELECT announcements_enabled,updated_at FROM platform_notification_preferences WHERE user_id=?").bind(user.id).first();return json({preferences:{announcements_enabled:p?.announcements_enabled!==0,important_notifications:true,updated_at:p?.updated_at||null}})}
+   if(request.method==="PUT"){const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||typeof body.announcements_enabled!=="boolean")return json({error:"Choose whether to receive general platform announcements."},400);await db.prepare("UPDATE platform_notification_preferences SET announcements_enabled=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(body.announcements_enabled?1:0,user.id).run();const p=await db.prepare("SELECT announcements_enabled,updated_at FROM platform_notification_preferences WHERE user_id=?").bind(user.id).first();return json({success:true,preferences:{announcements_enabled:p.announcements_enabled===1,important_notifications:true,updated_at:p.updated_at}})}
+   return json({error:"Method not allowed."},405);
   }
   if(route==="notifications"||route==="notifications/read"){
    await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -562,7 +570,7 @@ if(route==="primary-admin/support-tickets"){
      if(!["UPDATE","MAINTENANCE","IMPORTANT"].includes(category))return json({error:"Choose a valid announcement category."},400);
      const id=crypto.randomUUID();
      await db.prepare("INSERT INTO platform_announcements (id,title,message,category,created_by,recipient_count) VALUES (?,?,?,?,?,0)").bind(id,title,message,category,user.id).run();
-     const result=await db.prepare("INSERT INTO platform_notifications (id,user_id,announcement_id,title,message,category) SELECT lower(hex(randomblob(16))),u.id,?,?,?,? FROM users u WHERE u.role='USER' AND u.status='ACTIVE' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(id,title,message,category).run();
+     const result=await db.prepare("INSERT INTO platform_notifications (id,user_id,announcement_id,title,message,category) SELECT lower(hex(randomblob(16))),u.id,?,?,?,? FROM users u WHERE u.role='USER' AND u.status='ACTIVE' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) AND (UPPER(?)='IMPORTANT' OR COALESCE((SELECT p.announcements_enabled FROM platform_notification_preferences p WHERE p.user_id=u.id),1)=1)").bind(id,title,message,category,category).run();
      const recipientCount=Number(result.meta?.changes||0);
      await db.prepare("UPDATE platform_announcements SET recipient_count=? WHERE id=?").bind(recipientCount,id).run();
      return json({success:true,announcement:{id,title,message,category,recipient_count:recipientCount}},201);
