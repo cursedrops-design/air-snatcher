@@ -39,9 +39,9 @@ The login/dashboard API is not operational until the D1 binding and Firebase var
 
 ## Mandatory social-account onboarding
 
-Standard User accounts must accept the current Terms/Privacy policy and connect at least one supported platform before accessing the User workspace. Primary Super Admin and staff workspaces remain separate. The gate is enforced in both the browser and the authenticated API; it does not rely on a client-side redirect alone.
+Standard User accounts must accept the current Terms/Privacy policy before entering the User workspace. They can connect a supported platform during setup or explicitly skip and connect later. Creator reward tasks remain unavailable until the user authorises the exact task platform through OAuth. Primary Super Admin and staff workspaces remain separate. The gate is enforced by the authenticated API, not only by a client-side redirect.
 
-The OAuth implementation is additive and creates its own D1 tables at runtime. Existing users, campaigns, owner records and existing D1 data are not reset. OAuth access/refresh tokens are encrypted before storage using `SOCIAL_TOKEN_ENCRYPTION_KEY`; never expose this key or provider client secrets to browser code.
+The OAuth implementation is additive and creates its own D1 tables at runtime. Existing users, campaigns, owner records and existing D1 data are not reset. Creator rewards now use the same server-stored OAuth accounts as the User workspace; manually typed profile links do not count as verified connections or unlock reward tasks. OAuth access/refresh tokens are encrypted before storage using `SOCIAL_TOKEN_ENCRYPTION_KEY`; never expose this key or provider client secrets to browser code.
 
 ### Cloudflare Pages environment secrets
 
@@ -50,7 +50,6 @@ Configure these for Production (and Preview separately if you intend to test on 
 - `SOCIAL_TOKEN_ENCRYPTION_KEY` — a high-entropy secret of at least 32 characters.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` — YouTube channel access through Google OAuth.
 - `META_APP_ID`, `META_APP_SECRET` — Facebook and Instagram (Instagram connection requires a professional Instagram account linked to a Facebook Page and the permissions granted by Meta).
-- `X_CLIENT_ID` — X OAuth 2.0 client (PKCE is used; a client secret may also be configured if required by the app type).
 - `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`.
   
 Register this exact OAuth callback URL in each provider's developer console:
@@ -64,6 +63,18 @@ For a Cloudflare Pages preview, register that preview origin's matching callback
 - YouTube connects the channel selected by the Google account's OAuth consent.
 - Facebook connects the authorised Facebook profile.
 - Instagram currently connects an Instagram Business/Creator account linked to an authorised Facebook Page; it does not discover arbitrary personal Instagram accounts by email.
-- X, Twitch and Reddit connect the account explicitly authorised on that provider's consent screen.
+- Twitch connects the account explicitly authorised on that provider's consent screen.
+- Mastodon uses per-instance OAuth app registration; users enter their own public HTTPS server domain.
+- Bluesky remains unavailable until its official OAuth flow is implemented.
 - A shared email address does not enumerate accounts on other platforms. Users must authorise each provider separately.
 - Tokens remain server-side and are not returned by the API. Disconnecting removes the saved account and encrypted token from Air Snatcher; users can also revoke access in the provider's own security settings.
+
+
+## Integrated production release notes
+
+- The User workspace, Primary Super Admin workspace, campaign API, social OAuth API and creator rewards API share the existing Firebase identity and D1 user records.
+- Creator reward accounts are read from authorised `social_accounts` rows joined to encrypted-token records. A task is only shown and can only be started when the user has authorised that exact platform.
+- Reward task platform choices currently match supported OAuth providers: YouTube, Facebook, Instagram, Twitch and Mastodon. X and Reddit are retired; Bluesky is coming later after official OAuth support.
+- Provider API access remains free-only. Missing usage/reset signals, unknown quota state or exhausted free limits fail closed; no paid fallback or automatic recharge is used.
+- Production deployment is not considered complete until GitHub Actions checks pass, Cloudflare Pages reports a successful deployment, `/api/health` confirms the D1 binding, Firebase sign-in works on the production domain, and a real user can complete the signup → login → campaign → authorised social account → task → verified reward flow.
+- Do not re-run the original `schema.sql` against a populated production database as a reset procedure. Use only reviewed additive migrations and preserve the existing `AIR_SNATCHER_DB` binding and `SOCIAL_TOKEN_ENCRYPTION_KEY`.

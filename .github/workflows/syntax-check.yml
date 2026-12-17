@@ -4,15 +4,18 @@ on:
     branches: [main]
     paths:
       - "functions/**/*.js"
-      - "connect-accounts.html"
-      - "social-api-usage.html"
+      - "*.html"
+      - "schema.sql"
+      - "README.md"
       - "scripts/**/*.mjs"
       - ".github/workflows/syntax-check.yml"
   pull_request:
     paths:
       - "functions/**/*.js"
-      - "connect-accounts.html"
-      - "social-api-usage.html"
+      - "*.html"
+      - "functions/**/*.js"
+      - "schema.sql"
+      - "README.md"
       - "scripts/**/*.mjs"
       - ".github/workflows/syntax-check.yml"
 jobs:
@@ -51,3 +54,9 @@ jobs:
           Path('/tmp/social-api-usage.mjs').write_text('\n'.join(scripts))
           PY
           node --check /tmp/social-api-usage.mjs
+      - name: Run integrated production checks
+        run: node scripts/check-integrated-release.mjs
+      - name: Smoke-test deployed Pages, Firebase and D1
+        env:
+          SMOKE_BASE_URL: ${{ github.event_name == 'pull_request' && 'https://release-integrated-productio.air-snatcher.pages.dev' || 'https://air-snatcher.pages.dev' }}
+        run: node scripts/smoke-deployed-site.mjs

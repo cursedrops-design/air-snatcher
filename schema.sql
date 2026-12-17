@@ -2,9 +2,11 @@
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL DEFAULT 'FIREBASE_AUTH',
   display_name TEXT NOT NULL DEFAULT '',
   role TEXT NOT NULL DEFAULT 'USER' CHECK (role IN ('USER','SUPER_ADMIN')),
-  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED')),\n  plan_key TEXT NOT NULL DEFAULT 'FREE',
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED')),
+  plan_key TEXT NOT NULL DEFAULT 'FREE',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -41,9 +43,10 @@ CREATE TABLE IF NOT EXISTS activity_log (
   details_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_activity_actor ON activity_log(actor_id, created_at DESC);\n\n
+CREATE INDEX IF NOT EXISTS idx_activity_actor ON activity_log(actor_id, created_at DESC);
+
+
 -- Additive plan and usage-protection foundation. Safe to apply to an existing D1 database.
-ALTER TABLE users ADD COLUMN plan_key TEXT NOT NULL DEFAULT 'FREE';
 CREATE TABLE IF NOT EXISTS plan_catalog (
   plan_key TEXT PRIMARY KEY,
   display_name TEXT NOT NULL,
