@@ -39,7 +39,7 @@ The login/dashboard API is not operational until the D1 binding and Firebase var
 
 ## Mandatory social-account onboarding
 
-Standard User accounts must accept the current Terms/Privacy policy and connect at least one supported platform before accessing the User workspace. Primary Super Admin and staff workspaces remain separate. The gate is enforced in both the browser and the authenticated API; it does not rely on a client-side redirect alone.
+Standard User accounts must accept the current Terms/Privacy policy before entering the User workspace. They can connect a supported platform during setup or explicitly skip and connect later. Creator reward tasks remain unavailable until the user authorises the exact task platform through OAuth. Primary Super Admin and staff workspaces remain separate. The gate is enforced by the authenticated API, not only by a client-side redirect.
 
 The OAuth implementation is additive and creates its own D1 tables at runtime. Existing users, campaigns, owner records and existing D1 data are not reset. Creator rewards now use the same server-stored OAuth accounts as the User workspace; manually typed profile links do not count as verified connections or unlock reward tasks. OAuth access/refresh tokens are encrypted before storage using `SOCIAL_TOKEN_ENCRYPTION_KEY`; never expose this key or provider client secrets to browser code.
 
