@@ -341,8 +341,41 @@ export async function onRequest({request,env}){
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
    const rows=await db.prepare("SELECT a.id,a.provider,a.provider_user_id,a.username,a.display_name,a.profile_url,a.connected_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
    const quotaPolicies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all();
-   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["meta","twitch","mastodon"].includes(quotaKey)),connected:(rows.results||[]).filter(x=>x.provider===p)}});
+   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||p==="bluesky"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["meta","twitch","mastodon"].includes(quotaKey)),connected:(rows.results||[]).filter(x=>x.provider===p)}});
    return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:rows.results?.length||0,connected:rows.results||[],providers,privileged:!!owner||!!staff});
+  }
+  if(action==="bluesky"&&parts[1]==="connect"&&request.method==="POST"){
+   if(owner||staff||user.role!=="USER")return json({error:"Social account connections are only available for standard User accounts."},403);
+   const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
+   if(!accepted)return json({error:"Accept the Air Snatcher policy before connecting an account."},403);
+   const body=await request.json().catch(()=>null),handle=String(body?.handle||"").trim().replace(/^@/,"").toLowerCase(),appPassword=String(body?.app_password||"").trim();
+   if(!handle||handle.length>253||!/^[a-z0-9.-]+$/.test(handle)||!appPassword||appPassword.length>128)return json({error:"Enter a valid Bluesky handle and App Password."},400);
+   const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider='bluesky'").first();
+   if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))return json({error:"Bluesky sign-in is temporarily paused by its rate limit. "+pause.pause_reason},429);
+   if(pause)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider='bluesky'").run();
+   let response;
+   try{response=await fetch("https://bsky.social/xrpc/com.atproto.server.createSession",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({identifier:handle,password:appPassword})});}
+   catch{return json({error:"Could not reach Bluesky. Please try again later."},502);}
+   if(response.status===429){
+    const retry=response.headers.get("Retry-After");let until=null;
+    if(retry){const seconds=/^\d+$/.test(retry)?Number(retry):Math.ceil((Date.parse(retry)-Date.now())/1000);if(seconds>0)until=now+Math.min(2592000,seconds);}
+    const reason="Bluesky returned HTTP 429. "+(until?"Connection attempts are paused until the reported Retry-After window ends.":"No safe Retry-After reset was supplied; connection attempts remain paused.");
+    const updated=await db.prepare("UPDATE social_api_provider_pauses SET paused_until=?,pause_reason=?,updated_at=CURRENT_TIMESTAMP WHERE provider='bluesky'").bind(until,reason).run();
+    if(!(updated.meta?.changes>0))await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES ('bluesky',?,?,CURRENT_TIMESTAMP)").bind(until,reason).run();
+    return json({error:reason},429);
+   }
+   const session=await response.json().catch(()=>({}));
+   if(!response.ok||!session.did||!session.handle||!session.accessJwt||!session.refreshJwt)return json({error:"Bluesky could not verify these credentials. Check your handle and App Password."},401);
+   if(!/^did:(plc|web):[a-zA-Z0-9._:%-]+$/.test(session.did))return json({error:"Bluesky returned an invalid account identity."},502);
+   const profileHandle=String(session.handle).toLowerCase(),linkedElsewhere=await db.prepare("SELECT id FROM social_accounts WHERE provider='bluesky' AND provider_user_id=? AND user_id<>? LIMIT 1").bind(session.did,who.id).first();
+   if(linkedElsewhere)return json({error:"This Bluesky account is already connected to another Air Snatcher user."},409);
+   const existing=await db.prepare("SELECT id FROM social_accounts WHERE provider='bluesky' AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(session.did,who.id).first(),accountId=existing?.id||crypto.randomUUID();
+   const accessEnc=await seal(session.accessJwt,env),refreshEnc=await seal(session.refreshJwt,env),expires=(()=>{try{const p=JSON.parse(atob(session.accessJwt.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));return Number.isFinite(p.exp)?p.exp:null}catch{return null}})();
+   if(existing)await db.prepare("UPDATE social_accounts SET username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle),accountId).run();
+   else await db.prepare("INSERT INTO social_accounts (id,user_id,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,'bluesky',?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(accountId,who.id,session.did,profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle)).run();
+   const tokenUpdate=await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=?,expires_at=?,scope='atproto',updated_at=CURRENT_TIMESTAMP WHERE account_id=?").bind(accessEnc,refreshEnc,expires,accountId).run();
+   if(!(tokenUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_oauth_tokens (account_id,access_token_enc,refresh_token_enc,expires_at,scope,updated_at) VALUES (?,?,?,?, 'atproto',CURRENT_TIMESTAMP)").bind(accountId,accessEnc,refreshEnc,expires).run();
+   return json({connected:true,provider:"bluesky",handle:profileHandle},201);
   }
   if(action==="start"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Social account onboarding is only for standard User accounts."},403);

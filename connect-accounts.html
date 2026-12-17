@@ -14,19 +14,32 @@ function render(data){
   const logo=document.createElement("img");logo.src=logos[p.provider];logo.alt=names[p.provider]+" logo";logo.width=30;logo.height=30;logo.className="w-8 h-8 object-contain";
   const info=document.createElement("div");info.className="min-w-0 flex-1";
   const title=document.createElement("div");title.className="font-bold";title.textContent=names[p.provider];
-  const sub=document.createElement("div");sub.className="text-xs muted mt-1";sub.textContent=account?(account.display_name||account.username||"Connected"):(p.provider==="bluesky"?"OAuth setup pending · no unofficial login":!p.configured?"Setup pending · credentials required":account?"Connected":"Ready to authorize · API activity follows free-quota safety");
+  const sub=document.createElement("div");sub.className="text-xs muted mt-1";sub.textContent=account?(account.display_name||account.username||"Connected"):(p.provider==="bluesky"?"Connect with your handle and a Bluesky App Password. The password is never stored.":!p.configured?"Setup pending · credentials required":account?"Connected":"Ready to authorize · API activity follows free-quota safety");
   info.append(title,sub);
   const b=document.createElement("button");b.type="button";b.className="rounded-xl px-4 py-2 text-sm font-bold "+(account?"border border-stone-300":"connect");
-  b.textContent=account?"Disconnect":p.provider==="bluesky"?"Coming soon":p.configured?"Connect":"Setup pending";
-  b.disabled=!account&&(!p.configured||p.provider==="bluesky");
+  b.textContent=account?"Disconnect":p.provider==="bluesky"?"Enter App Password":"Connect";
+  b.disabled=!account&&(!p.configured&&p.provider!=="bluesky");
   b.addEventListener("click",async()=>{
    if(b.disabled)return;
    b.disabled=true;
    try{
     if(account){await api("/api/social-auth/disconnect",{method:"POST",body:JSON.stringify({account_id:account.id})});await refresh()}
+    else if(p.provider==="bluesky"){form.classList.toggle("hidden");b.disabled=false;return}
     else{const payload={provider:p.provider};if(p.provider==="mastodon"){const instance=prompt("Enter your Mastodon server domain (for example, mastodon.social):");if(!instance){b.disabled=false;return}payload.instance_url=instance.trim()}const d=await api("/api/social-auth/start",{method:"POST",body:JSON.stringify(payload)});if(!d.authorization_url)throw Error("The platform did not return an authorisation URL.");location.assign(d.authorization_url)}
    }catch(e){notice(e.message);b.disabled=false}
   });
+  if(p.provider==="bluesky"&&!account){
+   const form=document.createElement("form");form.className="hidden mt-3 grid gap-2";form.autocomplete="off";
+   const handle=document.createElement("input");handle.type="text";handle.name="handle";handle.placeholder="Bluesky handle (e.g. name.bsky.social)";handle.autocomplete="off";handle.required=true;handle.maxLength=253;handle.className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm";
+   const appPassword=document.createElement("input");appPassword.type="password";appPassword.name="app_password";appPassword.placeholder="Bluesky App Password";appPassword.autocomplete="new-password";appPassword.required=true;appPassword.maxLength=128;appPassword.className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm";
+   const submit=document.createElement("button");submit.type="submit";submit.className="rounded-xl px-4 py-2 text-sm font-bold connect";submit.textContent="Verify and connect";
+   const hint=document.createElement("div");hint.className="text-xs muted";hint.textContent="Create an App Password in Bluesky Settings → Privacy and Security → App Passwords. Do not enter your main account password.";
+   form.append(handle,appPassword,submit,hint);info.append(form);
+   form.addEventListener("submit",async event=>{event.preventDefault();submit.disabled=true;submit.textContent="Verifying…";try{
+    const d=await api("/api/social-auth/bluesky/connect",{method:"POST",body:JSON.stringify({handle:handle.value.trim(),app_password:appPassword.value})});
+    appPassword.value="";handle.value="";notice("Bluesky account connected successfully.");await refresh();
+   }catch(e){appPassword.value="";notice(e.message);submit.disabled=false;submit.textContent="Verify and connect"}});
+  }
   el.append(logo,info,b);$("list").append(el);
   if(p.provider==="facebook"&&account){
    const tools=document.createElement("div");tools.className="sm:col-span-2 rounded-2xl border border-blue-100 bg-blue-50/40 p-4";
