@@ -372,8 +372,12 @@ export async function onRequest({request,env}){
      const errors=(outcome.results||[]).filter(item=>!item.published).map(item=>String(item.error||"Publishing failed.")).slice(0,5).join("; ");
      const safeError=confirmedProviderPause?("Provider quota/rate-limit pause: "+pauseReason+" "+(pauseUntil?"Automatically deferred until the confirmed reset.":"Reset time is unknown; this post remains deferred until recovery is confirmed.")):errors||(!publishResponse.ok?String(outcome.error||"Scheduled publishing failed.").slice(0,1000):null);
      const deferredAt=confirmedProviderPause?(pauseUntil?new Date(pauseUntil*1000).toISOString():"9999-12-31T23:59:59.000Z"):null;
+     const successfulKeys=new Set((outcome.results||[]).filter(item=>item.published).map(item=>String(item.provider||"")+":"+String(item.account_id||"")));
+     const nextTargets=confirmedProviderPause?targets.filter(target=>!successfulKeys.has(String(target.provider||"")+":"+String(target.account_id||""))):targets;
+     const nextPayload={...payload};
+     if(confirmedProviderPause&&!Array.isArray(nextPayload.original_targets))nextPayload.original_targets=targets;
      await db.batch([
-      db.prepare("UPDATE social_publish_schedules SET status=?,last_error=?,scheduled_at=COALESCE(?,scheduled_at),finished_at=CASE WHEN ?='QUEUED' THEN NULL ELSE CURRENT_TIMESTAMP END,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(status,safeError,deferredAt,status,job.id),
+      db.prepare("UPDATE social_publish_schedules SET status=?,targets_json=?,payload_json=?,last_error=?,scheduled_at=COALESCE(?,scheduled_at),finished_at=CASE WHEN ?='QUEUED' THEN NULL ELSE CURRENT_TIMESTAMP END,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PROCESSING'").bind(status,JSON.stringify(nextTargets),JSON.stringify(nextPayload),safeError,deferredAt,status,job.id),
       db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,status==="PUBLISHED"?"SCHEDULED_POST_PUBLISHED":status==="PARTIAL"?"SCHEDULED_POST_PARTIAL":confirmedProviderPause?"SCHEDULED_POST_DEFERRED":"SCHEDULED_POST_FAILED","SCHEDULED_POST",job.id,JSON.stringify({success_count:success,total_count:total,attempt:Number(job.attempts||0)+1,provider_pause:confirmedProviderPause,confirmed_resume_at:pauseUntil?new Date(pauseUntil*1000).toISOString():null}))
      ]);
      results.push({id:job.id,status,success_count:success,total_count:total,deferred:confirmedProviderPause,resume_at:pauseUntil?new Date(pauseUntil*1000).toISOString():null});
