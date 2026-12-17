@@ -18,8 +18,10 @@ function render(data){
   const subtitle=document.createElement("div");subtitle.className="text-xs muted mt-1";subtitle.textContent=accounts.length?accounts.length+" account"+(accounts.length===1?"":"s")+" connected":"No account connected yet";
   titleWrap.append(title,subtitle);head.append(logo,titleWrap);
   const add=document.createElement("button");add.type="button";add.className="rounded-xl px-4 py-2 text-sm font-bold connect";add.textContent=accounts.length?"+ Add another account":(p.provider==="bluesky"?"Connect":"Connect account");
-  add.disabled=!p.configured&&p.provider!=="bluesky";
-  add.title=add.disabled?"Platform setup is not configured yet":"Connect another "+names[p.provider]+" account";
+  const ownerPaused=p.provider==="bluesky"&&p.quota_enabled!==true;
+  add.disabled=ownerPaused||(!p.configured&&p.provider!=="bluesky");
+  add.title=ownerPaused?"Bluesky access is paused by the Primary Super Admin":add.disabled?"Platform setup is not configured yet":"Connect another "+names[p.provider]+" account";
+  if(ownerPaused)subtitle.textContent="Paused by Primary Super Admin · no API requests";
   head.append(add);group.append(head);
   const list=document.createElement("div");list.className="grid gap-2 mt-4";
   for(const account of accounts){
