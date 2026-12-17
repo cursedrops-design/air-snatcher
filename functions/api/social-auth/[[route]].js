@@ -211,9 +211,12 @@ async function providerFetch(db,provider,url,options,quotaUnits=1){
   const state=await db.prepare("SELECT remaining,reset_at FROM social_api_rate_limit_state WHERE provider=?").bind(quotaKey).first();
   if(state&&Number(state.remaining)<=0){
    const reset=Number(state.reset_at||0);
+   const pauseUntil=reset>now?Math.min(reset,now+2592000):null;
+   const pauseReason=reset>now?"Official provider rate limit is exhausted. Requests are paused until the reported reset.":"Official provider rate limit is exhausted and its reset time is unknown. Requests remain paused until a verified reset is available.";
+   const pauseUpdate=await db.prepare("UPDATE social_api_provider_pauses SET paused_until=?,pause_reason=?,updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(pauseUntil,pauseReason,quotaKey).run();
+   if(!(pauseUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP)").bind(quotaKey,pauseUntil,pauseReason).run();
    if(reset>now)throw new Error("FREE_QUOTA_PAUSED: Official provider rate limit is exhausted until its reported reset.");
-   if(!reset)throw new Error("FREE_QUOTA_PAUSED: Rate-limit reset is unknown; provider remains safely paused.");
-   await db.prepare("DELETE FROM social_api_rate_limit_state WHERE provider=?").bind(quotaKey).run();
+   throw new Error("FREE_QUOTA_PAUSED: Rate-limit reset is unknown; provider remains safely paused.");
   }
   if(!state){
    // One conservative discovery request is allowed to obtain the provider's official rate-limit headers.
