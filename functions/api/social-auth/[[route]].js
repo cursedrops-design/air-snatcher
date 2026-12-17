@@ -176,7 +176,8 @@ async function providerFetch(db,provider,url,options){
   if(quotaKey==="meta"){
    const appUsage=response.headers.get("X-App-Usage"),businessUsage=response.headers.get("X-Business-Use-Case-Usage");
    let peak=-1;
-   for(const raw of [appUsage,businessUsage])if(raw){try{const parsed=JSON.parse(raw),items=Array.isArray(parsed)?parsed:Object.values(parsed).flat();for(const item of items){if(item&&typeof item==="object")peak=Math.max(peak,Number(item.call_count||0),Number(item.total_time||0),Number(item.total_cputime||0));}}catch{}}
+   const inspectUsage=value=>{if(!value||typeof value!=="object")return;if(!Array.isArray(value)&&(Object.hasOwn(value,"call_count")||Object.hasOwn(value,"total_time")||Object.hasOwn(value,"total_cputime"))){for(const key of ["call_count","total_time","total_cputime"]){const n=Number(value[key]);if(Number.isFinite(n))peak=Math.max(peak,n);}}for(const child of Object.values(value))if(child&&typeof child==="object")inspectUsage(child);};
+   for(const raw of [appUsage,businessUsage])if(raw){try{inspectUsage(JSON.parse(raw));}catch{}}
    if(peak<0){pauseUntil=null;pauseReason="Meta did not return an official usage/reset signal. Paused until a verifiable Meta usage signal is available.";}
    else if(peak>=90){pauseUntil=null;pauseReason="Meta usage reached the 90% safety threshold. Paused until official usage is verified below the threshold.";}
    else await db.prepare("UPDATE social_api_rate_limit_state SET remaining=1,limit_value=100,reset_at=NULL,signal='meta_usage_percent',updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(quotaKey).run();
@@ -337,8 +338,8 @@ export async function onRequest({request,env}){
     if(!(policyUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)").bind(provider,enabled,daily,monthly).run();
     if(body?.clear_pause===true)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
    }
-   const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT * FROM social_api_quota_policies WHERE provider IN ('youtube','meta','twitch','bluesky','mastodon') ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all();
-   return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],windows:w});
+   const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT * FROM social_api_quota_policies WHERE provider IN ('youtube','meta','twitch','bluesky','mastodon') ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all(),rateStates=await db.prepare("SELECT provider,remaining,limit_value,reset_at,signal,updated_at FROM social_api_rate_limit_state").all();
+   return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],rate_states:rateStates.results||[],windows:w});
   }
   if(action==="quota-status"&&request.method==="GET"){
    const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider IN ('youtube','meta','twitch','bluesky','mastodon')").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT provider,paused_until,pause_reason FROM social_api_provider_pauses").all();
