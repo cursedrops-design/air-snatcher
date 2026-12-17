@@ -81,7 +81,8 @@ function render(data){
   if(!confirm("Confirm you checked the official "+provider+" developer/instance dashboard and verified its rate-limit usage has reset or fallen below the safety threshold?"))return;
   button.disabled=true;button.textContent="Confirming…";
   try{await api("POST",{provider,daily_limit:0,monthly_limit:0,enabled:true,meta_signal_acknowledged:provider==="meta",clear_pause:true,reset_verified:true});say(provider+" pause cleared after owner confirmation of official reset.");await load()}catch(error){say(error.message,true)}finally{button.disabled=false;button.textContent="Clear after official reset verified"}
- }));\n $("providers").querySelectorAll("[data-provider-toggle]").forEach(button=>button.addEventListener("click",async()=>{
+ }));
+  $("providers").querySelectorAll("[data-provider-toggle]").forEach(button=>button.addEventListener("click",async()=>{
   const provider=button.dataset.providerToggle,enable=button.dataset.enabled!=="1";
   button.disabled=true;const original=button.textContent;button.textContent=enable?"Enabling…":"Disabling…";
   try{
