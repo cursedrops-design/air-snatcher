@@ -36,6 +36,8 @@ if(!social.includes("JOIN social_oauth_tokens t ON t.account_id=a.id"))throw new
 if(!rewards.includes("JOIN social_oauth_tokens t ON t.account_id=a.id"))throw new Error("Rewards API must read authorised social accounts.");
 if(!rewards.includes("AND EXISTS (SELECT 1 FROM social_accounts sa JOIN social_oauth_tokens st"))throw new Error("Task discovery must require a connected OAuth account.");
 if(!rewards.includes('Connect your "+task.platform+" account'))throw new Error("Task start must reject unconnected platforms.");
+if(!rewards.includes("proof_url TEXT NOT NULL DEFAULT")||!rewards.includes("safeDestination(s.platform,proofUrl)"))throw new Error("Reward submissions must store and validate platform proof URLs.");
+if(!userRewards.includes('id="proofUrl"')||!ownerRewards.includes("Open creator proof"))throw new Error("Creator proof must be submitted by users and visible to owner reviewers.");
 if(/<option>X<\/option>|<option>Reddit<\/option>/.test(ownerRewards))throw new Error("Retired X/Reddit options must not be offered for new reward tasks.");
 if(/DROP\s+TABLE|DELETE\s+FROM\s+users/i.test(rewards))throw new Error("Destructive user-data SQL detected in rewards API.");
 const schema=fs.readFileSync("schema.sql","utf8");
