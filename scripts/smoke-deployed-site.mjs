@@ -1,4 +1,4 @@
-const base=(process.env.SMOKE_BASE_URL||"").replace(/\\/+$/,"");
+const base=(process.env.SMOKE_BASE_URL||"").replace(/\/+$/,"");
 if(!base)throw new Error("SMOKE_BASE_URL is required.");
 const requireD1=process.env.SMOKE_REQUIRE_D1!=="false";
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
