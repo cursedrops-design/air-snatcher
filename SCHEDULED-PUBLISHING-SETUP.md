@@ -29,5 +29,7 @@ Do not share this secret with users or place it in source code.
 - The endpoint requires the shared secret and processes at most three due queue entries per run.
 - Each post is sent through the existing authenticated multi-account publishing endpoint. That rechecks the account owner, active User role, accepted policy, connected account, campaign, provider permissions, and current free-quota/rate-limit protections.
 - Failed or ambiguous runs are not automatically retried, to avoid accidental duplicate posts. Inspect publishing history before manually rescheduling.
-- This queue currently supports text/link publishing to Facebook Pages, Bluesky and Mastodon. YouTube video and Instagram photo scheduling need durable media storage and are not included.
+- This queue supports text/link publishing to Facebook Pages, Bluesky and Mastodon, plus Instagram photo posts when the user supplies a public HTTPS image URL. The image itself is hosted at that URL; Air Snatcher stores only the URL and revalidates it before queuing. The image must remain publicly accessible when the scheduled job runs.
+- Instagram schedules are checked server-side for the connected account's `instagram_basic` and `instagram_content_publish` permissions. The normal Meta free-quota and rate-limit protections remain in force.
+- YouTube video scheduling is not included: video uploads require a media-file workflow and quota reservation, so YouTube publishing remains in its dedicated dashboard panel. Twitch does not provide general-purpose post publishing.
 - If the secrets are missing, the workflow safely does no publishing. No paid API fallback is used.
