@@ -25,6 +25,7 @@ for(const file of htmlFiles){
 }
 const social=fs.readFileSync("functions/api/social-auth/[[route]].js","utf8");
 const rewards=fs.readFileSync("functions/api/rewards/[[route]].js","utf8");
+const userRewards=fs.readFileSync("rewards.html","utf8");
 const ownerRewards=fs.readFileSync("rewards-admin.html","utf8");
 const expected=["YouTube","Facebook","Instagram","Twitch","Mastodon"];
 const declared=rewards.match(/const platforms=\[([^\]]+)\]/)?.[1]||"";
