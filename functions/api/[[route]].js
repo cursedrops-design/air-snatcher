@@ -674,7 +674,10 @@ if(route==="primary-admin/support-tickets"){
       const payment=await db.prepare("SELECT id FROM membership_payments WHERE enquiry_id=? ORDER BY verified_at DESC LIMIT 1").bind(id).first();
       if(payment)await db.prepare("UPDATE membership_payments SET amount=?,currency=?,method=?,provider_reference=?,status='VERIFIED',verified_by=?,verified_at=CURRENT_TIMESTAMP WHERE id=?").bind(amount,currency,method,reference,user.id,payment.id).run();
       else await db.prepare("INSERT INTO membership_payments (id,enquiry_id,user_id,plan_key,amount,currency,method,provider_reference,status,verified_by,verified_at) VALUES (?,?,?,?,?,?,?,?,'VERIFIED',?,CURRENT_TIMESTAMP)").bind(crypto.randomUUID(),id,existing.user_id,existing.plan_key,amount,currency,method,reference,user.id).run();
-      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_VERIFIED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({user_id:existing.user_id,plan_key:existing.plan_key,amount,currency,method,reference})).run();
+      await db.batch([
+        db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_VERIFIED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({user_id:existing.user_id,plan_key:existing.plan_key,amount,currency,method,reference})),
+        db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),existing.user_id,"MEMBERSHIP_PAYMENT_RECORDED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({plan_key:existing.plan_key,amount,currency,method}))
+       ]);
       return json({success:true,id,payment_status:"VERIFIED"});
      }
      if(action==="activate"){
@@ -691,7 +694,10 @@ if(route==="primary-admin/support-tickets"){
       const entitlementUpdate=await db.prepare("UPDATE user_entitlements SET plan_key=?,status='ACTIVE',starts_at=CURRENT_TIMESTAMP,expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(existing.plan_key,expiresIso,existing.user_id).run();
       if(!(entitlementUpdate.meta?.changes>0))await db.prepare("INSERT INTO user_entitlements (user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?, 'ACTIVE',CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP)").bind(existing.user_id,existing.plan_key,expiresIso).run();
       await db.prepare("UPDATE membership_enquiries SET activated_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND activated_at IS NULL").bind(id).run();
-      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PLAN_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({enquiry_id:id,plan_key:existing.plan_key,duration_days:days,starts_at:startsIso,expires_at:expiresIso,payment_reference:payment.provider_reference,amount:payment.amount,currency:payment.currency})).run();
+      await db.batch([
+        db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PLAN_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({enquiry_id:id,plan_key:existing.plan_key,duration_days:days,starts_at:startsIso,expires_at:expiresIso,payment_reference:payment.provider_reference,amount:payment.amount,currency:payment.currency})),
+        db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),existing.user_id,"MEMBERSHIP_PLAN_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({plan_key:existing.plan_key,duration_days:days,starts_at:startsIso,expires_at:expiresIso}))
+       ]);
       return json({success:true,id,user_id:existing.user_id,plan_key:existing.plan_key,starts_at:startsIso,expires_at:expiresIso});
      }
      const status=String(body?.status||"").toUpperCase(),reviewNote=String(body?.review_note||"").trim().slice(0,1000);
@@ -701,7 +707,10 @@ if(route==="primary-admin/support-tickets"){
       if(active)return json({error:"This plan is already active. Suspend or expire the entitlement separately before declining the enquiry."},409);
      }
      await db.prepare("UPDATE membership_enquiries SET status=?,review_note=?,reviewed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,reviewNote,user.id,id).run();
-     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_ENQUIRY_REVIEWED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({user_id:existing.user_id,plan_key:existing.plan_key,previous_status:existing.status,status})).run();
+     await db.batch([
+       db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_ENQUIRY_REVIEWED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({user_id:existing.user_id,plan_key:existing.plan_key,previous_status:existing.status,status})),
+       db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),existing.user_id,"MEMBERSHIP_ENQUIRY_STATUS_UPDATED","MEMBERSHIP_ENQUIRY",id,JSON.stringify({plan_key:existing.plan_key,previous_status:existing.status,status}))
+      ]);
      return json({success:true,id,status});
     }
     return json({error:"Method not allowed."},405);
@@ -802,7 +811,10 @@ if(route==="primary-admin/support-tickets"){
     const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(targetId).first();
     if(!target)return json({error:"User account not found."},404);
     await db.prepare("UPDATE users SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(status,targetId).run();
-    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,status==="SUSPENDED"?"USER_ACCOUNT_SUSPENDED":"USER_ACCOUNT_REACTIVATED","USER_ACCOUNT",targetId,JSON.stringify({status})).run();
+    await db.batch([
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,status==="SUSPENDED"?"USER_ACCOUNT_SUSPENDED":"USER_ACCOUNT_REACTIVATED","USER_ACCOUNT",targetId,JSON.stringify({status})),
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),targetId,status==="SUSPENDED"?"ACCOUNT_SUSPENDED_BY_ADMIN":"ACCOUNT_REACTIVATED_BY_ADMIN","USER_ACCOUNT",targetId,JSON.stringify({status}))
+     ]);
     return json({success:true,user_id:targetId,status});
    }
    if(route==="primary-admin/entitlement"&&request.method==="PUT"){
@@ -828,7 +840,10 @@ if(route==="primary-admin/support-tickets"){
     await db.prepare("UPDATE users SET plan_key=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(planKey,userId).run();
     const entitlementUpdate=await db.prepare("UPDATE user_entitlements SET plan_key=?,status=?,starts_at=CURRENT_TIMESTAMP,expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(planKey,status,expiresAt,userId).run();
     if(!(entitlementUpdate.meta?.changes>0))await db.prepare("INSERT INTO user_entitlements (user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP)").bind(userId,planKey,status,expiresAt).run();
-    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"USER_PLAN_ASSIGNED","USER_ACCOUNT",userId,JSON.stringify({plan_key:planKey,status,expires_at:expiresAt})).run();
+    await db.batch([
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"USER_PLAN_ASSIGNED","USER_ACCOUNT",userId,JSON.stringify({plan_key:planKey,status,expires_at:expiresAt})),
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),userId,"MEMBERSHIP_ENTITLEMENT_UPDATED","USER_ACCOUNT",userId,JSON.stringify({plan_key:planKey,status,expires_at:expiresAt}))
+     ]);
     return json({success:true});
    }
    if(route==="primary-admin/plans"&&request.method==="GET"){
