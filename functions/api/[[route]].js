@@ -262,6 +262,7 @@ export async function onRequest(context){
   await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
   const user=await db.prepare("SELECT id,email,display_name,role,status,plan_key,created_at FROM users WHERE id=?").bind(identity.id).first();
   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
+  if(!identity.emailVerified && route!=="bootstrap")return json({error:"Please verify your email address before accessing Air Snatcher. Check your inbox for the verification link.",code:"EMAIL_VERIFICATION_REQUIRED"},403);
   if(identity.emailVerified&&identity.email&&identity.email!==user.email){
    try{await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();await db.prepare("UPDATE primary_admins SET email=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(identity.email,user.id).run();user.email=identity.email;}
    catch(e){if(/unique/i.test(e.message||""))return json({error:"This verified email address is already linked to another account. Contact support."},409);throw e;}

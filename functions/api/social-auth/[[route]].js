@@ -247,6 +247,7 @@ export async function onRequest({request,env}){
    return Response.redirect(url.origin+"/connect-accounts.html?connected="+encodeURIComponent(row.provider),302);
   }
   const who=await identity(request,env);
+  if(!who.emailVerified && action!=="policy")return json({error:"Please verify your email address before connecting social accounts or accessing this service.",code:"EMAIL_VERIFICATION_REQUIRED"},403);
   await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(who.id,who.email,who.name).run();
   const user=await db.prepare("SELECT id,role,status FROM users WHERE id=?").bind(who.id).first();if(!user||user.status!=="ACTIVE")return json({error:"Account is unavailable."},403);
   const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
