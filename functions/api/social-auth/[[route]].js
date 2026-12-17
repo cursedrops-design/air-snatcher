@@ -479,7 +479,7 @@ export async function onRequest({request,env}){
     const body=await request.json().catch(()=>null);
     if(!body||typeof body!=="object"||Array.isArray(body))return json({error:"A valid bulk request is required."},400);
     const operation=String(body.operation||"").toLowerCase(),ids=Array.isArray(body.ids)?[...new Set(body.ids.map(value=>String(value)))]:[];
-    if(!["cancel","move","duplicate","edit"].includes(operation))return json({error:"Choose cancel, move, or duplicate."},400);
+    if(!["cancel","move","duplicate","edit"].includes(operation))return json({error:"Choose edit, cancel, move, or duplicate."},400);
     if(!ids.length||ids.length>20||ids.some(id=>!/^[a-f0-9-]{36}$/i.test(id)))return json({error:"Select between 1 and 20 valid schedules."},400);
     const marks=ids.map(()=>"?").join(",");
     const selected=await db.prepare("SELECT id,targets_json,payload_json,scheduled_at,status,campaign_id FROM social_publish_schedules WHERE user_id=? AND id IN ("+marks+")").bind(who.id,...ids).all();
