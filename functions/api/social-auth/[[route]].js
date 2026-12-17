@@ -92,6 +92,9 @@ async function schema(db){
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id,connected_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_oauth_tokens (account_id TEXT PRIMARY KEY REFERENCES social_accounts(id) ON DELETE CASCADE,access_token_enc TEXT NOT NULL,refresh_token_enc TEXT,expires_at INTEGER,scope TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_history (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,provider TEXT NOT NULL,account_id TEXT NOT NULL,account_name TEXT NOT NULL DEFAULT '',published INTEGER NOT NULL DEFAULT 0,post_url TEXT,error TEXT,http_status INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  const historyColumns=await db.prepare("PRAGMA table_info(social_publish_history)").all();
+  if(!(historyColumns.results||[]).some(column=>column.name==="schedule_id")){try{await db.prepare("ALTER TABLE social_publish_history ADD COLUMN schedule_id TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}}
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_publish_history_schedule ON social_publish_history(user_id,schedule_id,provider,account_id)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_publish_history_user_created ON social_publish_history(user_id,created_at DESC)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_schedules (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,targets_json TEXT NOT NULL,payload_json TEXT NOT NULL,scheduled_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'QUEUED' CHECK(status IN ('QUEUED','CANCELLED','PROCESSING','PUBLISHED','PARTIAL','FAILED')),attempts INTEGER NOT NULL DEFAULT 0,last_error TEXT,finished_at TEXT,lease_until INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   const scheduleInfo=await db.prepare("PRAGMA table_info(social_publish_schedules)").all();
@@ -307,7 +310,7 @@ export async function onRequest({request,env}){
      const accountUser=await db.prepare("SELECT id,status,role FROM users WHERE id=?").bind(job.user_id).first();
      if(!accountUser||accountUser.status!=="ACTIVE"||accountUser.role!=="USER")throw new Error("The scheduled post owner is no longer an active User account.");
      const idToken=await createFirebaseUserIdToken(job.user_id,env),targets=JSON.parse(job.targets_json||"[]"),payload=JSON.parse(job.payload_json||"{}");
-     const form=new FormData();form.set("targets",JSON.stringify(targets));form.set("payload",JSON.stringify(payload));
+     const form=new FormData();form.set("targets",JSON.stringify(targets));payload.schedule_id=job.id;form.set("payload",JSON.stringify(payload));
      const internalRequest=new Request(new URL("/api/social-auth/campaign/publish-all",url.origin),{method:"POST",headers:{Authorization:"Bearer "+idToken},body:form});
      const publishResponse=await onRequest({request:internalRequest,env});
      const outcome=await publishResponse.json().catch(()=>({error:"Publishing returned an unreadable response."}));
@@ -419,6 +422,21 @@ export async function onRequest({request,env}){
     if(!(result.meta?.changes>0))return json({error:"Queued schedule not found or it can no longer be cancelled."},404);
     return json({success:true});
    }
+   if(action==="campaign"&&parts[1]==="schedules"&&parts.length===4&&/^[a-f0-9-]{36}$/i.test(scheduleId)&&parts[3]==="retry"&&request.method==="POST"){
+    if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
+    const existing=await db.prepare("SELECT id,targets_json,status FROM social_publish_schedules WHERE id=? AND user_id=? AND status IN ('FAILED','PARTIAL')").bind(scheduleId,who.id).first();
+    if(!existing)return json({error:"Only failed or partially published schedules can be retried."},409);
+    let targets=[];try{targets=JSON.parse(existing.targets_json||"[]")}catch{return json({error:"Saved schedule targets are invalid; create a new schedule instead."},409);}
+    const successes=await db.prepare("SELECT provider,account_id FROM social_publish_history WHERE user_id=? AND schedule_id=? AND published=1").bind(who.id,scheduleId).all();
+    const completed=new Set((successes.results||[]).map(item=>String(item.provider)+":"+String(item.account_id)));
+    const retryTargets=targets.filter(item=>!completed.has(String(item.provider)+":"+String(item.account_id)));
+    if(!retryTargets.length)return json({error:"Every target already has a confirmed successful post. No retry is needed."},409);
+    const scheduledAt=new Date(Date.now()+5*60*1000).toISOString();
+    const result=await db.prepare("UPDATE social_publish_schedules SET targets_json=?,status='QUEUED',scheduled_at=?,last_error=NULL,finished_at=NULL,lease_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status IN ('FAILED','PARTIAL')").bind(JSON.stringify(retryTargets),scheduledAt,scheduleId,who.id).run();
+    if(!(result.meta?.changes>0))return json({error:"This schedule changed while retry was being prepared. Refresh and try again."},409);
+    return json({success:true,retry_count:retryTargets.length,scheduled_at:scheduledAt,warning:"Only accounts without a confirmed successful result were queued. If a provider accepted a post but its confirmation was lost before history was recorded, a duplicate remains possible."});
+   }
+
    if(action==="campaign"&&parts[1]==="publish-all"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Campaign publishing is available only to standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
@@ -465,7 +483,9 @@ export async function onRequest({request,env}){
     for(const item of results){
      const account=await db.prepare("SELECT display_name,username FROM social_accounts WHERE id=? AND user_id=? AND provider=?").bind(String(item.account_id||""),who.id,String(item.provider||"")).first();
      const accountName=String(account?.display_name||account?.username||"").slice(0,200);
-     await db.prepare("INSERT INTO social_publish_history (id,user_id,campaign_id,provider,account_id,account_name,published,post_url,error,http_status) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,historyCampaignId,String(item.provider||"unknown"),String(item.account_id||"").slice(0,100),accountName,item.published?1:0,item.post_url?String(item.post_url).slice(0,2048):null,item.error?String(item.error).slice(0,1000):null,Number.isInteger(item.status)?item.status:null).run();
+     const scheduleId=String(payload.schedule_id||"");
+    const linkedSchedule=/^[a-f0-9-]{36}$/i.test(scheduleId)?await db.prepare("SELECT id FROM social_publish_schedules WHERE id=? AND user_id=? AND status='PROCESSING'").bind(scheduleId,who.id).first():null;
+    await db.prepare("INSERT INTO social_publish_history (id,user_id,campaign_id,provider,account_id,account_name,published,post_url,error,http_status,schedule_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,historyCampaignId,String(item.provider||"unknown"),String(item.account_id||"").slice(0,100),accountName,item.published?1:0,item.post_url?String(item.post_url).slice(0,2048):null,item.error?String(item.error).slice(0,1000):null,Number.isInteger(item.status)?item.status:null,linkedSchedule?scheduleId:null).run();
     }
     const published=results.filter(x=>x.published).length;
    return json({published:published===results.length,partial:published>0&&published<results.length,success_count:published,total_count:results.length,results},published===results.length?201:207);
