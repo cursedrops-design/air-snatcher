@@ -505,6 +505,16 @@ export async function onRequest({request,env}){
     seen.add(provider+":"+accountId);
     try{
      let body,headers={Authorization:request.headers.get("Authorization")||""};
+     const accountOverrides=payload.account_overrides&&typeof payload.account_overrides==="object"&&!Array.isArray(payload.account_overrides)?payload.account_overrides:{};
+     const platformOverrides=payload.platform_overrides&&typeof payload.platform_overrides==="object"&&!Array.isArray(payload.platform_overrides)?payload.platform_overrides:{};
+     const override=String(accountOverrides[accountId]||"").trim()||String(platformOverrides[provider]||"").trim();
+     if(provider!=="youtube"&&override){
+      const limit=provider==="facebook"?63206:provider==="instagram"?2200:provider==="bluesky"?300:500;
+      if(override.length>limit)throw new Error(provider.toUpperCase()+" text exceeds its "+limit+" character limit.");
+      const link=String(payload.link||"");
+      if(provider==="bluesky"&&override.length+(link?link.length+1:0)>300)throw new Error("Bluesky text and link must fit within 300 characters.");
+      if(provider==="mastodon"&&override.length+(link?link.length+1:0)>500)throw new Error("Mastodon text and link must fit within 500 characters.");
+     }
      if(provider==="youtube"){
       body=new FormData();
       for(const [key,value] of Object.entries(payload))if(["title","description","privacy","publish_at","campaign_id"].includes(key)&&value!==undefined&&value!==null)body.set(key,String(value));
@@ -512,8 +522,8 @@ export async function onRequest({request,env}){
       const video=form.get("video");if(video instanceof File&&video.size>0)body.set("video",video,video.name);
      }else{
       const data={...payload,account_id:accountId};
-      const override=payload.platform_overrides&&typeof payload.platform_overrides==="object"?String(payload.platform_overrides[provider]||"").trim():"";
       if(override){if(provider==="instagram")data.caption=override;else data.message=override;}
+      delete data.account_overrides;
       if(provider==="facebook"&&target.page_id)data.page_id=String(target.page_id);
       body=JSON.stringify(data);headers["Content-Type"]="application/json";
      }
