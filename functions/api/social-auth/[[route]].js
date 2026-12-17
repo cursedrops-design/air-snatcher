@@ -43,6 +43,7 @@ async function ensureSocialAccountsCompatibility(db){
 }
 
 async function schema(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS social_onboarding_preferences (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,skipped_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_policy_acceptances (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,policy_version TEXT NOT NULL,accepted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_oauth_states (state TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL,code_verifier TEXT,expires_at INTEGER NOT NULL,instance_url TEXT,client_id TEXT,client_secret_enc TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  const stateInfo=await db.prepare("PRAGMA table_info(social_oauth_states)").all();const stateColumns=new Set((stateInfo.results||[]).map(c=>c.name));
@@ -164,7 +165,7 @@ async function purgeRetiredProviderData(db){
  retiredProviderDataPurged=true;
 }
 
-async function onRequest({request,env}){
+export async function onRequest({request,env}){
  const url=new URL(request.url),parts=url.pathname.replace(/^\/api\/social-auth\/?/,"").split("/").filter(Boolean),action=parts[0]||"";
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Social account service is unavailable."},503);
@@ -194,6 +195,12 @@ async function onRequest({request,env}){
   const user=await db.prepare("SELECT id,role,status FROM users WHERE id=?").bind(who.id).first();if(!user||user.status!=="ACTIVE")return json({error:"Account is unavailable."},403);
   const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
   const staff=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+  if(action==="skip"&&request.method==="POST"){
+   if(owner||staff||user.role!=="USER")return json({error:"Social onboarding is only available for standard User accounts."},403);
+   const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Please accept the Air Snatcher policy before continuing."},403);
+   await db.prepare("INSERT OR IGNORE INTO social_onboarding_preferences (user_id,skipped_at) VALUES (?,CURRENT_TIMESTAMP)").bind(who.id).run();
+   return json({success:true,onboarding_skipped:true});
+  }
   if(action==="policy"&&request.method==="POST"){
    const body=await request.json().catch(()=>null);if(body?.version!=="2026-12-16"||body?.accepted!==true)return json({error:"Please accept the current policy to continue."},400);
    await db.prepare("INSERT INTO social_policy_acceptances (user_id,policy_version,accepted_at) VALUES (?,? ,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET policy_version=excluded.policy_version,accepted_at=CURRENT_TIMESTAMP").bind(who.id,body.version).run();return json({accepted:true,version:body.version});
@@ -215,11 +222,12 @@ async function onRequest({request,env}){
    return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],windows:w});
   }
   if(action==="status"&&request.method==="GET"){
+   const skipped=await db.prepare("SELECT user_id FROM social_onboarding_preferences WHERE user_id=?").bind(who.id).first();
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
    const rows=await db.prepare("SELECT a.id,a.provider,a.provider_user_id,a.username,a.display_name,a.profile_url,a.connected_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
    const quotaPolicies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all();
    const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&Number(q?.daily_limit)>0&&Number(q?.monthly_limit)>0,connected:(rows.results||[]).filter(x=>x.provider===p)}});
-   return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,connected_count:rows.results?.length||0,connected:rows.results||[],providers,privileged:!!owner||!!staff});
+   return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:rows.results?.length||0,connected:rows.results||[],providers,privileged:!!owner||!!staff});
   }
   if(action==="start"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Social account onboarding is only for standard User accounts."},403);
