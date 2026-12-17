@@ -56,6 +56,9 @@ if(!dashboard.includes("updatePassword")||!dashboard.includes('id="changePasswor
 if(legacyAdmin.includes("<option>X</option>")||legacyAdmin.includes("<option>Reddit</option>"))throw new Error("Retired X/Reddit task options must not be offered.");
 if(publicHome.includes(">X</span>")||publicHome.includes("Reddit</span>"))throw new Error("Retired X/Reddit platforms must not appear on the public homepage.");
 if(login.includes("<span>X</span>"))throw new Error("Retired X platform must not appear on login.");
+if(!login.includes("Bluesky")||!publicHome.includes("Bluesky"))throw new Error("Bluesky must be visible among supported platforms.");
+if(!dashboard.includes('value="Bluesky"><span')||dashboard.includes('value="Bluesky" disabled')||dashboard.includes("Bluesky · Coming soon"))throw new Error("Bluesky must be enabled as a campaign channel.");
+
 
 for(const file of ["functions/api/[[route]].js","functions/api/social-auth/[[route]].js","functions/api/rewards/[[route]].js","scripts/smoke-deployed-site.mjs"]){
   const result=spawnSync(process.execPath,["--check",file],{encoding:"utf8"});
