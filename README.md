@@ -20,6 +20,8 @@ Upload/replace these files in the existing GitHub repository on the `main` branc
 
 Saved drafts and templates can be submitted to the Primary Super Admin for review. The owner can approve or reject with a review note; the decision is recorded in the activity log. Approval is a governance checkpoint only and never triggers publishing automatically. Users still choose when and where to publish.
 
+Approved requests now return their saved content only to the requesting User. The approval history shows a dedicated “Load approved content into composer” action for approved items; it restores shared copy, link/image URL, platform and account overrides, selected account IDs, YouTube channel settings and campaign association. The User must review the composer and choose whether to publish or schedule; loading an approval never publishes or schedules automatically. The approval API parses the saved content server-side and remains scoped to the authenticated User.
+
 Saved content also preserves the chosen account IDs, Facebook Page selection, account-specific captions, and per-YouTube-channel title/description customizations. Loading a reusable template lets the User change the active campaign association before scheduling or publishing, so the same approved content framework can be reused across campaigns without copying uploaded media.
 
 The campaign-aware calendar also includes an active-campaign workload summary with queued/paused/processing counts, the next upcoming scheduled post, and campaign end-date warnings (deadline passed or within seven days). Scheduled agenda cards show the linked campaign deadline when available. This is an informational planning aid and does not change campaign status or automatically move posts.
