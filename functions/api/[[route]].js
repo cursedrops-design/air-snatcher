@@ -269,9 +269,15 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   if(identity.emailVerified&&identity.email&&identity.email!==user.email){
    try{
     const previousEmail=user.email;
-    await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();
-    const ownerEmailUpdate=await db.prepare("UPDATE primary_admins SET email=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(identity.email,user.id).run();
-    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"ACCOUNT_EMAIL_CHANGED","USER_ACCOUNT",user.id,JSON.stringify({previous_email:previousEmail,new_email:identity.email,account_type:Number(ownerEmailUpdate.meta?.changes||0)>0?"PRIMARY_SUPER_ADMIN":"USER",verified_by:"FIREBASE"})).run();
+    const statements=[
+     db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id),
+     db.prepare("UPDATE primary_admins SET email=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(identity.email,user.id),
+     db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"ACCOUNT_EMAIL_CHANGED","USER_ACCOUNT",user.id,JSON.stringify({previous_email:previousEmail,new_email:identity.email,verified_by:"FIREBASE"}))
+    ];
+    const results=await db.batch(statements);
+    const ownerEmailUpdate=results?.[1];
+    if(!(results?.[0]?.meta?.changes>0))throw new Error("Account email record could not be synchronized.");
+    if(results?.[2]?.meta?.changes===0)throw new Error("Email change audit event could not be recorded.");
     user.email=identity.email;
    }catch(e){if(/unique/i.test(e.message||""))return json({error:"This verified email address is already linked to another account. Contact support."},409);throw e;}
   }
