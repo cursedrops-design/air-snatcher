@@ -632,9 +632,17 @@ if(route==="primary-admin/support-tickets"){
     const filter=allowedStatuses.includes(status)?" AND s.status=?":"";
     const bindValues=allowedStatuses.includes(status)?[status]:[];
     const rows=await db.prepare("SELECT s.id,s.user_id,s.campaign_id,s.targets_json,s.payload_json,s.scheduled_at,s.status,s.attempts,s.last_error,s.created_at,s.updated_at,u.email AS owner_email,u.display_name AS owner_name,c.name AS campaign_name FROM social_publish_schedules s JOIN users u ON u.id=s.user_id LEFT JOIN campaigns c ON c.id=s.campaign_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)"+filter+" ORDER BY s.scheduled_at DESC LIMIT 200").bind(...bindValues).all();
+    const scheduleRows=rows.results||[],scheduleIds=scheduleRows.map(row=>String(row.id)),history=[];
+    for(let i=0;i<scheduleIds.length;i+=80){
+     const batch=scheduleIds.slice(i,i+80),marks=batch.map(()=>"?").join(",");
+     const result=await db.prepare("SELECT h.schedule_id,h.provider,h.account_id,h.account_name,h.published,h.post_url,h.error,h.http_status,h.created_at FROM social_publish_history h WHERE h.schedule_id IN ("+marks+") ORDER BY h.created_at DESC").bind(...batch).all();
+     history.push(...(result.results||[]));
+    }
+    const bySchedule=new Map();for(const item of history){const key=String(item.schedule_id||"");if(!bySchedule.has(key))bySchedule.set(key,[]);bySchedule.get(key).push(item);}
+    const schedules=scheduleRows.map(row=>({...row,results:bySchedule.get(String(row.id))||[]}));
     const summaryRows=await db.prepare("SELECT s.status,COUNT(*) AS total FROM social_publish_schedules s JOIN users u ON u.id=s.user_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) GROUP BY s.status").all();
     const summary={total:0,QUEUED:0,PROCESSING:0,PUBLISHED:0,PARTIAL:0,FAILED:0,CANCELLED:0};for(const row of summaryRows.results||[]){const n=Number(row.total||0);summary[row.status]=n;summary.total+=n;}
-    return json({schedules:rows.results||[],summary});
+    return json({schedules,summary});
    }
    if(route==="primary-admin/membership-enquiries"){
     if(!ownerAccess)return json({error:"Membership enquiries are reserved for the Primary Super Admin."},403);
