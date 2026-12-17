@@ -639,9 +639,9 @@ if(route==="primary-admin/support-tickets"){
      history.push(...(result.results||[]));
     }
     const bySchedule=new Map();for(const item of history){const key=String(item.schedule_id||"");if(!bySchedule.has(key))bySchedule.set(key,[]);bySchedule.get(key).push(item);}
-    const schedules=scheduleRows.map(row=>({...row,results:bySchedule.get(String(row.id))||[]}));
+    const schedules=scheduleRows.map(row=>({...row,display_status:String(row.last_error||"").startsWith("Provider quota/rate-limit pause:")?"PAUSED":row.status,results:bySchedule.get(String(row.id))||[]}));
     const summaryRows=await db.prepare("SELECT s.status,COUNT(*) AS total FROM social_publish_schedules s JOIN users u ON u.id=s.user_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) GROUP BY s.status").all();
-    const summary={total:0,QUEUED:0,PROCESSING:0,PUBLISHED:0,PARTIAL:0,FAILED:0,CANCELLED:0};for(const row of summaryRows.results||[]){const n=Number(row.total||0);summary[row.status]=n;summary.total+=n;}
+    const summary={total:0,QUEUED:0,PAUSED:0,PROCESSING:0,PUBLISHED:0,PARTIAL:0,FAILED:0,CANCELLED:0};for(const row of summaryRows.results||[]){const n=Number(row.total||0);summary[row.status]=n;summary.total+=n;}const pausedCount=await db.prepare("SELECT COUNT(*) AS total FROM social_publish_schedules s JOIN users u ON u.id=s.user_id WHERE s.status='QUEUED' AND s.last_error LIKE 'Provider quota/rate-limit pause:%' AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").first();summary.PAUSED=Number(pausedCount?.total||0);
     return json({schedules,summary});
    }
    if(route==="primary-admin/membership-enquiries"){
