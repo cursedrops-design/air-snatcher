@@ -343,8 +343,11 @@ export async function onRequest({request,env}){
     const keys=[...new Set(targets.map(target=>quotaProvider(String(target.provider||""))))].filter(Boolean);
     let blocked=false,nextReset=0,unknownReset=false;
     for(const key of keys){const pause=await db.prepare("SELECT paused_until FROM social_api_provider_pauses WHERE provider=?").bind(key).first();if(pause){const until=Number(pause.paused_until||0);if(!until){blocked=true;unknownReset=true;break;}if(until>nowSeconds){blocked=true;nextReset=Math.max(nextReset,until);}}}
-    if(!blocked)await db.prepare("UPDATE social_publish_schedules SET scheduled_at=?,last_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='QUEUED'").bind(new Date((nowSeconds+60)*1000).toISOString(),job.id).run();
-    else if(!unknownReset&&nextReset>0&&job.scheduled_at!==new Date(nextReset*1000).toISOString())await db.prepare("UPDATE social_publish_schedules SET scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='QUEUED'").bind(new Date(nextReset*1000).toISOString(),job.id).run();
+    if(!blocked){
+     const resumedAt=new Date((nowSeconds+60)*1000).toISOString();
+     const resumed=await db.prepare("UPDATE social_publish_schedules SET scheduled_at=?,last_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='QUEUED' AND last_error LIKE 'Provider quota/rate-limit pause:%'").bind(resumedAt,job.id).run();
+     if(resumed.meta?.changes>0)await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),job.user_id,"SCHEDULED_POST_RESUMED","SCHEDULED_POST",job.id,JSON.stringify({scheduled_at:resumedAt,reason:"Provider reset elapsed or Primary Super Admin verified and cleared the pause."})).run();
+    }else if(!unknownReset&&nextReset>0&&job.scheduled_at!==new Date(nextReset*1000).toISOString())await db.prepare("UPDATE social_publish_schedules SET scheduled_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='QUEUED'").bind(new Date(nextReset*1000).toISOString(),job.id).run();
    }
    const due=await db.prepare("SELECT id,user_id,targets_json,payload_json,scheduled_at,attempts FROM social_publish_schedules WHERE status='QUEUED' AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 2").bind(nowIso).all();
    const results=[];
