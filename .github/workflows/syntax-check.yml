@@ -4,8 +4,9 @@ on:
     branches: [main]
     paths:
       - "functions/**/*.js"
-      - "connect-accounts.html"
-      - "social-api-usage.html"
+      - "*.html"
+      - "schema.sql"
+      - "README.md"
       - "scripts/**/*.mjs"
       - ".github/workflows/syntax-check.yml"
   pull_request:
@@ -51,3 +52,5 @@ jobs:
           Path('/tmp/social-api-usage.mjs').write_text('\n'.join(scripts))
           PY
           node --check /tmp/social-api-usage.mjs
+      - name: Run integrated production checks
+        run: node scripts/check-integrated-release.mjs
