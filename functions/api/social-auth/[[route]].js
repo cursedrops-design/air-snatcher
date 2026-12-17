@@ -39,6 +39,11 @@ async function ensureSocialAccountsCompatibility(db){
  const legacyExternalId=["platform_user_id","external_user_id","social_user_id"].find(name=>columns.has(name));
  if(legacyExternalId) await db.prepare("UPDATE social_accounts SET provider_user_id="+legacyExternalId+" WHERE provider_user_id IS NULL OR provider_user_id=''").run();
  await db.prepare("UPDATE social_accounts SET connected_at=COALESCE(NULLIF(connected_at,''),CURRENT_TIMESTAMP),updated_at=COALESCE(NULLIF(updated_at,''),CURRENT_TIMESTAMP)").run();
+ // Older D1 installations may have social_accounts without the UNIQUE(provider,provider_user_id) constraint.
+ // Remove duplicate legacy rows (and their stale tokens) before adding the exact unique index required by OAuth upsert.
+ await db.prepare("DELETE FROM social_oauth_tokens WHERE account_id IN (SELECT id FROM social_accounts WHERE rowid NOT IN (SELECT MIN(rowid) FROM social_accounts GROUP BY provider,provider_user_id))").run();
+ await db.prepare("DELETE FROM social_accounts WHERE rowid NOT IN (SELECT MIN(rowid) FROM social_accounts GROUP BY provider,provider_user_id)").run();
+ await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_accounts_provider_user_unique ON social_accounts(provider,provider_user_id)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id,connected_at DESC)").run();
 }
 
