@@ -629,9 +629,16 @@ async function runScheduleBulk(operation){
  else if(!confirm("Cancel "+ids.length+" selected queued post(s)? This cannot be undone."))return;
  const buttons=["scheduleBulkDuplicate","scheduleBulkMove","scheduleBulkCancel"].map(id=>$(id));buttons.forEach(button=>button.disabled=true);notice.textContent="Applying bulk action…";
  try{
-  const body={operation,ids,...(base_time?{base_time}:{}),...(operation==="edit"?editFields:{})};let result;
-  try{result=await api("/api/social-auth/campaign/schedules/bulk",{method:"POST",body:JSON.stringify(body)})}
-  catch(error){if(!String(error.message||"").toLowerCase().includes("overlaps another queued post"))throw error;if(!confirm("Some selected accounts have another queued post within 10 minutes of the new times. Continue anyway?"))throw new Error("Bulk action cancelled.");result=await api("/api/social-auth/campaign/schedules/bulk",{method:"POST",body:JSON.stringify({...body,confirm_conflicts:true})})}
+  const body={operation,ids,...(base_time?{base_time}:{}),...(operation==="edit"?editFields:{})};let result,confirmedDeadline=false,confirmedConflicts=false;
+  for(let attempt=0;attempt<3;attempt++){
+   try{result=await api("/api/social-auth/campaign/schedules/bulk",{method:"POST",body:JSON.stringify({...body,...(confirmedDeadline?{confirm_deadline_overrun:true}:{}),...(confirmedConflicts?{confirm_conflicts:true}:{})})});break}
+   catch(error){
+    if(error.code==="CAMPAIGN_WINDOW_CONFIRMATION_REQUIRED"&&!confirmedDeadline){const details=Array.isArray(error.details?.outside_dates)?error.details.outside_dates:[],lines=details.map(item=>(item.campaign||"Campaign")+": "+new Date(item.scheduled_at).toLocaleString()).join("\n");if(!confirm("Campaign date-window warning\nThe selected move/duplicate action places posts outside their linked campaign dates:\n"+lines+"\n\nContinue anyway?"))throw new Error("Bulk action cancelled. Adjust the dates or choose another campaign.");confirmedDeadline=true;continue}
+    if((error.code==="SCHEDULE_CONFLICT"||String(error.message||"").toLowerCase().includes("overlaps another queued post"))&&!confirmedConflicts){if(!confirm("Some selected accounts have another queued post within 10 minutes of the new times. Continue anyway?"))throw new Error("Bulk action cancelled.");confirmedConflicts=true;continue}
+    throw error;
+   }
+  }
+  if(!result)throw new Error("Could not confirm the bulk schedule changes. Review campaign dates and account conflicts, then try again.");
   selectedScheduleIds.clear();notice.textContent=operation==="duplicate"?"Created "+result.created+" copied post(s).":operation==="move"?"Moved "+result.updated+" queued post(s).":operation==="edit"?"Updated content on "+result.updated+" queued post(s).":"Cancelled "+result.updated+" queued post(s).";await loadScheduledPosts(false);
  }catch(error){notice.textContent=error.message||"Bulk action failed."}
  finally{buttons.forEach(button=>button.disabled=false);updateBulkSelectionUI()}
