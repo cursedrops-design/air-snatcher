@@ -390,6 +390,32 @@ export async function onRequest(context){
     }
     return json({error:"Method not allowed."},405);
    }
+   if(route==="primary-admin/campaign-report"){
+    if(!ownerAccess)return json({error:"Campaign reporting is reserved for the Primary Super Admin."},403);
+    if(request.method!=="GET")return json({error:"Method not allowed."},405);
+    await ensureCampaignReferralSchema(db);
+    await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_history (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,provider TEXT NOT NULL,account_id TEXT NOT NULL,account_name TEXT NOT NULL DEFAULT '',published INTEGER NOT NULL DEFAULT 0,post_url TEXT,error TEXT,http_status INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_schedules (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,targets_json TEXT NOT NULL,payload_json TEXT NOT NULL,scheduled_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'QUEUED',attempts INTEGER NOT NULL DEFAULT 0,last_error TEXT,finished_at TEXT,lease_until INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    const iso=(v)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+    const today=new Date().toISOString().slice(0,10),defaultFrom=new Date(Date.now()-29*86400000).toISOString().slice(0,10);
+    const from=String(url.searchParams.get("from")||defaultFrom),to=String(url.searchParams.get("to")||today);
+    if(!iso(from)||!iso(to)||from>to)return json({error:"Choose a valid date range."},400);
+    if((Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z"))/86400000>365)return json({error:"Report range cannot exceed 366 days."},400);
+    const eligible="u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)";
+    const [campaigns,dailyRef,dailyPost,providers,taskRows,publish,scheduleRows]=await Promise.all([
+     db.prepare("SELECT c.id,c.name,c.status,u.display_name AS owner_name,u.email AS owner_email,(SELECT COUNT(*) FROM campaign_referral_clicks r WHERE r.campaign_id=c.id AND date(r.created_at) BETWEEN ? AND ?) AS referral_visits,(SELECT COUNT(*) FROM campaign_post_clicks p WHERE p.campaign_id=c.id AND date(p.created_at) BETWEEN ? AND ?) AS post_clicks,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS tasks,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_tasks,(SELECT COUNT(*) FROM social_publish_history h WHERE h.campaign_id=c.id AND date(h.created_at) BETWEEN ? AND ?) AS publish_attempts,(SELECT COUNT(*) FROM social_publish_history h WHERE h.campaign_id=c.id AND h.published=1 AND date(h.created_at) BETWEEN ? AND ?) AS published_posts FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE "+eligible+" ORDER BY c.created_at DESC LIMIT 500").bind(from,to,from,to,from,to,from,to).all(),
+     db.prepare("SELECT date(r.created_at) AS day,r.source,COUNT(*) AS total FROM campaign_referral_clicks r JOIN campaigns c ON c.id=r.campaign_id JOIN users u ON u.id=c.owner_id WHERE "+eligible+" AND date(r.created_at) BETWEEN ? AND ? GROUP BY date(r.created_at),r.source ORDER BY day").bind(from,to).all(),
+     db.prepare("SELECT date(p.created_at) AS day,p.source,COUNT(*) AS total FROM campaign_post_clicks p JOIN campaigns c ON c.id=p.campaign_id JOIN users u ON u.id=c.owner_id WHERE "+eligible+" AND date(p.created_at) BETWEEN ? AND ? GROUP BY date(p.created_at),p.source ORDER BY day").bind(from,to).all(),
+     db.prepare("SELECT h.provider,COUNT(*) AS attempts,SUM(CASE WHEN h.published=1 THEN 1 ELSE 0 END) AS published FROM social_publish_history h JOIN users u ON u.id=h.user_id WHERE "+eligible+" AND date(h.created_at) BETWEEN ? AND ? GROUP BY h.provider ORDER BY attempts DESC").bind(from,to).all(),
+     db.prepare("SELECT t.status,COUNT(*) AS total FROM campaign_tasks t JOIN campaigns c ON c.id=t.campaign_id JOIN users u ON u.id=c.owner_id WHERE "+eligible+" GROUP BY t.status").all(),
+     db.prepare("SELECT COUNT(*) AS attempts,SUM(CASE WHEN h.published=1 THEN 1 ELSE 0 END) AS published FROM social_publish_history h JOIN users u ON u.id=h.user_id WHERE "+eligible+" AND date(h.created_at) BETWEEN ? AND ?").bind(from,to).first(),
+     db.prepare("SELECT s.status,COUNT(*) AS total FROM social_publish_schedules s JOIN users u ON u.id=s.user_id WHERE "+eligible+" AND date(s.scheduled_at) BETWEEN ? AND ? GROUP BY s.status").bind(from,to).all()
+    ]);
+    const dailyMap=new Map();for(const row of [...(dailyRef.results||[]).map(x=>({...x,kind:"referral"})),...(dailyPost.results||[]).map(x=>({...x,kind:"post_click"}))]){const key=row.day+"|"+row.kind+"|"+row.source;dailyMap.set(key,{day:row.day,kind:row.kind,source:row.source,total:Number(row.total||0)})}
+    const tasks={TODO:0,IN_PROGRESS:0,DONE:0};for(const x of taskRows.results||[])tasks[x.status]=Number(x.total||0);
+    const schedules={QUEUED:0,PROCESSING:0,PUBLISHED:0,PARTIAL:0,FAILED:0,CANCELLED:0};for(const x of scheduleRows.results||[])schedules[x.status]=Number(x.total||0);
+    return json({from,to,campaigns:campaigns.results||[],daily:[...dailyMap.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.kind.localeCompare(b.kind)),providers:providers.results||[],tasks,publishing:{attempts:Number(publish?.attempts||0),published:Number(publish?.published||0)},schedules,metric_note:"Only stored, deduplicated visits/clicks, current task states and publishing records are included."});
+   }
    if(route==="primary-admin/campaigns"){
     if(!ownerAccess)return json({error:"Campaign oversight is reserved for the Primary Super Admin."},403);
     if(request.method==="GET"){
@@ -690,6 +716,34 @@ export async function onRequest(context){
   if(route==="activity"&&request.method==="GET"){
    const rows=await db.prepare("SELECT id,action,entity_type,entity_id,details_json,created_at FROM activity_log WHERE actor_id=? ORDER BY created_at DESC LIMIT 30").bind(user.id).all();
    return json({activity:rows.results||[]});
+  }
+  if(route==="campaign-report"&&request.method==="GET"){
+   await ensureCampaignReferralSchema(db);
+   await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_history (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,provider TEXT NOT NULL,account_id TEXT NOT NULL,account_name TEXT NOT NULL DEFAULT '',published INTEGER NOT NULL DEFAULT 0,post_url TEXT,error TEXT,http_status INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE TABLE IF NOT EXISTS social_publish_schedules (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,campaign_id TEXT,targets_json TEXT NOT NULL,payload_json TEXT NOT NULL,scheduled_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'QUEUED',attempts INTEGER NOT NULL DEFAULT 0,last_error TEXT,finished_at TEXT,lease_until INTEGER,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   const iso=(v)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+   const today=new Date().toISOString().slice(0,10),defaultFrom=new Date(Date.now()-29*86400000).toISOString().slice(0,10);
+   const from=String(url.searchParams.get("from")||defaultFrom),to=String(url.searchParams.get("to")||today),campaignId=String(url.searchParams.get("campaign_id")||"").trim();
+   if(!iso(from)||!iso(to)||from>to)return json({error:"Choose a valid date range."},400);
+   if((Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z"))/86400000>365)return json({error:"Report range cannot exceed 366 days."},400);
+   const owned=await db.prepare("SELECT id,name,status FROM campaigns WHERE owner_id=? AND (?='' OR id=?) ORDER BY name").bind(user.id,campaignId,campaignId).all();
+   if(campaignId&&!(owned.results||[]).length)return json({error:"Campaign not found in your account."},404);
+   const ids=(owned.results||[]).map(x=>x.id);
+   if(!ids.length)return json({from,to,campaigns:[],daily:[],providers:[],tasks:{TODO:0,IN_PROGRESS:0,DONE:0},publishing:{attempts:0,published:0},schedules:{QUEUED:0,PROCESSING:0,PUBLISHED:0,PARTIAL:0,FAILED:0,CANCELLED:0},metric_note:"Only recorded visits, clicks, task states and publishing records are included."});
+   const marks=ids.map(()=>"?").join(",");
+   const [dailyRef,dailyPost,providers,taskRows,publish,scheduleRows,campaignRows]=await Promise.all([
+    db.prepare("SELECT date(created_at) AS day,source,COUNT(*) AS total FROM campaign_referral_clicks WHERE campaign_id IN ("+marks+") AND date(created_at) BETWEEN ? AND ? GROUP BY date(created_at),source ORDER BY day").bind(...ids,from,to).all(),
+    db.prepare("SELECT date(created_at) AS day,source,COUNT(*) AS total FROM campaign_post_clicks WHERE campaign_id IN ("+marks+") AND date(created_at) BETWEEN ? AND ? GROUP BY date(created_at),source ORDER BY day").bind(...ids,from,to).all(),
+    db.prepare("SELECT provider,COUNT(*) AS attempts,SUM(CASE WHEN published=1 THEN 1 ELSE 0 END) AS published FROM social_publish_history WHERE user_id=? AND campaign_id IN ("+marks+") AND date(created_at) BETWEEN ? AND ? GROUP BY provider ORDER BY attempts DESC").bind(user.id,...ids,from,to).all(),
+    db.prepare("SELECT status,COUNT(*) AS total FROM campaign_tasks WHERE campaign_id IN ("+marks+") GROUP BY status").bind(...ids).all(),
+    db.prepare("SELECT COUNT(*) AS attempts,SUM(CASE WHEN published=1 THEN 1 ELSE 0 END) AS published FROM social_publish_history WHERE user_id=? AND campaign_id IN ("+marks+") AND date(created_at) BETWEEN ? AND ?").bind(user.id,...ids,from,to).first(),
+    db.prepare("SELECT status,COUNT(*) AS total FROM social_publish_schedules WHERE user_id=? AND campaign_id IN ("+marks+") AND date(scheduled_at) BETWEEN ? AND ? GROUP BY status").bind(user.id,...ids,from,to).all(),
+    db.prepare("SELECT c.id,c.name,c.status,(SELECT COUNT(*) FROM campaign_referral_clicks r WHERE r.campaign_id=c.id AND date(r.created_at) BETWEEN ? AND ?) AS referral_visits,(SELECT COUNT(*) FROM campaign_post_clicks p WHERE p.campaign_id=c.id AND date(p.created_at) BETWEEN ? AND ?) AS post_clicks,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id) AS tasks,(SELECT COUNT(*) FROM campaign_tasks t WHERE t.campaign_id=c.id AND t.status='DONE') AS completed_tasks,(SELECT COUNT(*) FROM social_publish_history h WHERE h.campaign_id=c.id AND h.user_id=? AND date(h.created_at) BETWEEN ? AND ?) AS publish_attempts,(SELECT COUNT(*) FROM social_publish_history h WHERE h.campaign_id=c.id AND h.user_id=? AND h.published=1 AND date(h.created_at) BETWEEN ? AND ?) AS published_posts FROM campaigns c WHERE c.id IN ("+marks+") ORDER BY c.name").bind(from,to,from,to,user.id,from,to,user.id,from,to,...ids).all()
+   ]);
+   const dailyMap=new Map();for(const row of [...(dailyRef.results||[]).map(x=>({...x,kind:"referral"})),...(dailyPost.results||[]).map(x=>({...x,kind:"post_click"}))]){const key=row.day+"|"+row.kind+"|"+row.source;dailyMap.set(key,{day:row.day,kind:row.kind,source:row.source,total:Number(row.total||0)})}
+   const tasks={TODO:0,IN_PROGRESS:0,DONE:0};for(const x of taskRows.results||[])tasks[x.status]=Number(x.total||0);
+   const schedules={QUEUED:0,PROCESSING:0,PUBLISHED:0,PARTIAL:0,FAILED:0,CANCELLED:0};for(const x of scheduleRows.results||[])schedules[x.status]=Number(x.total||0);
+   return json({from,to,campaigns:campaignRows.results||[],daily:[...dailyMap.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.kind.localeCompare(b.kind)),providers:providers.results||[],tasks,publishing:{attempts:Number(publish?.attempts||0),published:Number(publish?.published||0)},schedules,metric_note:"Visits and clicks are deduplicated tracked events. Task totals show current status; publishing counts are stored attempts."});
   }
   if(route==="campaigns"&&request.method==="GET"){
    await ensureCampaignReferralSchema(db);
