@@ -98,4 +98,10 @@ for(const file of ["functions/api/[[route]].js","functions/api/social-auth/[[rou
   const result=spawnSync(process.execPath,["--check",file],{encoding:"utf8"});
   if(result.status!==0)throw new Error("Backend syntax failed: "+file+"\n"+(result.stderr||result.stdout));
 }
+const privacyPolicy=fs.readFileSync("privacy-policy.html","utf8");
+const termsPolicy=fs.readFileSync("terms.html","utf8");
+if(!privacyPolicy.includes("Google API Services User Data Policy")||!privacyPolicy.includes("Limited Use requirements")||!privacyPolicy.includes("youtube.readonly")||!privacyPolicy.includes("youtube.upload"))throw new Error("Privacy policy must disclose Google sign-in/YouTube API data use and Limited Use commitments.");
+if(/connect YouTube, Facebook, Instagram, X, Twitch or Reddit/i.test(privacyPolicy)||/YouTube, Facebook, Instagram, X, Twitch or Reddit/i.test(termsPolicy))throw new Error("Legal pages must not list retired X/Reddit integrations.");
+if(!termsPolicy.includes("Bluesky")||!termsPolicy.includes("Mastodon"))throw new Error("Terms must list currently supported social providers.");
+if(!social.includes('scope:"openid email https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload"'))throw new Error("YouTube OAuth scopes changed; update and review the public-launch checklist.");
 console.log("Integrated release checks passed: "+htmlFiles.length+" HTML pages scanned, "+checked+" module scripts syntax-checked, OAuth/rewards platform consistency verified, no destructive rewards SQL detected.");
