@@ -56,3 +56,7 @@ jobs:
           node --check /tmp/social-api-usage.mjs
       - name: Run integrated production checks
         run: node scripts/check-integrated-release.mjs
+      - name: Smoke-test deployed Pages, Firebase and D1
+        env:
+          SMOKE_BASE_URL: ${{ github.event_name == 'pull_request' && 'https://release-integrated-productio.air-snatcher.pages.dev' || 'https://air-snatcher.pages.dev' }}
+        run: node scripts/smoke-deployed-site.mjs
