@@ -232,7 +232,7 @@ export async function onRequest(context){
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/tasks(?:\/[a-f0-9-]+)?)?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -330,12 +330,53 @@ export async function onRequest(context){
    }
    return json({error:"Method not allowed."},405);
   }
+  if(route==="support-tickets"){
+   if(user.role!=="USER")return json({error:"Support requests are available to standard User accounts only."},403);
+   await db.prepare("CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,subject TEXT NOT NULL,category TEXT NOT NULL,message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','IN_PROGRESS','WAITING_USER','RESOLVED')),owner_reply TEXT NOT NULL DEFAULT '',replied_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_tickets_user_created ON support_tickets(user_id,created_at DESC)").run();
+   if(request.method==="GET"){
+    const rows=await db.prepare("SELECT id,subject,category,message,status,owner_reply,replied_at,created_at,updated_at FROM support_tickets WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all();
+    return json({tickets:rows.results||[]});
+   }
+   if(request.method==="POST"){
+    const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
+    const subject=String(body.subject||"").trim(),message=String(body.message||"").trim(),category=String(body.category||"OTHER").trim().toUpperCase();
+    if(subject.length<4||subject.length>120)return json({error:"Subject must be 4–120 characters."},400);
+    if(message.length<10||message.length>3000)return json({error:"Details must be 10–3000 characters."},400);
+    if(!["ACCOUNT","CAMPAIGN","SOCIAL","BILLING","OTHER"].includes(category))return json({error:"Choose a valid support category."},400);
+    const recent=await db.prepare("SELECT COUNT(*) AS total FROM support_tickets WHERE user_id=? AND created_at>=datetime('now','-1 day')").bind(user.id).first();
+    if(Number(recent?.total||0)>=5)return json({error:"You can send up to 5 support requests per day."},429);
+    const id=crypto.randomUUID();await db.prepare("INSERT INTO support_tickets (id,user_id,subject,category,message) VALUES (?,?,?,?,?)").bind(id,user.id,subject,category,message).run();
+    return json({success:true,id},201);
+   }
+   return json({error:"Method not allowed."},405);
+  }
   if(route.startsWith("primary-admin/")){
    const ownerAccess=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
    const staffAccess=ownerAccess?null:await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
    const permissionByRoute={"primary-admin/usage":{"GET":"usage.view"},"primary-admin/audit":{"GET":"audit.view"},"primary-admin/plans":{"GET":"plans.view"},"primary-admin/users":{"GET":["users.view","users.status.manage","users.plan.manage"]},"primary-admin/user-details":{"GET":["users.view","users.status.manage","users.plan.manage"]},"primary-admin/usage-policy":{"PUT":"usage.manage"},"primary-admin/plan":{"PUT":"plans.manage"},"primary-admin/user-status":{"PUT":"users.status.manage"},"primary-admin/entitlement":{"PUT":"users.plan.manage"}};
    if(!ownerAccess){const required=permissionByRoute[route]?.[request.method],allowed=Array.isArray(required)?required.some(p=>staffPermissions.includes(p)):!!required&&staffPermissions.includes(required);if(!staffAccess||staffAccess.status!=="ACTIVE"||!allowed)return json({error:"You do not have permission to perform this action."},403);}
+   if(route==="primary-admin/support-tickets"){
+    if(!ownerAccess)return json({error:"Support inbox access is reserved for the Primary Super Admin."},403);
+    await db.prepare("CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,subject TEXT NOT NULL,category TEXT NOT NULL,message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','IN_PROGRESS','WAITING_USER','RESOLVED')),owner_reply TEXT NOT NULL DEFAULT '',replied_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_support_tickets_user_created ON support_tickets(user_id,created_at DESC)").run();
+    if(request.method==="GET"){
+     const rows=await db.prepare("SELECT t.id,t.user_id,t.subject,t.category,t.message,t.status,t.owner_reply,t.replied_at,t.created_at,t.updated_at,u.email,u.display_name FROM support_tickets t INNER JOIN users u ON u.id=t.user_id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) ORDER BY CASE t.status WHEN 'OPEN' THEN 0 WHEN 'IN_PROGRESS' THEN 1 WHEN 'WAITING_USER' THEN 2 ELSE 3 END,t.updated_at DESC LIMIT 200").all();
+     const summary=await db.prepare("SELECT status,COUNT(*) AS total FROM support_tickets GROUP BY status").all();
+     return json({tickets:rows.results||[],summary:Object.fromEntries((summary.results||[]).map(x=>[x.status,Number(x.total||0)]))});
+    }
+    if(request.method==="PATCH"){
+     const body=await request.json().catch(()=>null),id=String(body?.id||"").trim(),reply=String(body?.reply||"").trim(),status=String(body?.status||"").toUpperCase();
+     if(!id||id.length>100)return json({error:"Choose a valid support request."},400);
+     if(reply.length>3000)return json({error:"Reply must be 3000 characters or fewer."},400);
+     if(!["OPEN","IN_PROGRESS","WAITING_USER","RESOLVED"].includes(status))return json({error:"Choose a valid support status."},400);
+     const changed=await db.prepare("UPDATE support_tickets SET owner_reply=?,replied_at=CASE WHEN ?<>'' THEN CURRENT_TIMESTAMP ELSE replied_at END,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM users u WHERE u.id=support_tickets.user_id AND u.role='USER')").bind(reply,status,id).run();
+     if(!(changed.meta?.changes>0))return json({error:"Support request not found."},404);
+     return json({success:true});
+    }
+    return json({error:"Method not allowed."},405);
+   }
    if(route==="primary-admin/campaigns"){
     if(!ownerAccess)return json({error:"Campaign oversight is reserved for the Primary Super Admin."},403);
     if(request.method==="GET"){
