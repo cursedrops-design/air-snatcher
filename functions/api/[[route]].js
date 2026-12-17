@@ -433,7 +433,8 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      if(Number(recent?.total||0)>=20)return json({error:"You can send up to 20 support replies per day."},429);
      await db.batch([
       db.prepare("INSERT INTO support_ticket_messages (id,ticket_id,sender_role,sender_id,message) VALUES (?,?,'USER',?,?)").bind(crypto.randomUUID(),ticketId,user.id,reply),
-      db.prepare("UPDATE support_tickets SET status=CASE WHEN status='WAITING_USER' THEN 'IN_PROGRESS' ELSE status END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").bind(ticketId,user.id)
+      db.prepare("UPDATE support_tickets SET status=CASE WHEN status='WAITING_USER' THEN 'IN_PROGRESS' ELSE status END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").bind(ticketId,user.id),
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SUPPORT_REPLY_SENT","SUPPORT_TICKET",ticketId,JSON.stringify({message_length:reply.length}))
      ]);
      return json({success:true},201);
     }
@@ -447,7 +448,8 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     if(Number(recent?.total||0)>=5)return json({error:"You can send up to 5 support requests per day."},429);
     const id=crypto.randomUUID();await db.batch([
      db.prepare("INSERT INTO support_tickets (id,user_id,subject,category,message) VALUES (?,?,?,?,?)").bind(id,user.id,subject,category,message),
-     db.prepare("INSERT INTO support_ticket_messages (id,ticket_id,sender_role,sender_id,message) VALUES (?,?,'USER',?,?)").bind(crypto.randomUUID(),id,user.id,message)
+     db.prepare("INSERT INTO support_ticket_messages (id,ticket_id,sender_role,sender_id,message) VALUES (?,?,'USER',?,?)").bind(crypto.randomUUID(),id,user.id,message),
+     db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SUPPORT_TICKET_CREATED","SUPPORT_TICKET",id,JSON.stringify({category,subject_length:subject.length}))
     ]);
     return json({success:true,id},201);
    }
