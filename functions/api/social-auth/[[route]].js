@@ -356,10 +356,20 @@ export async function onRequest({request,env}){
   if(action==="status"&&request.method==="GET"){
    const skipped=await db.prepare("SELECT user_id FROM social_onboarding_preferences WHERE user_id=?").bind(who.id).first();
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
-   const rows=await db.prepare("SELECT a.id,a.provider,a.provider_user_id,a.username,a.display_name,a.profile_url,a.connected_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
+   const rows=await db.prepare("SELECT a.id,a.provider,a.provider_user_id,a.username,a.display_name,a.profile_url,a.connected_at,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
    const quotaPolicies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all();
-   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||p==="bluesky"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["meta","twitch","mastodon"].includes(quotaKey)),connected:(rows.results||[]).filter(x=>x.provider===p)}});
-   return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:rows.results?.length||0,connected:rows.results||[],providers,privileged:!!owner||!!staff});
+   const connected=(rows.results||[]).map(row=>{
+    const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean),provider=row.provider;
+    let publishingAvailable=false,publishingReason="Publishing is not currently supported for this provider.";
+    if(provider==="facebook"){publishingAvailable=scopes.includes("pages_manage_posts");publishingReason=publishingAvailable?"Page publishing permission is granted.":"Reconnect Facebook and approve Page publishing permissions.";}
+    if(provider==="instagram"){publishingAvailable=scopes.includes("instagram_content_publish");publishingReason=publishingAvailable?"Instagram publishing permission is granted.":"Instagram publishing permission is not yet granted for this connection.";}
+    if(provider==="youtube"){publishingAvailable=scopes.includes("https://www.googleapis.com/auth/youtube.upload");publishingReason=publishingAvailable?"YouTube upload permission is granted.":"This connection is read-only; upload permission is not yet enabled.";}
+    if(provider==="bluesky"){publishingAvailable=true;publishingReason="Connected Bluesky session can publish posts.";}
+    if(provider==="mastodon"){publishingAvailable=scopes.includes("write:statuses");publishingReason=publishingAvailable?"Mastodon status publishing permission is granted.":"Reconnect Mastodon and approve write:statuses permission.";}
+    return {...row,scope:undefined,permissions:scopes,connection_status:"CONNECTED",verification_status:"VERIFIED",publishing_available:publishingAvailable,publishing_reason:publishingReason};
+   });
+   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||p==="bluesky"||!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["meta","twitch","mastodon"].includes(quotaKey)),connected:connected.filter(x=>x.provider===p)}});
+   return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:connected.length,connected,providers,privileged:!!owner||!!staff});
   }
   if(action==="bluesky"&&parts[1]==="connect"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Social account connections are only available for standard User accounts."},403);
@@ -439,6 +449,38 @@ export async function onRequest({request,env}){
    await db.prepare("INSERT INTO campaign_social_posts(id,campaign_id,owner_id,platform,account_id,remote_post_id,post_url,message,status) VALUES (?,?,?,?,?,?,?,?, 'PUBLISHED')").bind(crypto.randomUUID(),campaignId||null,who.id,"bluesky",accountId,result.uri,postUrl,message).run();
    return json({published:true,post_url:postUrl,post_uri:result.uri},201);
   }
+  if(action==="mastodon"&&parts[1]==="publish"&&request.method==="POST"){
+   if(owner||staff||user.role!=="USER")return json({error:"Mastodon publishing is available only to standard User accounts."},403);
+   const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
+   const body=await request.json().catch(()=>null),accountId=String(body?.account_id||""),message=String(body?.message||"").trim(),link=String(body?.link||"").trim(),campaignId=String(body?.campaign_id||"");
+   if(!accountId||!message)return json({error:"Choose a connected Mastodon account and enter a post message."},400);
+   if(link){try{const u=new URL(link);if(u.protocol!=="https:"||u.username||u.password||u.href.length>2048)throw Error()}catch{return json({error:"Link must be a valid public HTTPS URL."},400)}}
+   const statusText=message+(link?String.fromCharCode(10)+link:"");
+   if(statusText.length>500)return json({error:"Mastodon post must be 500 characters or fewer, including its link."},400);
+   if(campaignId){
+    const campaign=await db.prepare("SELECT id,channels_json,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,who.id).first();
+    if(!campaign)return json({error:"Campaign not found."},404);
+    let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
+    if(!channels.map(x=>String(x).toLowerCase()).includes("mastodon"))return json({error:"Mastodon is not selected as a channel for this campaign."},400);
+    if(campaign.status!=="ACTIVE")return json({error:"Only active campaigns can publish social posts."},409);
+   }
+   const row=await db.prepare("SELECT a.id,a.provider_user_id,a.username,t.access_token_enc,t.scope FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='mastodon'").bind(accountId,who.id).first();
+   if(!row)return json({error:"Connected Mastodon account not found. Reconnect the account and try again."},404);
+   const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean);
+   if(!scopes.includes("write:statuses"))return json({error:"This Mastodon connection does not have write:statuses permission. Disconnect and reconnect it to approve publishing."},403);
+   const instanceText=String(row.provider_user_id||"").split("#")[0];let instance;
+   try{instance=new URL(instanceText)}catch{return json({error:"The connected Mastodon server address is invalid. Reconnect this account."},409)}
+   const host=instance.hostname.toLowerCase(),hostParts=host.split("."),isIpv4=hostParts.length===4&&hostParts.every(part=>part!==""&&Number.isInteger(Number(part))&&Number(part)>=0&&Number(part)<=255);
+   if(instance.protocol!=="https:"||!host.includes(".")||instance.username||instance.password||instance.port&&instance.port!=="443"||instance.pathname!=="/"||instance.search||instance.hash||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||isIpv4||host.includes(":"))return json({error:"The connected Mastodon server is not a supported public HTTPS host."},409);
+   const access=await unseal(row.access_token_enc,env);
+   const response=await providerFetch(db,"mastodon",instance.origin+"/api/v1/statuses",{method:"POST",headers:{Authorization:"Bearer "+access,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({status:statusText,visibility:"public"})});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok||!result.id||!result.url)return json({error:result.error||"Mastodon did not confirm that the status was published."},502);
+   let postUrl;try{const u=new URL(result.url);if(u.protocol!=="https:"||u.username||u.password)throw Error();postUrl=u.toString()}catch{return json({error:"Mastodon returned an invalid post URL; publication could not be safely confirmed."},502)}
+   await db.prepare("CREATE TABLE IF NOT EXISTS campaign_social_posts (id TEXT PRIMARY KEY,campaign_id TEXT,owner_id TEXT NOT NULL,platform TEXT NOT NULL,account_id TEXT NOT NULL,remote_post_id TEXT NOT NULL,post_url TEXT NOT NULL DEFAULT '',message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("INSERT INTO campaign_social_posts(id,campaign_id,owner_id,platform,account_id,remote_post_id,post_url,message,status) VALUES (?,?,?,?,?,?,?,?, 'PUBLISHED')").bind(crypto.randomUUID(),campaignId||null,who.id,"mastodon",accountId,String(result.id),postUrl,statusText).run();
+   return json({published:true,post_id:String(result.id),post_url:postUrl},201);
+  }
   if(action==="start"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Social account onboarding is only for standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before connecting an account."},403);
@@ -448,12 +490,12 @@ export async function onRequest({request,env}){
     const rawInstance=String(body?.instance_url||"").trim();let instance;
     try{instance=new URL(rawInstance.includes("://")?rawInstance:"https://"+rawInstance)}catch{return json({error:"Enter a valid Mastodon server domain, such as mastodon.social."},400)}
     const host=instance.hostname.toLowerCase();if(instance.protocol!=="https:"||!host.includes(".")||instance.username||instance.password||instance.port&&instance.port!=="443"||instance.pathname!=="/"||instance.search||instance.hash||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||/^\d{1,3}(\.\d{1,3}){3}$/.test(host)||host.includes(":"))return json({error:"Use a public HTTPS Mastodon server domain only. Private, local, IP-address and custom-port hosts are not supported."},400);
-    const redirect=url.origin+"/api/social-auth/callback",appForm=new URLSearchParams({client_name:"Air Snatcher",redirect_uris:redirect,scopes:"read:accounts read:statuses",website:url.origin});
+    const redirect=url.origin+"/api/social-auth/callback",appForm=new URLSearchParams({client_name:"Air Snatcher",redirect_uris:redirect,scopes:"read:accounts read:statuses write:statuses",website:url.origin});
     const appResponse=await fetch(instance.origin+"/api/v1/apps",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:appForm.toString()});const app=await appResponse.json().catch(()=>({}));
     if(!appResponse.ok||!app.client_id||!app.client_secret)return json({error:"This Mastodon server did not allow Air Snatcher app registration. Choose another server or contact its administrator."},502);
     const state=b64url(crypto.getRandomValues(new Uint8Array(32)));await db.prepare("DELETE FROM social_oauth_states WHERE expires_at<=?").bind(Math.floor(Date.now()/1000)).run();
     await db.prepare("INSERT INTO social_oauth_states (state,user_id,provider,code_verifier,expires_at,instance_url,client_id,client_secret_enc) VALUES (?,?,?,NULL,?,?,?,?)").bind(state,who.id,provider,Math.floor(Date.now()/1000)+600,instance.origin,app.client_id,await seal(app.client_secret,env)).run();
-    const authUrl=new URL(instance.origin+"/oauth/authorize");authUrl.searchParams.set("client_id",app.client_id);authUrl.searchParams.set("redirect_uri",redirect);authUrl.searchParams.set("response_type","code");authUrl.searchParams.set("scope","read:accounts read:statuses");authUrl.searchParams.set("state",state);return json({authorization_url:authUrl.toString()});
+    const authUrl=new URL(instance.origin+"/oauth/authorize");authUrl.searchParams.set("client_id",app.client_id);authUrl.searchParams.set("redirect_uri",redirect);authUrl.searchParams.set("response_type","code");authUrl.searchParams.set("scope","read:accounts read:statuses write:statuses");authUrl.searchParams.set("state",state);return json({authorization_url:authUrl.toString()});
    }
    const cfg=providerConfig(provider,env,url.origin+"/api/social-auth/callback");if(!cfg)return json({error:"This platform is not configured yet. Developer credentials are still required."},503);
    const state=b64url(crypto.getRandomValues(new Uint8Array(32))),verifier=cfg.pkce?b64url(crypto.getRandomValues(new Uint8Array(48))):null,challenge=verifier?b64url(await crypto.subtle.digest("SHA-256",enc(verifier))):null;
