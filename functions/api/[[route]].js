@@ -203,11 +203,11 @@ export async function onRequest(context){
   return new Response(JSON.stringify({video:{title,url:"https://www.youtube.com/watch?v="+videoId,thumbnail:"https://i.ytimg.com/vi/"+videoId+"/hqdefault.jpg",published_at:published}}),{headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"public, max-age=60","X-Content-Type-Options":"nosniff"}});
  }
  if(request.method==="GET"&&route==="health"){
-  if(!env.AIR_SNATCHER_DB)return json({ok:false,service:"air-snatcher-api",database:"unavailable"},503);
+  if(!env.AIR_SNATCHER_DB)return json({ok:false,service:"air-snatcher-pages",database:"unavailable"},503);
   try{
    await env.AIR_SNATCHER_DB.prepare("SELECT 1 AS ok").first();
-   return json({ok:true,service:"air-snatcher-api",database:"connected"});
-  }catch(e){return json({ok:false,service:"air-snatcher-api",database:"error"},503);}
+   return json({ok:true,service:"air-snatcher-pages",database:"connected"});
+  }catch(e){return json({ok:false,service:"air-snatcher-pages",database:"error"},503);}
  }
  if(request.method==="GET"&&route==="config"){
   const firebase={apiKey:env.FIREBASE_API_KEY,authDomain:env.FIREBASE_AUTH_DOMAIN,projectId:env.FIREBASE_PROJECT_ID,appId:env.FIREBASE_APP_ID,messagingSenderId:env.FIREBASE_MESSAGING_SENDER_ID,storageBucket:env.FIREBASE_STORAGE_BUCKET};
