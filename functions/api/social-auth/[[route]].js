@@ -336,8 +336,11 @@ export async function onRequest({request,env}){
   // campaign status, accepted policy, scopes, and free-quota guards remain authoritative.
   if(action==="campaign"&&parts[1]==="history"&&request.method==="GET"){
     if(owner||staff||user.role!=="USER")return json({error:"Publishing history is available only to standard User accounts."},403);
-    const rows=await db.prepare("SELECT h.id,h.campaign_id,COALESCE(c.name,'') AS campaign_name,h.provider,h.account_id,h.account_name,h.published,h.post_url,h.error,h.http_status,h.created_at FROM social_publish_history h LEFT JOIN campaigns c ON c.id=h.campaign_id AND c.owner_id=h.user_id WHERE h.user_id=? ORDER BY h.created_at DESC,h.rowid DESC LIMIT 100").bind(who.id).all();
-    return json({history:rows.results||[]});
+    const rows=await db.prepare("SELECT h.id,h.campaign_id,COALESCE(c.name,'') AS campaign_name,h.provider,h.account_id,h.account_name,h.published,h.post_url,h.error,h.http_status,h.created_at,'PUBLISHED' AS status,'' AS message FROM social_publish_history h LEFT JOIN campaigns c ON c.id=h.campaign_id AND c.owner_id=h.user_id WHERE h.user_id=? ORDER BY h.created_at DESC,h.rowid DESC LIMIT 100").bind(who.id).all();
+    await db.prepare("CREATE TABLE IF NOT EXISTS campaign_social_posts (id TEXT PRIMARY KEY,campaign_id TEXT,owner_id TEXT NOT NULL,platform TEXT NOT NULL,account_id TEXT NOT NULL,remote_post_id TEXT NOT NULL,post_url TEXT NOT NULL DEFAULT '',message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    const direct=await db.prepare("SELECT p.id,p.campaign_id,COALESCE(c.name,'') AS campaign_name,p.platform AS provider,p.account_id,COALESCE(a.display_name,a.username,'Connected account') AS account_name,CASE WHEN p.status='PUBLISHED' THEN 1 ELSE 0 END AS published,p.post_url,NULL AS error,NULL AS http_status,p.created_at,p.status,p.message FROM campaign_social_posts p LEFT JOIN campaigns c ON c.id=p.campaign_id AND c.owner_id=p.owner_id LEFT JOIN social_accounts a ON a.id=p.account_id AND a.user_id=p.owner_id WHERE p.owner_id=? ORDER BY p.created_at DESC LIMIT 100").bind(who.id).all();
+    const history=[...(rows.results||[]),...(direct.results||[])].sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||""))).slice(0,100);
+    return json({history});
    }
    if(action==="campaign"&&parts[1]==="schedules"&&request.method==="GET"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
