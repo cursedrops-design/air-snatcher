@@ -380,7 +380,6 @@ export async function onRequest(context){
      const result=await db.prepare("INSERT INTO platform_notifications (id,user_id,announcement_id,title,message,category) SELECT lower(hex(randomblob(16))),u.id,?,?,?,? FROM users u WHERE u.role='USER' AND u.status='ACTIVE' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(id,title,message,category).run();
      const recipientCount=Number(result.meta?.changes||0);
      await db.prepare("UPDATE platform_announcements SET recipient_count=? WHERE id=?").bind(recipientCount,id).run();
-     await db.prepare("INSERT INTO admin_audit_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"PLATFORM_ANNOUNCEMENT_SENT","ANNOUNCEMENT",id,JSON.stringify({title,category,recipient_count:recipientCount})).run();
      return json({success:true,announcement:{id,title,message,category,recipient_count:recipientCount}},201);
     }
     return json({error:"Method not allowed."},405);
