@@ -37,3 +37,5 @@ jobs:
           Path('/tmp/connect-accounts.mjs').write_text('\n'.join(scripts))
           PY
           node --check /tmp/connect-accounts.mjs
+
+# Validation run for the current Facebook integration changes.
