@@ -377,7 +377,15 @@ export async function onRequest({request,env}){
    if(action==="campaign"&&parts[1]==="schedules"&&request.method==="GET"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
     const rows=await db.prepare("SELECT id,campaign_id,targets_json,payload_json,scheduled_at,status,attempts,last_error,finished_at,created_at,updated_at FROM social_publish_schedules WHERE user_id=? ORDER BY scheduled_at DESC LIMIT 100").bind(who.id).all();
-    return json({schedules:rows.results||[]});
+    const history=await db.prepare("SELECT schedule_id,provider,account_id,account_name,published,post_url,error,http_status,created_at FROM social_publish_history WHERE user_id=? AND schedule_id IS NOT NULL ORDER BY created_at DESC LIMIT 500").bind(who.id).all();
+    const scheduleIds=new Set((rows.results||[]).map(row=>String(row.id))),bySchedule=new Map();
+    for(const item of history.results||[]){
+     const id=String(item.schedule_id||"");if(!scheduleIds.has(id))continue;
+     if(!bySchedule.has(id))bySchedule.set(id,[]);
+     bySchedule.get(id).push(item);
+    }
+    const schedules=(rows.results||[]).map(row=>({...row,results:bySchedule.get(String(row.id))||[]}));
+    return json({schedules});
    }
    if(action==="campaign"&&parts[1]==="schedules"&&request.method==="POST"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
