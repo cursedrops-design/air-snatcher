@@ -320,10 +320,10 @@ export async function onRequest({request,env}){
     await db.prepare("INSERT INTO social_publish_schedules (id,user_id,campaign_id,targets_json,payload_json,scheduled_at,status) VALUES (?,?,?,?,?,?,'QUEUED')").bind(id,who.id,campaignId||null,JSON.stringify(targets),JSON.stringify(payload),scheduledAt).run();
     return json({success:true,schedule:{id,campaign_id:campaignId||null,targets,scheduled_at:scheduledAt,status:"QUEUED"},execution:"PENDING_SCHEDULER_SETUP"},201);
    }
-   const scheduleMatch=route.match(/^campaign\/schedules\/([a-f0-9-]+)$/);
-   if(scheduleMatch&&request.method==="DELETE"){
+   const scheduleId=parts[2]||"";
+   if(action==="campaign"&&parts[1]==="schedules"&&parts.length===3&&/^[a-f0-9-]{36}$/i.test(scheduleId)&&request.method==="DELETE"){
     if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
-    const result=await db.prepare("UPDATE social_publish_schedules SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(scheduleMatch[1],who.id).run();
+    const result=await db.prepare("UPDATE social_publish_schedules SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(scheduleId,who.id).run();
     if(!(result.meta?.changes>0))return json({error:"Queued schedule not found or it can no longer be cancelled."},404);
     return json({success:true});
    }
