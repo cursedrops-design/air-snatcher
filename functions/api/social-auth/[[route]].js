@@ -82,6 +82,17 @@ async function cryptoKey(env){const secret=env.SOCIAL_TOKEN_ENCRYPTION_KEY;if(!s
 async function seal(value,env){const iv=crypto.getRandomValues(new Uint8Array(12)),key=await cryptoKey(env),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc(value));return b64url(iv)+"."+b64url(cipher)}
 function unb64(s){s=s.replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
 async function unseal(value,env){if(!value||!value.includes("."))throw new Error("Stored provider application credentials are unavailable.");const [iv,cipher]=value.split(".");const key=await cryptoKey(env);const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(iv)},key,unb64(cipher));return new TextDecoder().decode(plain)}
+
+function blueskyJwtExpiry(token){try{const p=JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));return Number.isFinite(p.exp)?p.exp:null}catch{return null}}
+async function pauseBlueskyForRateLimit(db,response,activity){
+ const now=Math.floor(Date.now()/1000),retry=response.headers.get("Retry-After");let until=null;
+ if(retry){const seconds=/^\\d+$/.test(retry)?Number(retry):Math.ceil((Date.parse(retry)-Date.now())/1000);if(seconds>0)until=now+Math.min(2592000,seconds);}
+ const reason="Bluesky returned HTTP 429 during "+activity+". "+(until?"Requests are paused until the reported Retry-After window ends.":"No safe Retry-After reset was supplied; Bluesky requests remain paused.");
+ const result=await db.prepare("UPDATE social_api_provider_pauses SET paused_until=?,pause_reason=?,updated_at=CURRENT_TIMESTAMP WHERE provider='bluesky'").bind(until,reason).run();
+ if(!(result.meta?.changes>0))await db.prepare("INSERT INTO social_api_provider_pauses(provider,paused_until,pause_reason,updated_at) VALUES ('bluesky',?,?,CURRENT_TIMESTAMP)").bind(until,reason).run();
+ return reason;
+}
+
 function providerConfig(p,env,redirect){
  const cfg={
  youtube:{id:env.GOOGLE_CLIENT_ID,secret:env.GOOGLE_CLIENT_SECRET,auth:"https://accounts.google.com/o/oauth2/v2/auth",token:"https://oauth2.googleapis.com/token",scope:"openid email https://www.googleapis.com/auth/youtube.readonly",pkce:true},
@@ -376,6 +387,51 @@ export async function onRequest({request,env}){
    const tokenUpdate=await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=?,expires_at=?,scope='atproto',updated_at=CURRENT_TIMESTAMP WHERE account_id=?").bind(accessEnc,refreshEnc,expires,accountId).run();
    if(!(tokenUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_oauth_tokens (account_id,access_token_enc,refresh_token_enc,expires_at,scope,updated_at) VALUES (?,?,?,?, 'atproto',CURRENT_TIMESTAMP)").bind(accountId,accessEnc,refreshEnc,expires).run();
    return json({connected:true,provider:"bluesky",handle:profileHandle},201);
+  }
+
+  if(action==="bluesky"&&parts[1]==="publish"&&request.method==="POST"){
+   if(owner||staff||user.role!=="USER")return json({error:"Bluesky publishing is available only to standard User accounts."},403);
+   const body=await request.json().catch(()=>null),accountId=String(body?.account_id||""),message=String(body?.message||"").trim(),link=String(body?.link||"").trim(),campaignId=String(body?.campaign_id||"");
+   if(!accountId||!message||message.length>300)return json({error:"Choose a connected Bluesky account and enter a post of up to 300 characters."},400);
+   if(link){try{const u=new URL(link);if(u.protocol!=="https:"||u.username||u.password||u.href.length>2048)throw Error();}catch{return json({error:"Link must be a valid public HTTPS URL."},400)}}
+   if(campaignId){
+    const campaign=await db.prepare("SELECT id,channels_json,status FROM campaigns WHERE id=? AND owner_id=?").bind(campaignId,who.id).first();
+    if(!campaign)return json({error:"Campaign not found."},404);
+    let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
+    if(!channels.map(x=>String(x).toLowerCase()).includes("bluesky"))return json({error:"Bluesky is not selected as a channel for this campaign."},400);
+    if(campaign.status!=="ACTIVE")return json({error:"Only active campaigns can publish social posts."},409);
+   }
+   const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider='bluesky'").first();
+   if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))return json({error:"Bluesky publishing is paused by its rate limit. "+pause.pause_reason},429);
+   if(pause)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider='bluesky'").run();
+   const row=await db.prepare("SELECT a.id,a.provider_user_id,a.username,t.access_token_enc,t.refresh_token_enc,t.expires_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider='bluesky'").bind(accountId,who.id).first();
+   if(!row)return json({error:"Connected Bluesky account not found. Reconnect the account and try again."},404);
+   if(!row.refresh_token_enc)return json({error:"Bluesky session cannot be refreshed. Reconnect the account to continue."},401);
+   let accessJwt=await unseal(row.access_token_enc,env);
+   if(!row.expires_at||Number(row.expires_at)<=now+60){
+    const refreshJwt=await unseal(row.refresh_token_enc,env);
+    let refreshResponse;
+    try{refreshResponse=await fetch("https://bsky.social/xrpc/com.atproto.server.refreshSession",{method:"POST",headers:{Authorization:"Bearer "+refreshJwt,Accept:"application/json"}})}catch{return json({error:"Could not reach Bluesky to refresh your session. Try again later."},502)}
+    if(refreshResponse.status===429){const reason=await pauseBlueskyForRateLimit(db,refreshResponse,"session refresh");return json({error:reason},429)}
+    const refreshed=await refreshResponse.json().catch(()=>({}));
+    if(!refreshResponse.ok||!refreshed.accessJwt||!refreshed.refreshJwt||refreshed.did!==row.provider_user_id)return json({error:"Bluesky session expired. Reconnect your account and try again."},401);
+    accessJwt=refreshed.accessJwt;
+    const accessEnc=await seal(refreshed.accessJwt,env),refreshEnc=await seal(refreshed.refreshJwt,env),expires=blueskyJwtExpiry(refreshed.accessJwt);
+    await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=?,expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE account_id=?").bind(accessEnc,refreshEnc,expires,accountId).run();
+    if(refreshed.handle)await db.prepare("UPDATE social_accounts SET username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(String(refreshed.handle).toLowerCase(),String(refreshed.handle), "https://bsky.app/profile/"+encodeURIComponent(String(refreshed.handle).toLowerCase()),accountId).run();
+   }
+   const record={$type:"app.bsky.feed.post",text:message,createdAt:new Date().toISOString()};
+   if(link)record.embed={$type:"app.bsky.embed.external",external:{uri:link,title:"Shared link",description:""}};
+   let response;
+   try{response=await fetch("https://bsky.social/xrpc/com.atproto.repo.createRecord",{method:"POST",headers:{Authorization:"Bearer "+accessJwt,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({repo:row.provider_user_id,collection:"app.bsky.feed.post",record})})}catch{return json({error:"Could not reach Bluesky to publish your post. Try again later."},502)}
+   if(response.status===429){const reason=await pauseBlueskyForRateLimit(db,response,"post publishing");return json({error:reason},429)}
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok||!result.uri||!result.cid)return json({error:result.message||"Bluesky did not confirm that the post was published."},502);
+   const rkey=String(result.uri).split("/").pop(),handle=String(row.username||"");
+   const postUrl="https://bsky.app/profile/"+encodeURIComponent(handle||row.provider_user_id)+"/post/"+encodeURIComponent(rkey);
+   await db.prepare("CREATE TABLE IF NOT EXISTS campaign_social_posts (id TEXT PRIMARY KEY,campaign_id TEXT,owner_id TEXT NOT NULL,platform TEXT NOT NULL,account_id TEXT NOT NULL,remote_post_id TEXT NOT NULL,post_url TEXT NOT NULL DEFAULT '',message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("INSERT INTO campaign_social_posts(id,campaign_id,owner_id,platform,account_id,remote_post_id,post_url,message,status) VALUES (?,?,?,?,?,?,?,?, 'PUBLISHED')").bind(crypto.randomUUID(),campaignId||null,who.id,"bluesky",accountId,result.uri,postUrl,message).run();
+   return json({published:true,post_url:postUrl,post_uri:result.uri},201);
   }
   if(action==="start"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Social account onboarding is only for standard User accounts."},403);
