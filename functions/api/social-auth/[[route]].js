@@ -479,7 +479,7 @@ export async function onRequest({request,env}){
     const body=await request.json().catch(()=>null);
     if(!body||typeof body!=="object"||Array.isArray(body))return json({error:"A valid bulk request is required."},400);
     const operation=String(body.operation||"").toLowerCase(),ids=Array.isArray(body.ids)?[...new Set(body.ids.map(value=>String(value)))]:[];
-    if(!["cancel","move","duplicate"].includes(operation))return json({error:"Choose cancel, move, or duplicate."},400);
+    if(!["cancel","move","duplicate","edit"].includes(operation))return json({error:"Choose cancel, move, or duplicate."},400);
     if(!ids.length||ids.length>20||ids.some(id=>!/^[a-f0-9-]{36}$/i.test(id)))return json({error:"Select between 1 and 20 valid schedules."},400);
     const marks=ids.map(()=>"?").join(",");
     const selected=await db.prepare("SELECT id,targets_json,payload_json,scheduled_at,status,campaign_id FROM social_publish_schedules WHERE user_id=? AND id IN ("+marks+")").bind(who.id,...ids).all();
@@ -493,6 +493,33 @@ export async function onRequest({request,env}){
       batch.push(db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_BULK_CANCELLED","SCHEDULED_POST",row.id,JSON.stringify({bulk_count:rows.length})));
      }
      const results=await db.batch(batch);for(let i=0;i<results.length;i+=2)if(!(results[i]?.meta?.changes>0))return json({error:"A selected schedule changed during bulk cancellation. Refresh and review the queue."},409);
+     return json({success:true,operation,updated:rows.length});
+    }
+    if(operation==="edit"){
+     const message=String(body.message||"").trim(),link=String(body.link||"").trim(),imageUrl=String(body.image_url||"").trim();
+     if(!message||message.length>2200)return json({error:"Enter a common caption of up to 2,200 characters."},400);
+     if(link&&!safePublicHttpsUrl(link))return json({error:"Link must be a valid public HTTPS URL."},400);
+     if(imageUrl&&!safePublicHttpsUrl(imageUrl))return json({error:"Instagram image must be a public HTTPS URL without credentials or a private/local host."},400);
+     for(const row of rows){
+      let targets=[],payload={};try{targets=JSON.parse(row.targets_json||"[]")}catch{}try{payload=JSON.parse(row.payload_json||"{}")}catch{}
+      if(targets.some(target=>target.provider==="bluesky")&&message.length>300)return json({error:"The caption exceeds Bluesky's 300-character limit for one or more selected posts."},400);
+      if(targets.some(target=>target.provider==="mastodon")&&(message.length+(link?link.length+1:0))>500)return json({error:"The caption and link exceed Mastodon's 500-character limit for one or more selected posts."},400);
+      if(targets.some(target=>target.provider==="instagram")&&!imageUrl)return json({error:"An Instagram photo URL is required because one or more selected posts target Instagram."},400);
+      const overrides=payload.platform_overrides||{},accountOverrides=payload.account_overrides||{};
+      for(const [provider,value] of Object.entries(overrides)){
+       const max=provider==="bluesky"?300:provider==="mastodon"?500:provider==="instagram"?2200:63206;
+       if(String(value||"").length>max||(provider==="bluesky"&&link&&String(value).length+link.length+1>300)||(provider==="mastodon"&&link&&String(value).length+link.length+1>500))return json({error:"Existing platform-specific caption on one selected post would exceed its platform limit after this edit."},400);
+      }
+      for(const [accountId,value] of Object.entries(accountOverrides)){
+       const target=targets.find(item=>String(item.account_id)===String(accountId));if(!target)continue;
+       const provider=String(target.provider||""),max=provider==="bluesky"?300:provider==="mastodon"?500:provider==="instagram"?2200:63206;
+       if(String(value||"").length>max||(provider==="bluesky"&&link&&String(value).length+link.length+1>300)||(provider==="mastodon"&&link&&String(value).length+link.length+1>500))return json({error:"Existing account-specific caption on one selected post would exceed its platform limit after this edit."},400);
+      }
+      const updatedPayload={...payload,message,link,image_url:imageUrl};
+      batch.push(db.prepare("UPDATE social_publish_schedules SET payload_json=?,last_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='QUEUED'").bind(JSON.stringify(updatedPayload),row.id,who.id));
+      batch.push(db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),who.id,"SCHEDULED_POST_BULK_EDITED","SCHEDULED_POST",row.id,JSON.stringify({bulk_count:rows.length,caption_length:message.length,link_updated:!!link,image_updated:!!imageUrl})));
+     }
+     const results=await db.batch(batch);for(let i=0;i<results.length;i+=2)if(!(results[i]?.meta?.changes>0))return json({error:"A selected schedule changed during bulk editing. Refresh and review the queue."},409);
      return json({success:true,operation,updated:rows.length});
     }
     const baseMs=Date.parse(String(body.base_time||""));
