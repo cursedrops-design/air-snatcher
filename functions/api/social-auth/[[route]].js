@@ -499,8 +499,19 @@ export async function onRequest({request,env}){
      }
      const endpoint=new URL("/api/social-auth/"+provider+"/publish",url.origin);
      const response=await fetch(endpoint.toString(),{method:"POST",headers,body});
-     const result=await response.json().catch(()=>({error:"Provider returned an unreadable response."}));
-     results.push({provider,account_id:accountId,published:response.ok&&result.published===true,post_url:result.post_url||null,error:response.ok?null:(result.error||"Publishing failed."),status:response.status});
+     let result=await response.json().catch(()=>({error:"Provider returned an unreadable response."}));
+     let finalStatus=response.status,finalOk=response.ok;
+     if(provider==="instagram"&&response.status===202&&result.creation_id){
+      const pollBody={account_id:accountId,image_url:String(payload.image_url||""),caption:override||String(payload.message||""),campaign_id:String(payload.campaign_id||""),creation_id:String(result.creation_id)};
+      for(let attempt=0;attempt<6&&finalStatus===202;attempt++){
+       await new Promise(resolve=>setTimeout(resolve,1500));
+       const poll=await fetch(new URL("/api/social-auth/instagram/publish",url.origin).toString(),{method:"POST",headers:{Authorization:request.headers.get("Authorization")||"","Content-Type":"application/json"},body:JSON.stringify(pollBody)});
+       result=await poll.json().catch(()=>({error:"Instagram returned an unreadable processing response."}));
+       finalStatus=poll.status;finalOk=poll.ok;
+       if(!poll.ok||!result.processing)break;
+      }
+     }
+     results.push({provider,account_id:accountId,published:finalOk&&result.published===true,processing:finalOk&&finalStatus===202&&result.processing===true,post_url:result.post_url||null,error:finalOk?(result.processing?(result.message||"Provider is still processing the upload."):null):(result.error||"Publishing failed."),status:finalStatus});
     }catch(error){
      results.push({provider,account_id:accountId,published:false,error:String(error?.message||"Publishing request failed.")});
     }
