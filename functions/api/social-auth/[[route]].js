@@ -355,6 +355,7 @@ export async function onRequest({request,env}){
     const scheduledMs=Date.parse(rawTime),now=Date.now();
     if(!Number.isFinite(scheduledMs)||scheduledMs<now+5*60*1000||scheduledMs>now+90*24*60*60*1000)return json({error:"Schedule posts at least 5 minutes ahead and no more than 90 days ahead."},400);
     if(!Array.isArray(body.targets)||body.targets.length<1||body.targets.length>12)return json({error:"Select between 1 and 12 connected accounts."},400);
+    if(body.targets.some(target=>String(target?.provider||"").toLowerCase()==="bluesky")){const blueskyPolicy=await db.prepare("SELECT enabled FROM social_api_quota_policies WHERE provider='bluesky'").first();if(Number(blueskyPolicy?.enabled)!==1)return json({error:"Bluesky scheduling is paused by the Primary Super Admin until monitored free access is enabled."},503);}
     const allowed=new Set(["facebook","instagram","bluesky","mastodon"]),seen=new Set(),targets=[];
     for(const target of body.targets){
      const provider=String(target?.provider||"").toLowerCase(),accountId=String(target?.account_id||""),pageId=String(target?.page_id||"");
@@ -678,7 +679,7 @@ export async function onRequest({request,env}){
     if(provider==="instagram"){publishingAvailable=scopes.includes("instagram_basic")&&scopes.includes("instagram_content_publish");publishingReason=publishingAvailable?"Instagram photo publishing permissions are granted.":"Reconnect Instagram and approve instagram_basic plus instagram_content_publish permissions."; }
     if(provider==="youtube"){publishingAvailable=scopes.includes("https://www.googleapis.com/auth/youtube.upload");publishingReason=publishingAvailable?"YouTube upload permission is granted.":"This connection is read-only; upload permission is not yet enabled.";}
     if(provider==="twitch"){publishingAvailable=false;publishingReason="Twitch channel insights are supported. Twitch does not offer general-purpose API publishing for ordinary channel posts/videos.";}
-    if(provider==="bluesky"){publishingAvailable=true;publishingReason="Connected Bluesky session can publish posts.";}
+    if(provider==="bluesky"){const blueskyEnabled=Number((quotaPolicies.results||[]).find(x=>x.provider==="bluesky")?.enabled)===1;publishingAvailable=blueskyEnabled;publishingReason=blueskyEnabled?"Connected Bluesky session can publish posts under the owner-enabled free-access policy.":"Bluesky publishing is paused by the Primary Super Admin; no provider requests will be sent.";}
     if(provider==="mastodon"){publishingAvailable=scopes.includes("write:statuses");publishingReason=publishingAvailable?"Mastodon status publishing permission is granted.":"Reconnect Mastodon and approve write:statuses permission.";}
     return {...row,scope:undefined,permissions:scopes,connection_status:"CONNECTED",verification_status:"VERIFIED",publishing_available:publishingAvailable,publishing_reason:publishingReason};
    });
