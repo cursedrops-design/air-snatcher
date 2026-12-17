@@ -1,4 +1,4 @@
-const allowedCampaignChannels=["YouTube","Facebook","Instagram","X","Twitch","Reddit","Other"];
+const allowedCampaignChannels=["YouTube","Facebook","Instagram","Bluesky","Twitch","Mastodon","Other","X","Reddit"];
 function parseCampaignChannels(value,fallback=[]){if(value===undefined)return fallback;if(!Array.isArray(value))return null;const channels=[...new Set(value.map(x=>String(x).trim()))];return channels.some(x=>!allowedCampaignChannels.includes(x))?null:channels;}
 let campaignExtrasSchemaReady=false;
 async function ensureCampaignExtrasSchema(db){
