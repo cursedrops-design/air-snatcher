@@ -1004,8 +1004,8 @@ if(route==="primary-admin/support-tickets"){
    const name=String(body.name||("Copy of "+source.name)).trim();
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    const includeTasks=body.include_tasks===true,includeContent=body.include_content===true;
-   const taskRows=includeTasks?(await db.prepare("SELECT title,description FROM campaign_tasks WHERE campaign_id=? ORDER BY created_at ASC LIMIT 100").bind(sourceId).all()).results||[]:[];
-   if(includeTasks&&taskRows.length>=100)return json({error:"This campaign has too many tasks to duplicate in one operation. Duplicate the campaign without tasks and add its task structure manually."},409);
+   const taskRows=includeTasks?(await db.prepare("SELECT title,description FROM campaign_tasks WHERE campaign_id=? ORDER BY created_at ASC LIMIT 51").bind(sourceId).all()).results||[]:[];
+   if(includeTasks&&taskRows.length>50)return json({error:"This campaign has more than 50 tasks. Duplicate the campaign without tasks and add its task structure manually."},409);
    const entitlement=await db.prepare("SELECT plan_key FROM user_entitlements WHERE user_id=? AND status='ACTIVE' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND starts_at<=CURRENT_TIMESTAMP").bind(user.id).first();
    let effectivePlan=entitlement?.plan_key||user.plan_key||"FREE";
    let planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key=?").bind(effectivePlan).first();
@@ -1028,7 +1028,7 @@ if(route==="primary-admin/support-tickets"){
    if(includeContent){
     await db.prepare("CREATE TABLE IF NOT EXISTS social_post_library (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('DRAFT','TEMPLATE')),title TEXT NOT NULL,content_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_post_library_user_kind_updated ON social_post_library(user_id,kind,updated_at DESC)").run();
-    const library=await db.prepare("SELECT kind,title,content_json FROM social_post_library WHERE user_id=? AND json_extract(content_json,'$.campaign_id')=? ORDER BY updated_at DESC LIMIT 40").bind(user.id,sourceId).all();
+    const library=await db.prepare("SELECT kind,title,content_json FROM social_post_library WHERE user_id=? AND json_extract(content_json,'$.campaign_id')=? ORDER BY updated_at DESC LIMIT 30").bind(user.id,sourceId).all();
     for(const item of library.results||[]){
      const content=(()=>{try{return JSON.parse(item.content_json)}catch{return {}}})();content.campaign_id=id;
      statements.push(db.prepare("INSERT INTO social_post_library (id,user_id,kind,title,content_json) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),user.id,item.kind,item.title,JSON.stringify(content)));
