@@ -84,14 +84,9 @@ async function ensureSocialAccountsCompatibility(db){
  if(legacyExternalId) await db.prepare("UPDATE social_accounts SET provider_user_id="+legacyExternalId+" WHERE provider_user_id IS NULL OR provider_user_id=''").run();
  await db.prepare("UPDATE social_accounts SET connected_at=COALESCE(NULLIF(connected_at,''),CURRENT_TIMESTAMP),updated_at=COALESCE(NULLIF(updated_at,''),CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id,connected_at DESC)").run();
- // Legacy D1 databases may lack the exact unique key required by OAuth's ON CONFLICT(provider,provider_user_id).
- const uniqueIndex=await db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_social_accounts_provider_user_unique'").first();
- if(!uniqueIndex){
-  const tokenTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='social_oauth_tokens'").first();
-  if(tokenTable) await db.prepare("DELETE FROM social_oauth_tokens WHERE account_id IN (SELECT id FROM social_accounts WHERE rowid NOT IN (SELECT MIN(rowid) FROM social_accounts GROUP BY provider,provider_user_id))").run();
-  await db.prepare("DELETE FROM social_accounts WHERE rowid NOT IN (SELECT MIN(rowid) FROM social_accounts GROUP BY provider,provider_user_id)").run();
-  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_accounts_provider_user_unique ON social_accounts(provider,provider_user_id)").run();
- }
+ // Keep legacy duplicate social-account rows and OAuth tokens intact. OAuth writes use explicit lookup/update/insert
+ // logic and do not depend on a legacy UNIQUE constraint.
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_provider_user_lookup ON social_accounts(provider,provider_user_id)").run();
 }
 
 let certCache={value:null,expires:0};
