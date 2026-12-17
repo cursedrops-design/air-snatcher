@@ -536,8 +536,10 @@ async function loadPublishingHistory(){
   const data=await api("/api/social-auth/campaign/history"),rows=data.history||[];
   wrap.innerHTML=rows.length?rows.map(r=>{
    const when=r.created_at?new Date(r.created_at.endsWith("Z")?r.created_at:r.created_at+"Z").toLocaleString():"";
-   const ok=Number(r.published)===1;
-   return '<article class="rounded-xl border border-slate-200 p-3"><div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-sm">'+esc(String(r.provider||"").toUpperCase())+' · '+esc(r.account_name||"Connected account")+'</strong><span class="text-xs font-bold '+(ok?"text-emerald-700":"text-rose-700")+'">'+(ok?"Published":"Failed")+(r.http_status?" · HTTP "+Number(r.http_status):"")+'</span></div><div class="text-xs text-slate-500 mt-1">'+esc(r.campaign_name||"No linked campaign")+' · '+esc(when)+'</div>'+(r.post_url?'<a class="inline-block mt-2 text-xs font-bold underline" target="_blank" rel="noopener noreferrer" href="'+esc(r.post_url)+'">Open published post</a>':"")+(r.error?'<p class="mt-2 text-xs text-rose-700">'+esc(r.error)+'</p>':"")+'</article>';
+   const state=String(r.status|| (Number(r.published)===1?"PUBLISHED":"FAILED")).toUpperCase();
+   const scheduled=state==="SCHEDULED",ok=Number(r.published)===1||scheduled;
+   const label=scheduled?"Scheduled":state==="PUBLISHED"?"Published":state==="FAILED"?"Failed":state.replaceAll("_"," ");
+   return '<article class="rounded-xl border border-slate-200 p-3"><div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-sm">'+esc(String(r.provider||"").toUpperCase())+' · '+esc(r.account_name||"Connected account")+'</strong><span class="text-xs font-bold '+(scheduled?"text-amber-700":ok?"text-emerald-700":"text-rose-700")+'">'+label+(r.http_status?" · HTTP "+Number(r.http_status):"")+'</span></div><div class="text-xs text-slate-500 mt-1">'+esc(r.campaign_name||"No linked campaign")+' · '+esc(when)+'</div>'+(r.message?'<p class="mt-2 text-sm text-slate-700">'+esc(r.message)+'</p>':"")+(r.post_url?'<a class="inline-block mt-2 text-xs font-bold underline" target="_blank" rel="noopener noreferrer" href="'+esc(r.post_url)+'">View Original on '+esc(String(r.provider||"platform").toUpperCase())+'</a>':"")+(r.error?'<p class="mt-2 text-xs text-rose-700">'+esc(r.error)+'</p>':"")+'</article>';
   }).join(""):'<p class="text-sm text-slate-500">No publishing attempts yet. Your account results will appear here.</p>';
  }catch(error){wrap.textContent=error.message||"Publishing history could not be loaded."}
 }
