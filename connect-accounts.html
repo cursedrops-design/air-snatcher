@@ -28,6 +28,31 @@ function render(data){
    }catch(e){notice(e.message);b.disabled=false}
   });
   el.append(logo,info,b);$("list").append(el);
+  if(p.provider==="facebook"&&account){
+   const tools=document.createElement("div");tools.className="sm:col-span-2 rounded-2xl border border-blue-100 bg-blue-50/40 p-4";
+   const heading=document.createElement("div");heading.className="font-bold text-sm";heading.textContent="Facebook Pages · Insights · Publishing";
+   const load=document.createElement("button");load.type="button";load.className="mt-3 rounded-xl px-4 py-2 text-sm font-bold connect";load.textContent="Fetch my managed Pages";
+   const result=document.createElement("div");result.className="mt-3 grid gap-3";
+   load.onclick=async()=>{load.disabled=true;load.textContent="Fetching Pages…";result.textContent="";try{
+    const data=await api("/api/social-auth/facebook/pages?account_id="+encodeURIComponent(account.id));
+    if(!data.pages?.length){result.textContent="No managed Facebook Pages were returned for this account.";return}
+    for(const page of data.pages){
+     const card=document.createElement("div");card.className="rounded-xl bg-white border border-stone-200 p-3";
+     const name=document.createElement("div");name.className="font-bold";name.textContent=page.name;
+     const meta=document.createElement("div");meta.className="text-xs muted mt-1";meta.textContent=page.category||"Facebook Page";
+     const actions=document.createElement("div");actions.className="flex flex-wrap gap-2 mt-3";
+     const insight=document.createElement("button");insight.type="button";insight.className="rounded-lg border border-stone-300 px-3 py-2 text-xs font-bold";insight.textContent="Fetch insights";
+     const publish=document.createElement("button");publish.type="button";publish.className="rounded-lg connect px-3 py-2 text-xs font-bold";publish.textContent="Publish post";
+     const output=document.createElement("pre");output.className="mt-2 text-xs whitespace-pre-wrap break-words text-stone-600";
+     const message=document.createElement("textarea");message.className="mt-3 w-full rounded-lg border border-stone-300 p-2 text-sm";message.rows=3;message.placeholder="Write a post for this Facebook Page…";
+     insight.onclick=async()=>{insight.disabled=true;output.textContent="Loading insights…";try{const x=await api("/api/social-auth/facebook/insights?account_id="+encodeURIComponent(account.id)+"&page_id="+encodeURIComponent(page.id));output.textContent=JSON.stringify(x.insights,null,2)}catch(e){output.textContent=e.message}finally{insight.disabled=false}};
+     publish.onclick=async()=>{if(!message.value.trim()){output.textContent="Write a post message first.";return}publish.disabled=true;output.textContent="Publishing…";try{const x=await api("/api/social-auth/facebook/publish",{method:"POST",body:JSON.stringify({account_id:account.id,page_id:page.id,message:message.value.trim()})});output.textContent=x.published?"Published successfully: "+x.post_url:"Facebook did not confirm publishing."}catch(e){output.textContent=e.message}finally{publish.disabled=false}};
+     actions.append(insight,publish);card.append(name,meta,message,actions,output);result.append(card);
+    }
+    if(data.has_more){const note=document.createElement("div");note.className="text-xs muted";note.textContent="More than 100 Pages are available; pagination will be added in a later pass.";result.append(note)}
+   }catch(e){result.textContent=e.message}finally{load.disabled=false;load.textContent="Refresh managed Pages"}};
+   tools.append(heading,load,result);$("list").append(tools);
+  }
  }
  $("count").textContent=data.connected_count+" of "+PROVIDERS.length+" platforms connected · optional";
  const continueButton=$("continue");
