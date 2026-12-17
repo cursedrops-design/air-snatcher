@@ -1,13 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f8f7f4"><title>Connect accounts | Air Snatcher</title><script src="https://cdn.tailwindcss.com"></script><style>body{background:#f8f7f4;color:#20242a;font-family:Inter,system-ui}.card{background:#fff;border:1px solid #e6e1d9;border-radius:20px;box-shadow:0 12px 35px #3020100b}.connect{background:linear-gradient(120deg,#ff7a24,#e94e13);color:white}.muted{color:#687386}</style></head><body class="min-h-screen p-5"><main class="max-w-3xl mx-auto py-8"><header class="flex items-center gap-3 mb-10"><img src="/as-logo.webp" class="w-11 h-11" alt="Air Snatcher"><div class="font-black tracking-wider">AIR <span class="text-orange-600">SNATCHER</span><div class="text-xs font-semibold tracking-widest text-stone-400">ACCOUNT CONNECTION</div></div></header><section class="card p-6 md:p-8"><p class="text-xs font-bold tracking-[.2em] text-orange-600">ONE-TIME SETUP</p><h1 class="text-3xl font-black mt-2">Connect your social account</h1><p class="muted mt-3">Connecting is optional during setup. You can connect supported platforms later from your workspace. Each platform asks you to authorise access separately.</p><div id="notice" class="hidden rounded-xl p-3 mt-5 text-sm bg-orange-50 text-orange-900"></div><div id="list" class="grid sm:grid-cols-2 gap-3 mt-7"></div><div class="border-t border-stone-200 mt-7 pt-5 flex items-center justify-between gap-3"><span id="count" class="text-sm font-semibold muted">Checking connections…</span><div class="flex flex-wrap items-center gap-2"><button id="skip" type="button" class="rounded-xl px-5 py-3 font-bold border border-stone-300 bg-white text-stone-700">Skip for now</button><button id="continue" type="button" class="rounded-xl px-5 py-3 font-bold connect">Continue to dashboard</button></div></div><button id="logout" class="mt-5 text-sm underline text-stone-500">Sign out</button></section><p class="text-xs text-stone-400 text-center mt-6">Your social passwords are never shared with Air Snatcher. You authorise each platform on its official website.</p></main><script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";import{getAuth,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 const $=id=>document.getElementById(id);let auth;
+const PROVIDERS=["youtube","facebook","instagram","twitch","mastodon","bluesky"];
 const names={youtube:"YouTube",facebook:"Facebook",instagram:"Instagram",twitch:"Twitch",bluesky:"Bluesky",mastodon:"Mastodon"};
 const logos={youtube:"https://cdn.simpleicons.org/youtube/FF0033",facebook:"https://cdn.simpleicons.org/facebook/0866FF",instagram:"https://cdn.simpleicons.org/instagram/E4405F",twitch:"https://cdn.simpleicons.org/twitch/9146FF",bluesky:"https://cdn.simpleicons.org/bluesky/0285FF",mastodon:"https://cdn.simpleicons.org/mastodon/6364FF"};
 function notice(s){$("notice").textContent=s;$("notice").classList.remove("hidden")}
 async function api(path,opts={}){const u=auth.currentUser;if(!u)throw Error("Please sign in again.");const token=await u.getIdToken();const r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,...opts.headers}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed.");return d}
 function render(data){
  $("list").innerHTML="";
- for(const p of data.providers){
+ for(const p of (data.providers||[]).filter(item=>PROVIDERS.includes(item.provider))){
   const account=p.connected?.[0],el=document.createElement("div");
   el.className="rounded-2xl border border-stone-200 p-4 flex items-center gap-3";
   const logo=document.createElement("img");logo.src=logos[p.provider];logo.alt=names[p.provider]+" logo";logo.width=30;logo.height=30;logo.className="w-8 h-8 object-contain";
@@ -28,7 +29,7 @@ function render(data){
   });
   el.append(logo,info,b);$("list").append(el);
  }
- $("count").textContent=data.connected_count+" of 6 platforms connected · optional";
+ $("count").textContent=data.connected_count+" of "+PROVIDERS.length+" platforms connected · optional";
  const continueButton=$("continue");
  continueButton.disabled=false;
  continueButton.onclick=()=>{continueButton.disabled=true;continueButton.textContent="Opening workspace…";location.assign("/dashboard.html")};
