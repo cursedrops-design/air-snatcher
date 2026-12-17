@@ -18,6 +18,8 @@ Upload/replace these files in the existing GitHub repository on the `main` branc
 
 ## Advanced scheduled publishing
 
+Bulk queue management is available from the User calendar for up to 20 selected queued posts: duplicate the selected batch, move it to a new first publish time (preserving gaps between posts), or cancel it. Bulk move and duplicate enforce the same 5-minute/90-day horizon and 30-queued-post cap, and check same-account conflicts within 10 minutes. Conflicts require explicit confirmation. Bulk actions are ownership-scoped and audited; completed, failed, processing, and already-cancelled posts cannot be changed in bulk.
+
 The User scheduler supports one-time, daily, weekly, and monthly batches. Recurrence is expanded at creation into independent queue entries (up to 20, within the existing 90-day scheduling horizon), so every occurrence uses the existing scheduler, per-account delivery tracking, and safe retry rules. Local date arithmetic is performed in the browser's detected IANA timezone and each occurrence is stored as an ISO UTC instant; monthly dates are clamped to the last valid day of shorter months.
 
 The API stores the timezone and recurrence batch metadata in each schedule payload, enforces the existing 30-queued-post limit, and checks selected accounts for queued posts within a 10-minute window. Conflicts require explicit user confirmation; they are never silently merged or overwritten. No media copies are retained.
