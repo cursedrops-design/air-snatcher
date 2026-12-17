@@ -14,11 +14,11 @@ function render(data){
   const logo=document.createElement("img");logo.src=logos[p.provider];logo.alt=names[p.provider]+" logo";logo.width=30;logo.height=30;logo.className="w-8 h-8 object-contain";
   const info=document.createElement("div");info.className="min-w-0 flex-1";
   const title=document.createElement("div");title.className="font-bold";title.textContent=names[p.provider];
-  const sub=document.createElement("div");sub.className="text-xs muted mt-1";sub.textContent=account?(account.display_name||account.username||"Connected"):(p.provider==="bluesky"?"OAuth setup pending · no unofficial login":!p.configured?"Setup pending · credentials required":!p.quota_enabled?"Paused · free quota limits not verified":"Not connected · free limits configured");
+  const sub=document.createElement("div");sub.className="text-xs muted mt-1";sub.textContent=account?(account.display_name||account.username||"Connected"):(p.provider==="bluesky"?"OAuth setup pending · no unofficial login":!p.configured?"Setup pending · credentials required":account?"Connected":"Ready to authorize · API activity follows free-quota safety");
   info.append(title,sub);
   const b=document.createElement("button");b.type="button";b.className="rounded-xl px-4 py-2 text-sm font-bold "+(account?"border border-stone-300":"connect");
-  b.textContent=account?"Disconnect":p.provider==="bluesky"?"Coming soon":p.configured&&p.quota_enabled?"Connect":"Paused";
-  b.disabled=!account&&(!p.configured||!p.quota_enabled);
+  b.textContent=account?"Disconnect":p.provider==="bluesky"?"Coming soon":p.configured?"Connect":"Setup pending";
+  b.disabled=!account&&(!p.configured||p.provider==="bluesky");
   b.addEventListener("click",async()=>{
    if(b.disabled)return;
    b.disabled=true;
