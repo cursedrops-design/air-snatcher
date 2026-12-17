@@ -33,7 +33,7 @@ async function ensureSocialAccountsCompatibility(db){
  }
  const legacyPlatform=["platform","platform_name","network","social_platform"].find(name=>columns.has(name));
  if(legacyPlatform){
-  const mapping="CASE lower(trim("+legacyPlatform+")) WHEN 'youtube' THEN 'youtube' WHEN 'facebook' THEN 'facebook' WHEN 'instagram' THEN 'instagram' WHEN 'twitch' THEN 'twitch' WHEN 'reddit' THEN 'reddit' WHEN 'bluesky' THEN 'bluesky' WHEN 'x' THEN 'x' WHEN 'twitter' THEN 'x' ELSE lower(trim("+legacyPlatform+")) END";
+  const mapping="CASE lower(trim("+legacyPlatform+")) WHEN 'youtube' THEN 'youtube' WHEN 'facebook' THEN 'facebook' WHEN 'instagram' THEN 'instagram' WHEN 'twitch' THEN 'twitch' WHEN 'bluesky' THEN 'bluesky' WHEN 'mastodon' THEN 'mastodon' ELSE lower(trim("+legacyPlatform+")) END";
   await db.prepare("UPDATE social_accounts SET provider="+mapping+" WHERE provider IS NULL OR provider=''").run();
  }
  const legacyExternalId=["platform_user_id","external_user_id","social_user_id"].find(name=>columns.has(name));
@@ -79,7 +79,7 @@ function providerConfig(p,env,redirect){
  instagram:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,instagram_basic",pkce:false},
 
  twitch:{id:env.TWITCH_CLIENT_ID,secret:env.TWITCH_CLIENT_SECRET,auth:"https://id.twitch.tv/oauth2/authorize",token:"https://id.twitch.tv/oauth2/token",scope:"user:read:email",pkce:false},
- reddit:{id:env.REDDIT_CLIENT_ID,secret:env.REDDIT_CLIENT_SECRET,auth:"https://www.reddit.com/api/v1/authorize",token:"https://www.reddit.com/api/v1/access_token",scope:"identity",pkce:true}
+ mastodon:null
  }[p];
  const secretRequired=true;return cfg&&cfg.id&&env.SOCIAL_TOKEN_ENCRYPTION_KEY&&env.SOCIAL_TOKEN_ENCRYPTION_KEY.length>=32&&(!secretRequired||cfg.secret)?{...cfg,redirect}:null;
 }
@@ -90,7 +90,7 @@ async function getProfile(provider,access,env,db,instanceUrl=null){
  if(provider==="instagram"){r=await providerFetch(db,provider,"https://graph.facebook.com/me/accounts?fields=id,name,instagram_business_account{id,username}&access_token="+encodeURIComponent(access));d=await r.json();const page=(d.data||[]).find(x=>x.instagram_business_account?.id);if(!r.ok||!page)throw new Error("No Instagram professional account linked to a Facebook Page was found. Link an Instagram Business or Creator account to a Facebook Page and try again.");const ig=page.instagram_business_account;return {id:ig.id,name:ig.username||"Instagram account",username:ig.username||ig.id,url:ig.username?"https://www.instagram.com/"+ig.username+"/":""};}
  if(provider==="twitch"){r=await providerFetch(db,provider,"https://api.twitch.tv/helix/users",{headers:{Authorization:"Bearer "+access,"Client-Id":env.TWITCH_CLIENT_ID}});d=await r.json();const u=d.data?.[0];if(!r.ok||!u)throw new Error("Twitch profile could not be read.");return {id:u.id,name:u.display_name||u.login,username:u.login,url:"https://www.twitch.tv/"+u.login};}
  if(provider==="mastodon"){if(!instanceUrl)throw new Error("Mastodon server information is missing.");r=await providerFetch(db,provider,instanceUrl+"/api/v1/accounts/verify_credentials",{headers:{Authorization:"Bearer "+access}});d=await r.json();if(!r.ok||!d.id)throw new Error("Mastodon profile could not be verified on the selected server.");const acct=d.acct||d.username||d.id;return {id:instanceUrl+"#"+d.id,name:d.display_name||acct,username:acct,url:d.url||instanceUrl+"/@"+acct.split("@")[0]};}
- r=await providerFetch(db,provider,"https://oauth.reddit.com/api/v1/me",{headers:{Authorization:"Bearer "+access,"User-Agent":"AirSnatcher/1.0"}});d=await r.json();if(!r.ok||!d.id)throw new Error(d.message||"Reddit profile could not be read.");return {id:d.id,name:d.name,username:d.name,url:"https://www.reddit.com/user/"+d.name+"/"};
+ throw new Error("This social provider is not supported.");
 }
 
 function quotaProvider(provider){return provider==="facebook"||provider==="instagram"?"meta":provider}
@@ -138,7 +138,7 @@ async function providerFetch(db,provider,url,options){
  const resetRaw=response.headers.get("Ratelimit-Reset")??response.headers.get("X-Ratelimit-Reset");
  const remaining=remainingRaw===null?null:Number(remainingRaw),reset=resetRaw===null?null:Number(resetRaw);
  if(remaining!==null&&Number.isFinite(remaining)&&remaining<=0){
-  if((provider==="reddit"||provider==="mastodon")&&reset!==null&&Number.isFinite(reset)&&reset>0)pauseUntil=reset>now?Math.min(reset,now+2592000):now+Math.min(2592000,reset);
+  if(provider==="mastodon"&&reset!==null&&Number.isFinite(reset)&&reset>0)pauseUntil=reset>now?Math.min(reset,now+2592000):now+Math.min(2592000,reset);
   else if(reset!==null&&Number.isFinite(reset)&&reset>now)pauseUntil=Math.min(reset,now+2592000);
   pauseReason="Provider rate-limit remaining reached zero. "+(pauseUntil?"Paused until the provider reset time.":"Paused because reset time was not confirmed.");
  }
@@ -152,11 +152,23 @@ async function providerFetch(db,provider,url,options){
  return response;
 }
 
-export async function onRequest({request,env}){
+export let retiredProviderDataPurged=false;
+async function purgeRetiredProviderData(db){
+ if(retiredProviderDataPurged)return;
+ await db.prepare("DELETE FROM social_oauth_tokens WHERE account_id IN (SELECT id FROM social_accounts WHERE lower(provider) IN ('reddit','x','twitter'))").run();
+ await db.prepare("DELETE FROM social_accounts WHERE lower(provider) IN ('reddit','x','twitter')").run();
+ await db.prepare("DELETE FROM social_oauth_states WHERE lower(provider) IN ('reddit','x','twitter')").run();
+ await db.prepare("DELETE FROM social_api_quota_policies WHERE lower(provider) IN ('reddit','x','twitter')").run();
+ await db.prepare("DELETE FROM social_api_quota_usage WHERE lower(provider) IN ('reddit','x','twitter')").run();
+ await db.prepare("DELETE FROM social_api_provider_pauses WHERE lower(provider) IN ('reddit','x','twitter')").run();
+ retiredProviderDataPurged=true;
+}
+
+async function onRequest({request,env}){
  const url=new URL(request.url),parts=url.pathname.replace(/^\/api\/social-auth\/?/,"").split("/").filter(Boolean),action=parts[0]||"";
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Social account service is unavailable."},503);
-  const db=env.AIR_SNATCHER_DB;await schema(db);
+  const db=env.AIR_SNATCHER_DB;await schema(db);await purgeRetiredProviderData(db);
   if(action==="callback"&&request.method==="GET"){
    const state=url.searchParams.get("state")||"",code=url.searchParams.get("code")||"",row=await db.prepare("SELECT * FROM social_oauth_states WHERE state=? AND expires_at>?").bind(state,Math.floor(Date.now()/1000)).first();
    if(!row)return Response.redirect(url.origin+"/connect-accounts.html?error=expired",302);
@@ -164,9 +176,8 @@ export async function onRequest({request,env}){
    let cfg;if(row.provider==="mastodon"){if(!row.instance_url||!row.client_id||!row.client_secret_enc)return Response.redirect(url.origin+"/connect-accounts.html?error=not_configured",302);cfg={id:row.client_id,secret:await unseal(row.client_secret_enc,env),token:row.instance_url+"/oauth/token",redirect:url.origin+"/api/social-auth/callback"};}else{cfg=providerConfig(row.provider,env,url.origin+"/api/social-auth/callback");if(!cfg)return Response.redirect(url.origin+"/connect-accounts.html?error=not_configured",302);}
    if(url.searchParams.get("error"))return Response.redirect(url.origin+"/connect-accounts.html?error=denied",302);
    const form=new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:cfg.redirect,client_id:cfg.id});
-   if(cfg.secret&&row.provider!=="reddit")form.set("client_secret",cfg.secret);if(row.code_verifier)form.set("code_verifier",row.code_verifier);
+   if(cfg.secret)form.set("client_secret",cfg.secret);if(row.code_verifier)form.set("code_verifier",row.code_verifier);
    const headers={"Content-Type":"application/x-www-form-urlencoded"};
-   if(row.provider==="reddit"){headers.Authorization="Basic "+btoa(cfg.id+":"+(cfg.secret||""));headers["User-Agent"]="AirSnatcher/1.0";}
    let tr;if(row.provider==="facebook"||row.provider==="instagram"){const tokenUrl=new URL(cfg.token);for(const [k,v] of form)tokenUrl.searchParams.set(k,v);tr=await fetch(tokenUrl.toString(),{method:"GET"});}else if(row.provider==="mastodon"){tr=await providerFetch(db,"mastodon",cfg.token,{method:"POST",headers,body:form.toString()});}else{tr=await fetch(cfg.token,{method:"POST",headers,body:form.toString()});}const td=await tr.json().catch(()=>({}));
    if(!tr.ok||!td.access_token)return Response.redirect(url.origin+"/connect-accounts.html?error=token",302);
    const profile=await getProfile(row.provider,td.access_token,env,db,row.instance_url||null);
@@ -232,7 +243,6 @@ export async function onRequest({request,env}){
    await db.prepare("INSERT INTO social_oauth_states (state,user_id,provider,code_verifier,expires_at) VALUES (?,?,?,?,?)").bind(state,who.id,provider,verifier,Math.floor(Date.now()/1000)+600).run();
    const authUrl=new URL(cfg.auth);authUrl.searchParams.set("client_id",cfg.id);authUrl.searchParams.set("redirect_uri",cfg.redirect);authUrl.searchParams.set("response_type","code");authUrl.searchParams.set("scope",cfg.scope);authUrl.searchParams.set("state",state);
    if(provider==="youtube"){authUrl.searchParams.set("access_type","offline");authUrl.searchParams.set("prompt","consent");}
-   if(provider==="reddit"){authUrl.searchParams.set("duration","permanent");authUrl.searchParams.set("response_type","code");}
    if(challenge){authUrl.searchParams.set("code_challenge",challenge);authUrl.searchParams.set("code_challenge_method","S256");}
    return json({authorization_url:authUrl.toString()});
   }
