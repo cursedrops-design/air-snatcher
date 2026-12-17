@@ -44,6 +44,7 @@ async function schema(db){
  "CREATE INDEX IF NOT EXISTS idx_creator_collaboration_sender ON creator_collaboration_requests(sender_id,status,created_at DESC)"
  ];
  for(const sql of statements)await db.prepare(sql).run();
+ try{await db.prepare("ALTER TABLE creator_profiles ADD COLUMN show_social_accounts INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN campaign_budget_reserved INTEGER NOT NULL DEFAULT 0").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN session_state TEXT NOT NULL DEFAULT 'ACTIVE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN proof_url TEXT NOT NULL DEFAULT ''").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
@@ -117,7 +118,7 @@ export async function onRequest({request,env}){
   if(route==="portfolio"&&request.method==="GET"){
    await db.prepare("INSERT OR IGNORE INTO creator_profiles(user_id) VALUES (?)").bind(user.id).run();
    const [profile,earned,completed,accounts]=await Promise.all([
-    db.prepare("SELECT headline,bio,niche,portfolio_url,website_url,public_enabled,leaderboard_opt_in,verification_status,updated_at FROM creator_profiles WHERE user_id=?").bind(user.id).first(),
+    db.prepare("SELECT headline,bio,niche,portfolio_url,website_url,public_enabled,leaderboard_opt_in,show_social_accounts,verification_status,updated_at FROM creator_profiles WHERE user_id=?").bind(user.id).first(),
     db.prepare("SELECT total_earned FROM coin_wallets WHERE user_id=?").bind(user.id).first(),
     db.prepare("SELECT COUNT(*) AS total FROM reward_submissions WHERE user_id=? AND status='VALID'").bind(user.id).first(),
     db.prepare("SELECT COUNT(*) AS total FROM social_accounts WHERE user_id=?").bind(user.id).first()
@@ -130,7 +131,7 @@ export async function onRequest({request,env}){
    const safeLink=value=>{if(!value)return true;try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password&&u.href.length<=500&&u.hostname.includes(".")&&!["localhost"].includes(u.hostname)&&!u.hostname.endsWith(".local")&&!u.hostname.endsWith(".internal")}catch{return false}};
    if(headline.length<3)return json({error:"Add a creator headline of at least 3 characters."},400);
    if(!safeLink(portfolioUrl)||!safeLink(websiteUrl))return json({error:"Portfolio and website links must be valid public HTTPS URLs."},400);
-   await db.prepare("INSERT INTO creator_profiles(user_id,headline,bio,niche,portfolio_url,website_url,public_enabled,leaderboard_opt_in) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET headline=excluded.headline,bio=excluded.bio,niche=excluded.niche,portfolio_url=excluded.portfolio_url,website_url=excluded.website_url,public_enabled=excluded.public_enabled,leaderboard_opt_in=excluded.leaderboard_opt_in,updated_at=CURRENT_TIMESTAMP").bind(user.id,headline,bio,niche,portfolioUrl,websiteUrl,body.public_enabled===false?0:1,body.leaderboard_opt_in===false?0:1).run();
+   await db.prepare("INSERT INTO creator_profiles(user_id,headline,bio,niche,portfolio_url,website_url,public_enabled,leaderboard_opt_in,show_social_accounts) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET headline=excluded.headline,bio=excluded.bio,niche=excluded.niche,portfolio_url=excluded.portfolio_url,website_url=excluded.website_url,public_enabled=excluded.public_enabled,leaderboard_opt_in=excluded.leaderboard_opt_in,show_social_accounts=excluded.show_social_accounts,updated_at=CURRENT_TIMESTAMP").bind(user.id,headline,bio,niche,portfolioUrl,websiteUrl,body.public_enabled===false?0:1,body.leaderboard_opt_in===false?0:1,body.show_social_accounts===false?0:1).run();
    return json({success:true,profile:await db.prepare("SELECT headline,bio,niche,portfolio_url,website_url,public_enabled,leaderboard_opt_in,verification_status,updated_at FROM creator_profiles WHERE user_id=?").bind(user.id).first()});
   }
   if(route==="creators"&&request.method==="GET"){
