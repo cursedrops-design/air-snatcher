@@ -524,6 +524,12 @@ export async function onRequest({request,env}){
      if(provider==="youtube"){
       body=new FormData();
       for(const [key,value] of Object.entries(payload))if(["title","description","privacy","publish_at","campaign_id"].includes(key)&&value!==undefined&&value!==null)body.set(key,String(value));
+      const youtubeOverrides=payload.youtube_account_overrides&&typeof payload.youtube_account_overrides==="object"&&!Array.isArray(payload.youtube_account_overrides)?payload.youtube_account_overrides:{};
+      const youtubeOverride=youtubeOverrides[accountId]&&typeof youtubeOverrides[accountId]==="object"?youtubeOverrides[accountId]:{};
+      const youtubeTitle=String(youtubeOverride.title||payload.title||"").trim(),youtubeDescription=String(youtubeOverride.description||payload.description||"").trim();
+      if(!youtubeTitle||youtubeTitle.length>100)throw new Error("YouTube title must be between 1 and 100 characters.");
+      if(youtubeDescription.length>5000)throw new Error("YouTube description must be 5,000 characters or fewer.");
+      body.set("title",youtubeTitle);body.set("description",youtubeDescription);
       body.set("account_id",accountId);
       const video=form.get("video");if(video instanceof File&&video.size>0)body.set("video",video,video.name);
      }else{
