@@ -329,11 +329,20 @@ async function loadOwnerCampaignReports(){
   $("ownerCampaignReportsNotice").textContent=rows.length+" reports loaded (maximum 200).";
  }catch(e){$("ownerCampaignReportsNotice").textContent=e.message;box.textContent="Campaign reports could not be loaded."}
 }
+let ownerCampaignRequestId=0;
 async function loadOwnerCampaigns(page=1){
+ const requestId=++ownerCampaignRequestId;
  const params=new URLSearchParams({page:String(page),q:$("ownerCampaignSearch").value.trim(),status:$("ownerCampaignStatus").value});
  $("ownerCampaignNotice").textContent="Loading campaigns…";
- try{const d=await api("primary-admin/campaigns?"+params.toString());ownerCampaignRows=d.campaigns||[];ownerCampaignPage=d.page||page;ownerCampaignTotal=Number(d.total||0);ownerCampaignHasMore=!!d.has_more;ownerCampaignSummary=d.summary||{};renderOwnerCampaigns();$("ownerCampaignNotice").textContent=ownerCampaignTotal+" campaigns across user accounts."}
- catch(e){$("ownerCampaignNotice").textContent=e.message;$("ownerCampaignList").textContent="Campaigns could not be loaded."}
+ try{
+  const d=await api("primary-admin/campaigns?"+params.toString());
+  if(requestId!==ownerCampaignRequestId)return;
+  ownerCampaignRows=d.campaigns||[];ownerCampaignPage=d.page||page;ownerCampaignTotal=Number(d.total||0);ownerCampaignHasMore=!!d.has_more;ownerCampaignSummary=d.summary||{};renderOwnerCampaigns();
+  $("ownerCampaignNotice").textContent=ownerCampaignTotal+" campaigns across user accounts.";
+ }catch(e){
+  if(requestId!==ownerCampaignRequestId)return;
+  $("ownerCampaignNotice").textContent=e.message;$("ownerCampaignList").textContent="Campaigns could not be loaded.";
+ }
 }
 async function loadOwnerPostApprovals(){
  const box=$("ownerPostApprovalsList");if(!box)return;$("ownerPostApprovalsNotice").textContent="Loading approval requests…";
