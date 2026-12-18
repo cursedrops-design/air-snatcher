@@ -43,6 +43,7 @@ async function ensureSocialAccountsCompatibility(db){
  const readColumns=async()=>{const r=await db.prepare("PRAGMA table_info(social_accounts)").all();return new Set((r.results||[]).map(c=>c.name));};
  let columns=await readColumns();
  const additions=[
+   ["platform","TEXT NOT NULL DEFAULT ''"],
   ["provider","TEXT NOT NULL DEFAULT ''"],
   ["provider_user_id","TEXT NOT NULL DEFAULT ''"],
   ["username","TEXT NOT NULL DEFAULT ''"],
@@ -76,7 +77,7 @@ async function schema(db){
  const stateInfo=await db.prepare("PRAGMA table_info(social_oauth_states)").all();const stateColumns=new Set((stateInfo.results||[]).map(c=>c.name));
  for(const [name,definition] of [["instance_url","TEXT"],["client_id","TEXT"],["client_secret_enc","TEXT"]])if(!stateColumns.has(name)){try{await db.prepare("ALTER TABLE social_oauth_states ADD COLUMN "+name+" "+definition).run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}}
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_oauth_states_expiry ON social_oauth_states(expires_at)").run();
- await db.prepare("CREATE TABLE IF NOT EXISTS social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL,provider_user_id TEXT NOT NULL,username TEXT NOT NULL DEFAULT '',display_name TEXT NOT NULL DEFAULT '',profile_url TEXT NOT NULL DEFAULT '',connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(provider,provider_user_id),UNIQUE(user_id,provider,provider_user_id))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL DEFAULT '',provider TEXT NOT NULL,provider_user_id TEXT NOT NULL,username TEXT NOT NULL DEFAULT '',display_name TEXT NOT NULL DEFAULT '',profile_url TEXT NOT NULL DEFAULT '',connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(provider,provider_user_id),UNIQUE(user_id,provider,provider_user_id))").run();
  await ensureSocialAccountsCompatibility(db);
  // Additive compatibility migration for older D1 databases where social_accounts predates connected_at.
  const socialAccountColumns=await db.prepare("PRAGMA table_info(social_accounts)").all();
@@ -312,7 +313,7 @@ export async function onRequest({request,env}){
    if(existing){
     await db.prepare("UPDATE social_accounts SET username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profile.username,profile.name,profile.url,id).run();
    }else{
-    await db.prepare("INSERT INTO social_accounts (id,user_id,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,profile.id,profile.username,profile.name,profile.url).run();
+    await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,row.provider,profile.id,profile.username,profile.name,profile.url).run();
    }
    const accessEnc=await seal(td.access_token,env),refreshEnc=td.refresh_token?await seal(td.refresh_token,env):null,expires=td.expires_in?Math.floor(Date.now()/1000)+Number(td.expires_in):null;
    let tokenScope=Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"");
@@ -1151,7 +1152,7 @@ export async function onRequest({request,env}){
    const existing=await db.prepare("SELECT id FROM social_accounts WHERE provider='bluesky' AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(session.did,who.id).first(),accountId=existing?.id||crypto.randomUUID();
    const accessEnc=await seal(session.accessJwt,env),refreshEnc=await seal(session.refreshJwt,env),expires=(()=>{try{const p=JSON.parse(atob(session.accessJwt.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));return Number.isFinite(p.exp)?p.exp:null}catch{return null}})();
    if(existing)await db.prepare("UPDATE social_accounts SET username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle),accountId).run();
-   else await db.prepare("INSERT INTO social_accounts (id,user_id,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,'bluesky',?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(accountId,who.id,session.did,profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle)).run();
+   else await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,'bluesky','bluesky',?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(accountId,who.id,session.did,profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle)).run();
    const tokenUpdate=await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=?,expires_at=?,scope='atproto',updated_at=CURRENT_TIMESTAMP WHERE account_id=?").bind(accessEnc,refreshEnc,expires,accountId).run();
    if(!(tokenUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_oauth_tokens (account_id,access_token_enc,refresh_token_enc,expires_at,scope,updated_at) VALUES (?,?,?,?, 'atproto',CURRENT_TIMESTAMP)").bind(accountId,accessEnc,refreshEnc,expires).run();
    return json({connected:true,provider:"bluesky",handle:profileHandle},201);
