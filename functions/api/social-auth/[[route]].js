@@ -227,8 +227,15 @@ async function providerFetch(db,provider,url,options,quotaUnits=1,purpose="publi
    const init=await db.prepare("INSERT OR IGNORE INTO social_api_rate_limit_state(provider,remaining,limit_value,reset_at,signal) VALUES (?,0,NULL,NULL,'awaiting_first_official_header')").bind(quotaKey).run();
    if(!(init.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Another request is discovering the official rate-limit signal. Retry after its response.");
   }else{
-   const reserved=await db.prepare("UPDATE social_api_rate_limit_state SET remaining=remaining-1,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND remaining>0 AND (reset_at IS NULL OR reset_at>?)").bind(quotaKey,now).run();
-   if(!(reserved.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Provider rate-limit budget is exhausted or its reset is unconfirmed.");
+   const storedReset=Number(state.reset_at||0);
+   if(storedReset>0&&storedReset<=now){
+    // The confirmed reset window elapsed. Serialize one verification request for fresh official headers.
+    const probe=await db.prepare("UPDATE social_api_rate_limit_state SET remaining=0,reset_at=NULL,signal='awaiting_post_reset_verification',updated_at=CURRENT_TIMESTAMP WHERE provider=? AND remaining>0 AND reset_at<=?").bind(quotaKey,now).run();
+    if(!(probe.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Provider reset verification is already in progress or unavailable.");
+   }else{
+    const reserved=await db.prepare("UPDATE social_api_rate_limit_state SET remaining=remaining-1,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND remaining>0 AND (reset_at IS NULL OR reset_at>?)").bind(quotaKey,now).run();
+    if(!(reserved.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Provider rate-limit budget is exhausted or its reset is unconfirmed.");
+   }
   }
  }else if(!retryAfterOnly){
   const keys=quotaKeys(provider);
