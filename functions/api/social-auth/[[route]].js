@@ -189,23 +189,25 @@ function nextPacificMidnight(){const d=new Date(),parts=new Intl.DateTimeFormat(
 async function checkProviderQuota(db,provider){
  const quotaKey=quotaProvider(provider);
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
- const dynamic=["meta","twitch","mastodon"].includes(quotaKey);
- if(!p||Number(p.enabled)!==1||(!dynamic&&(Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0))))return {allowed:false,reason:"Verified free quota policy is not configured. This platform is paused to prevent paid usage."};
+ const signalOnly=["meta","twitch","mastodon"].includes(quotaKey),retryAfterOnly=quotaKey==="bluesky";
+ if(!p||Number(p.enabled)!==1||(!signalOnly&&!retryAfterOnly&&(Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0))))return {allowed:false,reason:"Verified free quota policy is not configured. This platform is paused to prevent paid usage."};
  const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))return {allowed:false,reason:pause.pause_reason};
- const keys=quotaKeys(provider);
- for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
-  const row=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(quotaKey,kind,key).first();
-  if(Number(row?.used_units||0)>=limit)return {allowed:false,reason:"Free "+kind+" quota exhausted. Platform will resume when the quota window resets."};
+ if(!signalOnly&&!retryAfterOnly){
+  const keys=quotaKeys(provider);
+  for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
+   const row=await db.prepare("SELECT used_units FROM social_api_quota_usage WHERE provider=? AND window_type=? AND window_key=?").bind(quotaKey,kind,key).first();
+   if(Number(row?.used_units||0)>=limit)return {allowed:false,reason:"Free "+kind+" quota exhausted. Platform will resume when the quota window resets."};
+  }
  }
  return {allowed:true};
 }
 async function providerFetch(db,provider,url,options,quotaUnits=1,purpose="publishing"){
- const quotaKey=quotaProvider(provider),dynamic=["meta","twitch","mastodon"].includes(quotaKey),oauthVerification=purpose==="oauth_verification";
+ const quotaKey=quotaProvider(provider),dynamic=["meta","twitch","mastodon"].includes(quotaKey),retryAfterOnly=quotaKey==="bluesky",oauthVerification=purpose==="oauth_verification";
  if(!Number.isInteger(quotaUnits)||quotaUnits<0||(provider!=="youtube"&&quotaUnits!==1))throw new Error("Invalid provider quota reservation.");
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
  if(!p||(Number(p.enabled)!==1&&!(oauthVerification&&dynamic)))throw new Error("FREE_QUOTA_PAUSED: Provider is disabled until its official rate-limit policy is configured.");
- if(!dynamic&&(Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0)))throw new Error("FREE_QUOTA_PAUSED: Verified free quota policy is not configured.");
+ if(!dynamic&&!retryAfterOnly&&(Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0)))throw new Error("FREE_QUOTA_PAUSED: Verified free quota policy is not configured.");
  const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))throw new Error("FREE_QUOTA_PAUSED: "+pause.pause_reason);
  if(pause)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).run();
@@ -228,7 +230,7 @@ async function providerFetch(db,provider,url,options,quotaUnits=1,purpose="publi
    const reserved=await db.prepare("UPDATE social_api_rate_limit_state SET remaining=remaining-1,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND remaining>0 AND (reset_at IS NULL OR reset_at>?)").bind(quotaKey,now).run();
    if(!(reserved.meta?.changes>0))throw new Error("FREE_QUOTA_PAUSED: Provider rate-limit budget is exhausted or its reset is unconfirmed.");
   }
- }else{
+ }else if(!retryAfterOnly){
   const keys=quotaKeys(provider);
   for(const [kind,key,limit] of [["daily",keys.day,Number(p.daily_limit)],...(provider==="youtube"?[]:[["monthly",keys.month,Number(p.monthly_limit)]])]){
    await db.prepare("INSERT OR IGNORE INTO social_api_quota_usage(provider,window_type,window_key,used_units) VALUES (?,?,?,0)").bind(quotaKey,kind,key).run();
@@ -1289,5 +1291,5 @@ export async function onRequest({request,env}){
    return json({success:true,affected_schedules:changes.length,account_name:String(account.display_name||account.username||account.provider)});
   }
   return json({error:"Social account route not found."},404);
- }catch(e){const msg=e?.message||"Social account request failed.";if(action==="callback"&&msg.startsWith("FREE_QUOTA_PAUSED:"))return Response.redirect(url.origin+"/connect-accounts.html?error=quota_paused",302);const reconnect=msg.startsWith("TOKEN_RECONNECT_REQUIRED:"),temporary=msg.startsWith("TOKEN_REFRESH_TEMPORARY:"),status=msg==="AUTH_REQUIRED"||msg==="INVALID_TOKEN"||reconnect?401:msg==="AUTH_UNAVAILABLE"||temporary?503:msg.startsWith("FREE_QUOTA_PAUSED:")?429:500;return json({error:msg.replace("FREE_QUOTA_PAUSED: ","").replace("TOKEN_RECONNECT_REQUIRED: ","").replace("TOKEN_REFRESH_TEMPORARY: ",""),...(reconnect?{code:"SOCIAL_RECONNECT_REQUIRED"}:temporary?{code:"SOCIAL_TOKEN_REFRESH_TEMPORARY"}:{})},status);}
+ }catch(e){const msg=e?.message||"Social account request failed.";if(action==="callback"&&msg.startsWith("FREE_QUOTA_PAUSED:"))return Response.redirect(url.origin+"/connect-accounts.html?error=quota_paused&reason="+encodeURIComponent(msg.replace(/^FREE_QUOTA_PAUSED:\s*/,"").slice(0,240)),302);const reconnect=msg.startsWith("TOKEN_RECONNECT_REQUIRED:"),temporary=msg.startsWith("TOKEN_REFRESH_TEMPORARY:"),status=msg==="AUTH_REQUIRED"||msg==="INVALID_TOKEN"||reconnect?401:msg==="AUTH_UNAVAILABLE"||temporary?503:msg.startsWith("FREE_QUOTA_PAUSED:")?429:500;return json({error:msg.replace("FREE_QUOTA_PAUSED: ","").replace("TOKEN_RECONNECT_REQUIRED: ","").replace("TOKEN_REFRESH_TEMPORARY: ",""),...(reconnect?{code:"SOCIAL_RECONNECT_REQUIRED"}:temporary?{code:"SOCIAL_TOKEN_REFRESH_TEMPORARY"}:{})},status);}
 }
