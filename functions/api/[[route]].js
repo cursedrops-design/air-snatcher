@@ -223,7 +223,7 @@ export async function onRequest(context){
   await db.prepare("INSERT OR IGNORE INTO campaign_post_clicks (campaign_id,visitor_token,source) VALUES (?,?,?)").bind(id,visitor,source).run();
   return json({tracked:true});
  }
-  if(request.method==="POST"&&/^public\\/campaigns\\/[a-f0-9-]{36}\\/report$/i.test(route)){
+  if(request.method==="POST"&&/^public\/campaigns\/[a-f0-9-]{36}\/report$/i.test(route)){
   if(!env.AIR_SNATCHER_DB)return json({error:"Campaign service unavailable."},503);
   const db=env.AIR_SNATCHER_DB,id=route.split("/")[2],body=await request.json().catch(()=>null);
   const visitor=String(body?.visitor_token||""),reason=String(body?.reason||"").toUpperCase(),details=String(body?.details||"").trim();
