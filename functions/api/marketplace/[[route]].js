@@ -15,6 +15,7 @@ async function ensureSchema(db){
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_applications_creator ON marketplace_applications(creator_id,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_applications_campaign ON marketplace_applications(campaign_id,status,created_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_submissions (id TEXT PRIMARY KEY,application_id TEXT NOT NULL REFERENCES marketplace_applications(id) ON DELETE CASCADE,creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,proof_url TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS creator_profiles (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,headline TEXT NOT NULL DEFAULT '',bio TEXT NOT NULL DEFAULT '',niche TEXT NOT NULL DEFAULT '',portfolio_url TEXT NOT NULL DEFAULT '',website_url TEXT NOT NULL DEFAULT '',public_enabled INTEGER NOT NULL DEFAULT 1,leaderboard_opt_in INTEGER NOT NULL DEFAULT 1,verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_submissions_application ON marketplace_submissions(application_id,created_at DESC)").run();
  marketplaceSchemaReady=true;
 }
@@ -135,7 +136,7 @@ export async function onRequest({request,env}){
   const applicantsMatch=route.match(/^campaigns\/([a-f0-9-]+)\/applications$/i);
   if(applicantsMatch&&request.method==="GET"){
    const cid=applicantsMatch[1],owned=await db.prepare("SELECT id FROM marketplace_campaigns WHERE id=? AND owner_id=?").bind(cid,user.id).first();if(!owned)return json({error:"Campaign not found in your workspace."},404);
-   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name FROM marketplace_applications a JOIN users u ON u.id=a.creator_id WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'APPLIED' THEN 0 WHEN 'SHORTLISTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(cid).all();
+   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name,CASE WHEN cp.user_id IS NOT NULL THEN '/creator.html?id='||a.creator_id ELSE '' END AS creator_portfolio_url FROM marketplace_applications a JOIN users u ON u.id=a.creator_id LEFT JOIN creator_profiles cp ON cp.user_id=a.creator_id AND cp.public_enabled=1 WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'APPLIED' THEN 0 WHEN 'SHORTLISTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(cid).all();
    return json({applications:rows.results||[]});
   }
   const applicationMatch=route.match(/^applications\/([a-f0-9-]+)$/i);
