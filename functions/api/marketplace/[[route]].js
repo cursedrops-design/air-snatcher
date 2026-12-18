@@ -58,6 +58,7 @@ export async function onRequest({request,env}){
     if(!status)return json({error:"Choose a valid campaign status."},400);
     const changed=await db.prepare("UPDATE marketplace_campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,adminCampaign[1]).run();
     if(!(changed.meta?.changes>0))return json({error:"Marketplace campaign not found."},404);
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(id(),who.id,"MARKETPLACE_CAMPAIGN_MODERATED","MARKETPLACE_CAMPAIGN",adminCampaign[1],JSON.stringify({status})).run();
     return json({success:true});
    }
    return json({error:"Primary marketplace route not found."},404);
