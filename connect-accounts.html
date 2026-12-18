@@ -46,7 +46,7 @@ function render(data){
    const tokenState=String(account.token_status||"UNKNOWN"),tokenLabels={VALID:"Token active",EXPIRING_SOON:"Token expires soon",REFRESHABLE:"Token expired · refresh available",RECONNECT_REQUIRED:"Reconnect required",UNKNOWN:"Expiry not provided"};
    const active=tokenState==="VALID"||tokenState==="EXPIRING_SOON";const stateBadge=document.createElement("span");stateBadge.className="inline-flex rounded-full px-2 py-1 text-[11px] font-bold "+(active?"bg-emerald-50 text-emerald-700":"bg-rose-50 text-rose-700");stateBadge.textContent=active?"ACTIVE":"INACTIVE";stateBadge.setAttribute("aria-label",active?"Connection active":"Connection inactive");health.append(stateBadge);const tokenBadge=document.createElement("span");tokenBadge.className="inline-flex rounded-full px-2 py-1 text-[11px] font-bold bg-slate-100 text-slate-700";tokenBadge.textContent=tokenLabels[tokenState]||tokenLabels.UNKNOWN;health.append(tokenBadge);
    const permission=document.createElement("span");permission.className="text-[11px] "+(account.publishing_available?"text-emerald-700":"text-amber-800");permission.textContent=account.publishing_available?"Publishing permission available":String(account.publishing_reason||"Publishing permission needs review");health.append(permission);
-   if(tokenState==="EXPIRING_SOON"||tokenState==="RECONNECT_REQUIRED"||tokenState==="UNKNOWN"){const reconnect=document.createElement("button");reconnect.type="button";reconnect.className="text-xs font-bold text-orange-700 underline";reconnect.textContent="Reconnect";reconnect.addEventListener("click",async()=>{if(p.provider==="bluesky"){showBlueskyForm(group,p);return}reconnect.disabled=true;try{const payload={provider:p.provider};if(p.provider==="mastodon"){const instance=prompt("Enter your Mastodon server domain (for example, mastodon.social):");if(!instance)return;payload.instance_url=instance.trim()}const d=await api("/api/social-auth/start",{method:"POST",body:JSON.stringify(payload)});if(!d.authorization_url)throw Error("The platform did not return an authorisation URL.");location.assign(d.authorization_url)}catch(e){notice(e.message);reconnect.disabled=false}});health.append(reconnect)}
+   if(tokenState==="EXPIRING_SOON"||tokenState==="RECONNECT_REQUIRED"||tokenState==="UNKNOWN"){const reconnect=document.createElement("button");reconnect.type="button";reconnect.className="text-xs font-bold text-orange-700 underline";reconnect.textContent="Reconnect";reconnect.addEventListener("click",async()=>{if(p.provider==="bluesky"){showBlueskyForm(group,p);return}reconnect.disabled=true;try{const payload={provider:p.provider};if(p.provider==="mastodon"){const instance=await askMastodonInstance();if(!instance){reconnect.disabled=false;return}payload.instance_url=instance}const d=await api("/api/social-auth/start",{method:"POST",body:JSON.stringify(payload)});if(!d.authorization_url)throw Error("The platform did not return an authorisation URL.");location.assign(d.authorization_url)}catch(e){notice(e.message);reconnect.disabled=false}});health.append(reconnect)}
    details.append(health);
    const disconnect=document.createElement("button");disconnect.type="button";disconnect.className="rounded-lg px-3 py-2 text-xs font-bold border border-stone-300 bg-white";disconnect.textContent="Disconnect";
    disconnect.addEventListener("click",async()=>{if(!confirm("Disconnect "+(account.display_name||account.username||names[p.provider])+"? This removes it from future queued scheduled posts. Posts already processing are not changed."))return;disconnect.disabled=true;try{const result=await api("/api/social-auth/disconnect",{method:"POST",body:JSON.stringify({account_id:account.id})});const count=Number(result.affected_schedules||0);notice(names[p.provider]+" account disconnected."+(count?" Updated "+count+" queued schedule(s).":""));await refresh()}catch(e){notice(e.message);disconnect.disabled=false}});
@@ -64,7 +64,7 @@ function render(data){
    if(add.disabled)return;
    if(p.provider==="bluesky"){showBlueskyForm(group,p);return}
    const payload={provider:p.provider};
-   if(p.provider==="mastodon"){const instance=prompt("Enter your Mastodon server domain (for example, mastodon.social):");if(!instance)return;payload.instance_url=instance.trim()}
+   if(p.provider==="mastodon"){const instance=await askMastodonInstance();if(!instance){reconnect.disabled=false;return}payload.instance_url=instance}
    add.disabled=true;const old=add.textContent;add.textContent="Opening…";
    try{const d=await api("/api/social-auth/start",{method:"POST",body:JSON.stringify(payload)});if(!d.authorization_url)throw Error("The platform did not return an authorisation URL.");location.assign(d.authorization_url)}
    catch(e){notice(e.message);add.disabled=false;add.textContent=old}
@@ -91,6 +91,38 @@ function showBlueskyForm(group,p){
  form.append(handle,password,submit,hint,cancel);wrap.append(form);
  form.addEventListener("submit",async event=>{event.preventDefault();submit.disabled=true;submit.textContent="Verifying…";try{await api("/api/social-auth/bluesky/connect",{method:"POST",body:JSON.stringify({handle:handle.value.trim(),app_password:password.value})});password.value="";notice("Bluesky account connected successfully.");await refresh()}catch(e){password.value="";notice(e.message);submit.disabled=false;submit.textContent="Verify and add account"}});
 }
+
+function askMastodonInstance(initial="mastodon.social"){
+ return new Promise(resolve=>{
+  let modal=document.getElementById("mastodonInstanceModal");
+  if(!modal){
+   modal=document.createElement("div");modal.id="mastodonInstanceModal";modal.className="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/50 p-4";modal.setAttribute("role","dialog");modal.setAttribute("aria-modal","true");modal.setAttribute("aria-labelledby","mastodonModalTitle");
+   const panel=document.createElement("div");panel.className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl";
+   const title=document.createElement("h2");title.id="mastodonModalTitle";title.className="text-xl font-black";title.textContent="Choose your Mastodon server";
+   const intro=document.createElement("p");intro.className="mt-2 text-sm text-slate-600";intro.textContent="Enter the server where your Mastodon account is registered. Use its domain only.";
+   const label=document.createElement("label");label.className="mt-5 block text-sm font-semibold";label.htmlFor="mastodonInstanceDomain";label.textContent="Server domain";
+   const input=document.createElement("input");input.id="mastodonInstanceDomain";input.type="text";input.autocomplete="url";input.spellcheck=false;input.placeholder="mastodon.social";input.maxLength=253;input.className="mt-2 w-full rounded-xl border border-stone-300 px-4 py-3 text-sm outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100";
+   const error=document.createElement("p");error.id="mastodonInstanceError";error.className="mt-2 hidden text-sm text-red-700";error.setAttribute("role","alert");
+   const quick=document.createElement("div");quick.className="mt-3 flex flex-wrap gap-2";
+   for(const domain of ["mastodon.social","mastodon.online","mstdn.social"]){const chip=document.createElement("button");chip.type="button";chip.className="rounded-full border border-stone-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-orange-400";chip.textContent=domain;chip.addEventListener("click",()=>{input.value=domain;error.classList.add("hidden");input.focus()});quick.append(chip)}
+   const actions=document.createElement("div");actions.className="mt-6 flex justify-end gap-2";
+   const cancel=document.createElement("button");cancel.type="button";cancel.className="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-bold";cancel.textContent="Cancel";
+   const submit=document.createElement("button");submit.type="button";submit.className="rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white";submit.textContent="Continue to Mastodon";
+   actions.append(cancel,submit);panel.append(title,intro,label,input,error,quick,actions);modal.append(panel);document.body.append(modal);
+  }
+  const input=modal.querySelector("#mastodonInstanceDomain"),error=modal.querySelector("#mastodonInstanceError"),submit=modal.querySelector("button.bg-orange-600"),cancel=modal.querySelector("button.border-stone-300");
+  input.value=initial;error.classList.add("hidden");modal.classList.remove("hidden");modal.classList.add("flex");
+  const finish=value=>{modal.classList.add("hidden");modal.classList.remove("flex");submit.removeEventListener("click",onSubmit);cancel.removeEventListener("click",onCancel);modal.removeEventListener("click",onBackdrop);document.removeEventListener("keydown",onKey);resolve(value)};
+  const onCancel=()=>finish(null),onBackdrop=e=>{if(e.target===modal)onCancel()},onKey=e=>{if(e.key==="Escape")onCancel();if(e.key==="Enter"&&modal.classList.contains("flex"))onSubmit()};
+  const onSubmit=()=>{
+   const raw=input.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^@+/,"").split("/")[0].trim();
+   if(!raw||raw.length>253||!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$/i.test(raw)){error.textContent="Enter a valid server domain, for example mastodon.social.";error.classList.remove("hidden");input.focus();return}
+   finish(raw);
+  };
+  submit.addEventListener("click",onSubmit);cancel.addEventListener("click",onCancel);modal.addEventListener("click",onBackdrop);document.addEventListener("keydown",onKey);setTimeout(()=>input.focus(),0);
+ });
+}
+
 async function refresh(){
  const d=await api("/api/social-auth/status");
  if(d.privileged){location.replace("/primary-admin.html");return}
