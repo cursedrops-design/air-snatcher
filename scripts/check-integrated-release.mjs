@@ -56,6 +56,10 @@ const socialAuth=fs.readFileSync("functions/api/social-auth/[[route]].js","utf8"
 const legacyAdmin=fs.readFileSync("admin.html","utf8");
 const quotaDashboard=fs.readFileSync("social-api-usage.html","utf8");
 const connectPage=fs.readFileSync("connect-accounts.html","utf8");
+if(!connectPage.includes('const PROVIDERS=["youtube","twitch","bluesky","mastodon"]')||connectPage.includes('facebook:"Facebook"')||connectPage.includes('instagram:"Instagram"'))throw new Error("Meta Connect options must not appear in the account connection screen.");
+if(!quotaDashboard.includes('{id:"meta",name:"Meta · Facebook + Instagram"')){}else throw new Error("Meta quota controls must be removed from the owner dashboard.");
+const creatorProfile=fs.readFileSync("functions/api/creator-profile/[[route]].js","utf8");
+if(!creatorProfile.includes("reward_social_accounts")||!creatorProfile.includes("'MANUAL' AS connection_type"))throw new Error("Public creator portfolios must display manual social profile links.");
 
 const primaryAdmin=fs.readFileSync("primary-admin.html","utf8");
 const accountApi=fs.readFileSync("functions/api/[[route]].js","utf8");
