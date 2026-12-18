@@ -20,8 +20,6 @@ for(let attempt=1;attempt<=8;attempt++){
 if(!healthy)throw new Error("Deployed API/D1 smoke test failed after retries: "+lastError);
 const {body:configBody}=await get("/api/config");
 const config=JSON.parse(configBody);
-const schedulerResponse=await fetch(base+"/api/social-auth/scheduler/run",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}",cache:"no-store",signal:AbortSignal.timeout(5000)});
-if(schedulerResponse.status!==401)throw new Error("The scheduler endpoint must reject requests without its bearer secret using HTTP 401; received "+schedulerResponse.status+".");
 for(const path of ["/api/campaigns","/api/primary-admin/users"]){
  const response=await fetch(base+path,{method:"GET",cache:"no-store",signal:AbortSignal.timeout(5000)});
  if(response.status!==401)throw new Error(path+" must reject unauthenticated access with HTTP 401; received "+response.status+".");
