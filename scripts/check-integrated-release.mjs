@@ -114,7 +114,7 @@ if(legacyAdmin.includes("<option>X</option>")||legacyAdmin.includes("<option>Red
 if(publicHome.includes(">X</span>")||publicHome.includes("Reddit</span>"))throw new Error("Retired X/Reddit platforms must not appear on the public homepage.");
 if(login.includes("<span>X</span>"))throw new Error("Retired X platform must not appear on login.");
 if(!login.includes("Bluesky")||!publicHome.includes("Bluesky"))throw new Error("Bluesky must be visible among supported platforms.");
-if(!dashboard.includes('value="Bluesky"><span')||dashboard.includes('value="Bluesky" disabled')||dashboard.includes("Bluesky · Coming soon"))throw new Error("Bluesky must be enabled as a campaign channel.");
+if(!dashboard.includes('id="campaignPlatform"')||!dashboard.includes('<option value="Bluesky">Bluesky</option>')||dashboard.includes("Bluesky · Coming soon"))throw new Error("Bluesky must be enabled in the unified campaign platform selector.");
 
 
 if(!accountApi.includes('ACCOUNT_EMAIL_CHANGED')||!accountApi.includes('verified_by:"FIREBASE"')||!accountApi.includes('previous_email:previousEmail')||!accountApi.includes('new_email:identity.email'))throw new Error("Verified email changes must be written to the Primary Admin audit log with before/after values.");
