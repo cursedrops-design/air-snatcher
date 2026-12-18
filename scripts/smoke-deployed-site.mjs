@@ -20,6 +20,12 @@ for(let attempt=1;attempt<=8;attempt++){
 if(!healthy)throw new Error("Deployed API/D1 smoke test failed after retries: "+lastError);
 const {body:configBody}=await get("/api/config");
 const config=JSON.parse(configBody);
+for(const path of ["/api/campaigns","/api/primary-admin/users"]){
+ const response=await fetch(base+path,{method:"GET",cache:"no-store",signal:AbortSignal.timeout(5000)});
+ if(response.status!==401)throw new Error(path+" must reject unauthenticated access with HTTP 401; received "+response.status+".");
+ const body=await response.json().catch(()=>({}));
+ if(!body.error)throw new Error(path+" returned HTTP 401 without a safe authentication error.");
+}
 for(const key of ["apiKey","authDomain","projectId","appId"]){
  if(!config.firebase?.[key])throw new Error("Production Firebase configuration is missing "+key+".");
 }
@@ -27,4 +33,4 @@ for(const page of ["/","/login.html","/dashboard.html","/primary-admin.html","/a
  const {response}=await get(page);
  if(!response.ok)throw new Error(page+" did not return a successful response.");
 }
-console.log("Deployed smoke test passed: public pages, Firebase config and API health with connected D1 are reachable at "+base+".");
+console.log("Deployed smoke test passed: public pages, Firebase config, connected D1 and unauthenticated User/Primary Admin API access controls are verified at "+base+".");
