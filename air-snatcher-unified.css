@@ -1018,3 +1018,74 @@ body.primary-owner-emerald #ownerCampaignReportsList form button {
     animation-duration: .01ms !important;
   }
 }
+
+
+/* AIR SNATCHER — daily-use UX refinement, presentation only.
+   Keeps the established user silver/orange and Primary Owner emerald themes. */
+:root{
+  --as-focus-ring:rgba(241,91,36,.28);
+  --as-control-height:44px;
+  --as-content-gutter:clamp(16px,2.4vw,36px);
+}
+html{scroll-behavior:smooth;scroll-padding-top:82px}
+body{line-height:1.48}
+body :focus-visible{outline:3px solid var(--as-focus-ring)!important;outline-offset:3px}
+body .panel,body .taskcard,body .stat{min-width:0}
+body .panel h2,body .panel h3{line-height:1.25}
+body .panel p{max-width:78ch}
+body input:not([type=checkbox]):not([type=radio]),
+body select,body textarea{min-height:var(--as-control-height);font-size:14px}
+body textarea{line-height:1.55}
+body button,body a{touch-action:manipulation}
+body .navlink,body .owner-nav,body .navbtn{min-height:42px;display:flex;align-items:center}
+body .workspace-nav-shell{width:256px;flex:0 0 256px}
+body .workspace-nav-list{display:grid;gap:5px}
+body .workspace-nav-list .navlink{margin:0}
+body main.flex-1{min-width:0}
+body main.flex-1>header{gap:14px}
+body #workspace,body .owner-content{min-width:0}
+body #workspace>.grid[aria-label="Workspace summary"] .panel{display:flex;flex-direction:column;justify-content:center;gap:5px}
+body #workspace>.grid[aria-label="Workspace summary"] .panel>div:last-child{font-variant-numeric:tabular-nums}
+body #campaignList article,body #ownerCampaignList>article,
+body #ownerCampaignReportsList>article{min-width:0;overflow-wrap:anywhere}
+body table{font-variant-numeric:tabular-nums}
+body .owner-nav-wrap{scrollbar-width:thin}
+body .owner-content section[id],body main section[id]{scroll-margin-top:88px}
+body .owner-content>header{position:relative}
+body .owner-content .panel form label{min-width:0}
+body .owner-content .panel form input,
+body .owner-content .panel form select,
+body .owner-content .panel form textarea{min-width:0}
+body .owner-content .panel button,body main .panel button{min-height:40px}
+body .notification-menu{max-height:min(70vh,620px);overscroll-behavior:contain}
+body .workspace-skip-link{position:fixed;z-index:200;left:12px;top:10px;padding:10px 14px;border-radius:10px;background:#20252b;color:#fff;transform:translateY(-160%);transition:transform .15s}
+body .workspace-skip-link:focus{transform:translateY(0)}
+@media(min-width:1100px){
+  body .workspace-nav-shell{position:sticky;top:0;height:100vh;overflow-y:auto;align-self:flex-start}
+  body main.flex-1>header{padding-top:14px;padding-bottom:14px}
+}
+@media(max-width:900px){
+  body .workspace-nav-shell{width:100%;flex:0 0 auto;min-height:0}
+  body .workspace-nav-list{display:flex;gap:6px;overflow-x:auto;white-space:nowrap;padding-bottom:5px;scrollbar-width:thin}
+  body .workspace-nav-list .navlink{flex:0 0 auto}
+}
+@media(max-width:767px){
+  html{scroll-padding-top:20px}
+  body main.flex-1>header{position:relative;top:auto}
+  body .workspace-nav-shell{position:relative!important;height:auto!important;max-height:none!important}
+  body .workspace-nav-list{padding-bottom:8px}
+  body .workspace-nav-list .navlink{padding:9px 11px}
+  body .owner-nav-wrap{display:flex;gap:6px;overflow-x:auto;white-space:nowrap}
+  body .owner-nav{flex:0 0 auto}
+  body .owner-content .panel{overflow-x:auto}
+  body .owner-content table,body #teamList table,body #userPlanList table{min-width:600px}
+  body #workspace>.grid[aria-label="Workspace summary"] .panel{min-height:92px}
+  body .notification-menu{position:fixed;left:12px;right:12px;top:76px;width:auto;max-width:none}
+}
+@media(hover:hover) and (pointer:fine){
+  body .workspace-nav-list .navlink:hover,body .owner-nav:hover{transform:translateX(2px)}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  body .workspace-nav-list .navlink,body .owner-nav,body .panel{transition:none!important}
+}
