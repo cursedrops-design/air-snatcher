@@ -34,6 +34,9 @@ if(!api.includes("Creator slots cannot be lower than the number of creators alre
 
 
 const page=read("marketplace.html"),owner=read("marketplace-admin.html"),dashboard=read("dashboard.html"),primary=read("primary-admin.html");
+if(!api.includes("CREATE TABLE IF NOT EXISTS creator_profiles")||!api.includes("cp.public_enabled=1")||!api.includes("creator_portfolio_url"))throw new Error("Brand applicant review must link only creators who have enabled a public portfolio.");
+if(!page.includes("/api/creator-profile?id=")||!page.includes("View public AIR SNATCHER portfolio"))throw new Error("Creator applications and brand review must surface public creator portfolios when available.");
+
 if(!page.includes("data-edit-campaign")||!page.includes("Edit campaign details")||!page.includes("Save campaign"))throw new Error("Brand workspace must provide a guided campaign editing flow.");
 if(!page.includes('id="marketDialog"')||!page.includes("function openDialog")||page.includes("prompt(")||page.includes("alert("))throw new Error("Marketplace user workflows must use the guided accessible dialog UI instead of browser prompts or alerts.");
 for(const token of ['id="createForm"','data-apply','data-review-app','data-submit-proof','data-review-sub','/api/marketplace/campaigns','/api/marketplace/mine','/api/marketplace/submissions/']){
