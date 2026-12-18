@@ -175,10 +175,10 @@ function providerConfig(p,env,redirect){
 async function getProfile(provider,access,env,db,instanceUrl=null){
  let r,d;
  if(provider==="youtube"){r=await providerFetch(db,provider,"https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+access}});d=await r.json();const c=d.items?.[0];if(!r.ok||!c)throw new Error("No YouTube channel was returned for this Google account.");return {id:c.id,name:c.snippet?.title||"YouTube channel",username:c.snippet?.customUrl||c.id,url:"https://www.youtube.com/channel/"+c.id};}
- if(provider==="facebook"){r=await providerFetch(db,provider,"https://graph.facebook.com/v27.0/me?fields=id,name",{headers:{Authorization:"Bearer "+access}});d=await r.json();if(!r.ok||!d.id)throw new Error(d.error?.message||"Facebook profile could not be read.");return {id:d.id,name:d.name||"Facebook account",username:d.name||d.id,url:"https://www.facebook.com/"+d.id};}
- if(provider==="instagram"){r=await providerFetch(db,provider,"https://graph.facebook.com/v27.0/me/accounts?fields=id,name,instagram_business_account{id,username}",{headers:{Authorization:"Bearer "+access}});d=await r.json();const page=(d.data||[]).find(x=>x.instagram_business_account?.id);if(!r.ok||!page)throw new Error("No Instagram professional account linked to a Facebook Page was found. Link an Instagram Business or Creator account to a Facebook Page and try again.");const ig=page.instagram_business_account;return {id:ig.id,name:ig.username||"Instagram account",username:ig.username||ig.id,url:ig.username?"https://www.instagram.com/"+ig.username+"/":""};}
- if(provider==="twitch"){r=await providerFetch(db,provider,"https://api.twitch.tv/helix/users",{headers:{Authorization:"Bearer "+access,"Client-Id":env.TWITCH_CLIENT_ID}});d=await r.json();const u=d.data?.[0];if(!r.ok||!u)throw new Error("Twitch profile could not be read.");return {id:u.id,name:u.display_name||u.login,username:u.login,url:"https://www.twitch.tv/"+u.login};}
- if(provider==="mastodon"){if(!instanceUrl)throw new Error("Mastodon server information is missing.");r=await providerFetch(db,provider,instanceUrl+"/api/v1/accounts/verify_credentials",{headers:{Authorization:"Bearer "+access}});d=await r.json();if(!r.ok||!d.id)throw new Error("Mastodon profile could not be verified on the selected server.");const acct=d.acct||d.username||d.id;return {id:instanceUrl+"#"+d.id,name:d.display_name||acct,username:acct,url:d.url||instanceUrl+"/@"+acct.split("@")[0]};}
+ if(provider==="facebook"){r=await providerFetch(db,provider,"https://graph.facebook.com/v27.0/me?fields=id,name",{headers:{Authorization:"Bearer "+access}},1,"oauth_verification");d=await r.json();if(!r.ok||!d.id)throw new Error(d.error?.message||"Facebook profile could not be read.");return {id:d.id,name:d.name||"Facebook account",username:d.name||d.id,url:"https://www.facebook.com/"+d.id};}
+ if(provider==="instagram"){r=await providerFetch(db,provider,"https://graph.facebook.com/v27.0/me/accounts?fields=id,name,instagram_business_account{id,username}",{headers:{Authorization:"Bearer "+access}},1,"oauth_verification");d=await r.json();const page=(d.data||[]).find(x=>x.instagram_business_account?.id);if(!r.ok||!page)throw new Error("No Instagram professional account linked to a Facebook Page was found. Link an Instagram Business or Creator account to a Facebook Page and try again.");const ig=page.instagram_business_account;return {id:ig.id,name:ig.username||"Instagram account",username:ig.username||ig.id,url:ig.username?"https://www.instagram.com/"+ig.username+"/":""};}
+ if(provider==="twitch"){r=await providerFetch(db,provider,"https://api.twitch.tv/helix/users",{headers:{Authorization:"Bearer "+access,"Client-Id":env.TWITCH_CLIENT_ID}},1,"oauth_verification");d=await r.json();const u=d.data?.[0];if(!r.ok||!u)throw new Error("Twitch profile could not be read.");return {id:u.id,name:u.display_name||u.login,username:u.login,url:"https://www.twitch.tv/"+u.login};}
+ if(provider==="mastodon"){if(!instanceUrl)throw new Error("Mastodon server information is missing.");r=await providerFetch(db,provider,instanceUrl+"/api/v1/accounts/verify_credentials",{headers:{Authorization:"Bearer "+access}},1,"oauth_verification");d=await r.json();if(!r.ok||!d.id)throw new Error("Mastodon profile could not be verified on the selected server.");const acct=d.acct||d.username||d.id;return {id:instanceUrl+"#"+d.id,name:d.display_name||acct,username:acct,url:d.url||instanceUrl+"/@"+acct.split("@")[0]};}
  throw new Error("This social provider is not supported.");
 }
 
@@ -198,11 +198,11 @@ async function checkProviderQuota(db,provider){
  }
  return {allowed:true};
 }
-async function providerFetch(db,provider,url,options,quotaUnits=1){
- const quotaKey=quotaProvider(provider),dynamic=["meta","twitch","mastodon"].includes(quotaKey);
+async function providerFetch(db,provider,url,options,quotaUnits=1,purpose="publishing"){
+ const quotaKey=quotaProvider(provider),dynamic=["meta","twitch","mastodon"].includes(quotaKey),oauthVerification=purpose==="oauth_verification";
  if(!Number.isInteger(quotaUnits)||quotaUnits<0||(provider!=="youtube"&&quotaUnits!==1))throw new Error("Invalid provider quota reservation.");
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
- if(!p||Number(p.enabled)!==1)throw new Error("FREE_QUOTA_PAUSED: Provider is disabled until its official rate-limit policy is configured.");
+ if(!p||(Number(p.enabled)!==1&&!(oauthVerification&&dynamic)))throw new Error("FREE_QUOTA_PAUSED: Provider is disabled until its official rate-limit policy is configured.");
  if(!dynamic&&(Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0)))throw new Error("FREE_QUOTA_PAUSED: Verified free quota policy is not configured.");
  const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))throw new Error("FREE_QUOTA_PAUSED: "+pause.pause_reason);
@@ -299,7 +299,7 @@ export async function onRequest({request,env}){
    const form=new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:cfg.redirect,client_id:cfg.id});
    if(cfg.secret)form.set("client_secret",cfg.secret);if(row.code_verifier)form.set("code_verifier",row.code_verifier);
    const headers={"Content-Type":"application/x-www-form-urlencoded"};
-   let tr;if(row.provider==="facebook"||row.provider==="instagram"){const tokenUrl=new URL(cfg.token);for(const [k,v] of form)tokenUrl.searchParams.set(k,v);tr=await fetch(tokenUrl.toString(),{method:"GET"});}else if(row.provider==="mastodon"){tr=await providerFetch(db,"mastodon",cfg.token,{method:"POST",headers,body:form.toString()});}else{tr=await fetch(cfg.token,{method:"POST",headers,body:form.toString()});}const td=await tr.json().catch(()=>({}));
+   let tr;if(row.provider==="facebook"||row.provider==="instagram"){const tokenUrl=new URL(cfg.token);for(const [k,v] of form)tokenUrl.searchParams.set(k,v);tr=await fetch(tokenUrl.toString(),{method:"GET"});}else if(row.provider==="mastodon"){tr=await fetch(cfg.token,{method:"POST",headers,body:form.toString()});}else{tr=await fetch(cfg.token,{method:"POST",headers,body:form.toString()});}const td=await tr.json().catch(()=>({}));
    if(!tr.ok||!td.access_token)return Response.redirect(url.origin+"/connect-accounts.html?error=token",302);
    if(row.provider==="facebook"||row.provider==="instagram"){
     try{const longUrl=new URL("https://graph.facebook.com/v27.0/oauth/access_token");longUrl.searchParams.set("grant_type","fb_exchange_token");longUrl.searchParams.set("client_id",cfg.id);longUrl.searchParams.set("client_secret",cfg.secret);longUrl.searchParams.set("fb_exchange_token",td.access_token);const longResponse=await fetch(longUrl.toString(),{headers:{Accept:"application/json"}}),longToken=await longResponse.json().catch(()=>({}));if(longResponse.ok&&longToken.access_token){td.access_token=longToken.access_token;td.expires_in=longToken.expires_in||td.expires_in;}}catch{}
@@ -318,7 +318,7 @@ export async function onRequest({request,env}){
    let tokenScope=Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"");
    if(row.provider==="facebook"||row.provider==="instagram"){
     try{
-     const permissionResponse=await providerFetch(db,row.provider,"https://graph.facebook.com/v27.0/me/permissions",{headers:{Authorization:"Bearer "+td.access_token,Accept:"application/json"}});
+     const permissionResponse=await providerFetch(db,row.provider,"https://graph.facebook.com/v27.0/me/permissions",{headers:{Authorization:"Bearer "+td.access_token,Accept:"application/json"}},1,"oauth_verification");
      const permissionData=await permissionResponse.json().catch(()=>({}));
      tokenScope=permissionResponse.ok?(permissionData.data||[]).filter(p=>p.status==="granted").map(p=>String(p.permission||"")).filter(Boolean).join(" "):"";
     }catch(error){if(String(error?.message||"").startsWith("FREE_QUOTA_PAUSED:"))throw error;tokenScope="";}
