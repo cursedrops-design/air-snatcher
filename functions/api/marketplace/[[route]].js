@@ -137,8 +137,8 @@ export async function onRequest({request,env}){
    if(!app||app.owner_id!==user.id)return json({error:"Application not found in your campaign workspace."},404);
    if(["DECLINED","COMPLETED"].includes(app.status))return json({error:"This application is already closed."},409);
    
-   const changed=await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM marketplace_campaigns c WHERE c.id=marketplace_applications.campaign_id AND c.owner_id=? AND (?<>'ACCEPTED' OR marketplace_applications.status='ACCEPTED' OR (SELECT COUNT(*) FROM marketplace_applications x WHERE x.campaign_id=c.id AND x.status IN ('ACCEPTED','COMPLETED') AND x.id<>marketplace_applications.id)<c.slots))").bind(status,text(b.note,1000),aid,user.id,status).run();
-   if(!(changed.meta?.changes>0))return json({error:"All creator slots for this campaign are already filled. No application status was changed."},409);
+   const changed=await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM marketplace_campaigns c WHERE c.id=marketplace_applications.campaign_id AND c.owner_id=? AND (?<>'ACCEPTED' OR (c.status<>'CLOSED' AND (marketplace_applications.status='ACCEPTED' OR (SELECT COUNT(*) FROM marketplace_applications x WHERE x.campaign_id=c.id AND x.status IN ('ACCEPTED','COMPLETED') AND x.id<>marketplace_applications.id)<c.slots))))").bind(status,text(b.note,1000),aid,user.id,status).run();
+   if(!(changed.meta?.changes>0))return json({error:"Campaign is closed or all creator slots are filled. No application status was changed."},409);
    return json({application:await db.prepare("SELECT * FROM marketplace_applications WHERE id=?").bind(aid).first()});
   }
   const submissionCreate=route.match(/^applications\/([a-f0-9-]+)\/submissions$/i);
