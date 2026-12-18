@@ -335,3 +335,39 @@ body.staff-gold .owner-content textarea{
  body.primary-owner-emerald .owner-sidebar{background:linear-gradient(110deg,#064e3b,#022c22)!important}
  body.staff-gold .owner-sidebar{background:linear-gradient(110deg,#302416,#120f0a)!important}
 }
+
+
+/* User workspace navigation — persistent desktop rail and compact mobile navigation. */
+body .workspace-nav-shell{
+  position:sticky;top:0;align-self:flex-start;height:100vh;min-height:100vh;
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  border-right-color:#e4e7eb!important;background:#fff!important;
+}
+body .workspace-nav-shell>a:first-child{padding:8px 8px 16px;border-bottom:1px solid #edf0f2}
+body .workspace-nav-list{display:flex;flex-direction:column;gap:4px}
+body .workspace-nav-list .navlink{border-radius:11px;padding:10px 12px;font-weight:650;transition:background .15s,color .15s,transform .15s}
+body .workspace-nav-list .navlink:hover{transform:translateX(2px)}
+body .workspace-nav-list .navlink:focus-visible,
+body main button:focus-visible,body main a:focus-visible,
+body main input:focus-visible,body main select:focus-visible,body main textarea:focus-visible{
+  outline:3px solid #f08a54!important;outline-offset:2px!important;
+}
+body .workspace-skip-link{position:fixed;left:12px;top:10px;z-index:2000;transform:translateY(-160%);
+  padding:10px 14px;border-radius:10px;background:#202b35;color:#fff;font-weight:750}
+body .workspace-skip-link:focus{transform:translateY(0)}
+body #mainContent{scroll-margin-top:18px}
+@media(max-width:767px){
+  body .workspace-nav-shell{height:auto;min-height:0;max-height:38vh;overflow-y:auto;z-index:35;
+    padding:12px 14px!important;border-right:0!important;border-bottom:1px solid #dfe4e8;
+    box-shadow:0 8px 20px rgba(25,35,45,.06)}
+  body .workspace-nav-shell>a:first-child{margin-bottom:10px!important;padding:4px 4px 10px}
+  body .workspace-nav-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  body .workspace-nav-list .navlink{min-height:40px;padding:9px 10px;font-size:13px}
+  body main.flex-1{padding:18px 14px!important}
+  body main.flex-1>header{margin-bottom:18px!important}
+}
+@media(max-width:390px){
+  body .workspace-nav-shell{max-height:42vh}
+  body .workspace-nav-list .navlink{font-size:12px;padding:8px}
+}
+@media(prefers-reduced-motion:reduce){body .workspace-nav-list .navlink{transition:none}}
