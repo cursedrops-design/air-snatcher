@@ -43,7 +43,7 @@ if(!userRewards.includes('id="proofUrl"')||!ownerRewards.includes("Open creator 
 if(/<option>X<\/option>|<option>Reddit<\/option>/.test(ownerRewards))throw new Error("Retired X/Reddit options must not be offered for new reward tasks.");
 if(/DROP\s+TABLE|DELETE\s+FROM\s+users/i.test(rewards))throw new Error("Destructive user-data SQL detected in rewards API.");
 if(!userRewards.includes('id="socialProfileForm"')||!userRewards.includes("data-edit-profile")||!rewards.includes("ON CONFLICT(user_id,platform) DO UPDATE")||!rewards.includes('Add your public "+task.platform+" profile link') )throw new Error("Creator Hub must save manual social profile links for campaign proof.");
-if(!socialAuth.includes('const PROVIDERS=["youtube","twitch","bluesky","mastodon"]')||!socialAuth.includes("Facebook and Instagram integrations are no longer supported")||socialAuth.includes("META_APP_ID"))throw new Error("Meta OAuth must be retired from the account connection backend.");
+if(!social.includes('const PROVIDERS=["youtube","twitch","bluesky","mastodon"]')||!social.includes("Facebook and Instagram integrations are no longer supported")||social.includes("META_APP_ID"))throw new Error("Meta OAuth must be retired from the account connection backend.");
 const schema=fs.readFileSync("schema.sql","utf8");
 if(schema.includes("\\n"))throw new Error("D1 schema contains escaped newline text.");
 const schemaTest=spawnSync("python3",["-c","import sqlite3,sys; s=sys.stdin.read(); db=sqlite3.connect(':memory:'); db.executescript(s); db.executescript(s); cols={r[1] for r in db.execute('PRAGMA table_info(users)')}; assert {'id','email','password_hash','plan_key','role','status'} <= cols"],{input:schema,encoding:"utf8"});
