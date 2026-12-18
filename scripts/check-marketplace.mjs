@@ -26,6 +26,7 @@ for(const token of ["marketplace_campaigns","marketplace_applications","marketpl
   if(!api.includes(token))throw new Error("Marketplace API missing required security/workflow element: "+token);
 if(api.includes("u.email AS creator_email"))throw new Error("Brand applicant views must not expose creator account email addresses.");
 }
+if(!api.includes("const status=Number.isInteger(e.status)?e.status:500;")||api.includes('return json({error:e.message||"Marketplace request failed."},e.status||500)'))throw new Error("Marketplace API must not expose raw internal error messages.");
 const page=read("marketplace.html"),owner=read("marketplace-admin.html"),dashboard=read("dashboard.html"),primary=read("primary-admin.html");
 for(const token of ['id="createForm"','data-apply','data-review-app','data-submit-proof','data-review-sub','/api/marketplace/campaigns','/api/marketplace/mine','/api/marketplace/submissions/']){
   if(!page.includes(token))throw new Error("Creator marketplace UI missing required workflow element: "+token);
