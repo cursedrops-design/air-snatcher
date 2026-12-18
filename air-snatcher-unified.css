@@ -518,3 +518,81 @@ body #campaignContentPlannerRows>div{
   body #campaignStatusSummary{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   body #campaignList article{padding:13px!important}
 }
+
+
+/* Primary Super Admin command deck — presentation and navigation clarity. */
+body.primary-owner-emerald .owner-content{max-width:1540px;padding-top:32px;padding-bottom:56px}
+body.primary-owner-emerald .owner-content>header{
+  padding:0 0 18px;border-bottom:1px solid #e4e9e5;
+  align-items:flex-end!important
+}
+body.primary-owner-emerald .owner-content>header h1{
+  color:#183c30;letter-spacing:-.045em;font-size:clamp(25px,3vw,34px)
+}
+body.primary-owner-emerald .owner-content>header .muted{color:#77847c}
+body.primary-owner-emerald .owner-nav-wrap{display:flex;flex-direction:column;gap:4px}
+body.primary-owner-emerald .owner-nav{
+  position:relative;border:1px solid transparent;border-radius:11px;
+  transition:background .16s,border-color .16s,transform .16s,color .16s
+}
+body.primary-owner-emerald .owner-nav:hover,
+body.primary-owner-emerald .owner-nav:focus-visible{
+  background:linear-gradient(100deg,#e9f5ee,#f7faf7)!important;
+  border-color:#cfe2d5;transform:translateX(2px)
+}
+body.primary-owner-emerald .owner-hero{
+  padding:clamp(20px,2.5vw,30px);border-radius:22px;
+  box-shadow:0 18px 42px #073b2b1c, inset 0 1px #ffffff24
+}
+body.primary-owner-emerald .owner-metric{
+  min-height:132px;border-radius:15px;
+  box-shadow:0 8px 20px #001b141a,inset 0 1px #fff
+}
+body.primary-owner-emerald .owner-content .panel{
+  border-color:#e2e8e3!important;border-radius:17px!important;
+  box-shadow:0 7px 22px #173c2a0a!important
+}
+body.primary-owner-emerald .owner-content .panel h2{
+  color:#243b30;letter-spacing:-.025em
+}
+body.primary-owner-emerald .owner-content input:not([type=checkbox]):not([type=radio]),
+body.primary-owner-emerald .owner-content select,
+body.primary-owner-emerald .owner-content textarea{
+  min-height:42px;border-color:#d9e1da;background:#fff;
+  transition:border-color .15s,box-shadow .15s
+}
+body.primary-owner-emerald .owner-content input:focus,
+body.primary-owner-emerald .owner-content select:focus,
+body.primary-owner-emerald .owner-content textarea:focus{
+  border-color:#4b9a70;box-shadow:0 0 0 3px #16834a18;outline:0
+}
+body.primary-owner-emerald .owner-content button.primary{
+  background:linear-gradient(120deg,#075b40,#0b8059)!important;
+  border:1px solid #0b694b;box-shadow:0 5px 13px #075b4020;
+  transition:transform .15s,box-shadow .15s
+}
+body.primary-owner-emerald .owner-content button.primary:hover{
+  transform:translateY(-1px);box-shadow:0 8px 17px #075b4029
+}
+body.primary-owner-emerald .owner-content table{
+  border-collapse:separate;border-spacing:0;overflow:hidden;border-radius:12px
+}
+body.primary-owner-emerald .owner-content th{
+  background:#f3f7f3;color:#58695e;font-size:10px;
+  letter-spacing:.07em;text-transform:uppercase
+}
+body.primary-owner-emerald .owner-content td,
+body.primary-owner-emerald .owner-content th{border-color:#e7ece7}
+body.primary-owner-emerald .owner-content section[id]{
+  scroll-margin-top:22px
+}
+@media(max-width:760px){
+  body.primary-owner-emerald .owner-content{padding:18px 12px 38px}
+  body.primary-owner-emerald .owner-nav-wrap{
+    display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,auto);
+    grid-auto-columns:max-content;overflow-x:auto;gap:5px;padding-bottom:8px
+  }
+  body.primary-owner-emerald .owner-nav{font-size:12px;padding:9px 10px}
+  body.primary-owner-emerald .owner-content>header{align-items:flex-start!important}
+  body.primary-owner-emerald .owner-metrics{gap:9px}
+}
