@@ -32,6 +32,8 @@ jobs:
         run: |
           node --check 'functions/api/[[route]].js'
           node --check 'functions/api/social-auth/[[route]].js'
+          node --check 'functions/api/rewards/[[route]].js'
+          node --check 'functions/api/creator-profile/[[route]].js'
       - name: Check social account page module syntax
         run: |
           python3 - <<'PY'
