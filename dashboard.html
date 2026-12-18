@@ -227,15 +227,15 @@ function showWorkspacePage(page,keepCampaignWorkspace=false){
  const navLinks=[...document.querySelectorAll("aside nav .navlink[href^='#']")];
  navLinks.forEach(link=>{const active=link.getAttribute("href")==="#"+page;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current")});
  const header=document.querySelector("main>header h1");
- const descriptions={overview:["Overview","Your workspace at a glance."],campaigns:["Campaigns","Create, manage and measure your marketing campaigns."],account:["Account settings","Manage your profile and sign-in details."],plans:["VIP Plans","Explore membership tiers for your business workspace."]};
+ const descriptions={overview:["Overview","Your workspace at a glance."],campaigns:["Campaigns","Create, manage and measure your marketing campaigns."],advancedAnalytics:["Analytics","Review verified publishing and account performance."],account:["Account settings","Manage your profile and sign-in details."],plans:["VIP Plans","Explore membership tiers for your business workspace."]};
  if(header&&descriptions[page])header.textContent=descriptions[page][0];
  const subtitle=document.querySelector("main>header p");
  if(subtitle&&descriptions[page])subtitle.textContent=descriptions[page][1];
  if(page==="overview")overviewParts.forEach(el=>el.classList.remove("hidden"));
- if(page==="campaigns"){$("campaigns").classList.remove("hidden");if(keepCampaignWorkspace&&activeCampaign)$("taskPanel").classList.remove("hidden")}
+ if(page==="campaigns"||page==="advancedAnalytics"){$("campaigns").classList.remove("hidden");if(keepCampaignWorkspace&&activeCampaign)$("taskPanel").classList.remove("hidden");if(page==="advancedAnalytics")requestAnimationFrame(()=> $("advancedAnalytics")?.scrollIntoView({behavior:"smooth",block:"start"}))}
  if(page==="account")accountParts.forEach(el=>el.classList.remove("hidden")); if(page==="plans")planParts.forEach(el=>el.classList.remove("hidden"));
 }
-function syncWorkspaceRoute(){const page=(location.hash||"#overview").slice(1);showWorkspacePage(["overview","campaigns","account","plans"].includes(page)?page:"overview",false)}
+function syncWorkspaceRoute(){const page=(location.hash||"#overview").slice(1);showWorkspacePage(["overview","campaigns","advancedAnalytics","account","plans"].includes(page)?page:"overview",false)}
 window.addEventListener("hashchange",syncWorkspaceRoute);
 window.addEventListener("popstate",syncWorkspaceRoute);
 const ownerView=new URLSearchParams(location.search).get("owner_view")==="1";let auth,activeCampaign=null;
