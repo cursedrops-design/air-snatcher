@@ -2,6 +2,7 @@ const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:
 const id=()=>crypto.randomUUID();
 const text=(v,max=2000)=>String(v??"").trim().slice(0,max);
 const validHttps=value=>{try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password&&u.hostname.includes(".")}catch{return false}};
+const validDate=value=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(String(value||"")))return false;const d=new Date(String(value)+"T00:00:00.000Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value};
 const platforms=new Set(["YouTube","TikTok","Instagram","Facebook","Twitch","X","Reddit","Bluesky","Mastodon","Other"]);
 const statuses=new Set(["OPEN","PAUSED","CLOSED"]);
 let marketplaceSchemaReady=false;
@@ -71,7 +72,7 @@ export async function onRequest({request,env}){
   if(route==="campaigns"&&request.method==="GET"){
    const q=text(new URL(request.url).searchParams.get("q"),100);
    const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) AND (?='' OR c.title LIKE ? OR c.brand_name LIKE ? OR c.description LIKE ? OR c.requirements LIKE ?) ORDER BY c.created_at DESC LIMIT 100").bind(user.id,q,"%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%").all();
-   const campaigns=(rows.results||[]).map(safeCampaign);
+   const campaigns=(rows.results||[]).map(({owner_id,...row})=>safeCampaign(row));
    return json({campaigns});
   }
   if(route==="mine"&&request.method==="GET"){
@@ -88,7 +89,7 @@ export async function onRequest({request,env}){
    const type=["PAID","GIFTED","COMMISSION","NEGOTIABLE"].includes(b.compensation_type)?b.compensation_type:"PAID";
    const amount=Number(b.compensation_amount||0),slots=Number(b.slots||1),currency=text(b.currency||"USD",3).toUpperCase(),deadline=b.deadline?text(b.deadline,10):null;
    if(title.length<4||description.length<20||!ps.length||ps.some(p=>!platforms.has(p))||!ds.length||ds.some(d=>d.length<2)||!Number.isFinite(amount)||amount<0||amount>10000000||(type==="PAID"&&amount<=0)||!Number.isInteger(slots)||slots<1||slots>10000||!/^[A-Z]{3}$/.test(currency))return json({error:"Please complete the title, description, platforms, deliverables, compensation and creator slots correctly."},400);
-   if(deadline&&!/^\d{4}-\d{2}-\d{2}$/.test(deadline))return json({error:"Choose a valid application deadline."},400);
+   if(deadline&&!validDate(deadline))return json({error:"Choose a real calendar date for the application deadline."},400);
    const cid=id();
    await db.prepare("INSERT INTO marketplace_campaigns (id,owner_id,title,brand_name,description,platforms_json,deliverables_json,compensation_type,compensation_amount,currency,slots,deadline,requirements,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN')").bind(cid,user.id,title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements).run();
    const row=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first();
@@ -130,8 +131,9 @@ export async function onRequest({request,env}){
    const app=await db.prepare("SELECT a.id,a.status,c.owner_id,c.slots FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
    if(!app||app.owner_id!==user.id)return json({error:"Application not found in your campaign workspace."},404);
    if(["DECLINED","COMPLETED"].includes(app.status))return json({error:"This application is already closed."},409);
-   if(status==="ACCEPTED"){const accepted=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=(SELECT campaign_id FROM marketplace_applications WHERE id=?) AND status IN ('ACCEPTED','COMPLETED') AND id<>?").bind(aid,aid).first();if(Number(accepted?.n||0)>=Number(app.slots||1))return json({error:"All creator slots for this campaign are already filled."},409);}
-   await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,text(b.note,1000),aid).run();
+   
+   const changed=await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM marketplace_campaigns c WHERE c.id=marketplace_applications.campaign_id AND c.owner_id=? AND (?<>'ACCEPTED' OR marketplace_applications.status='ACCEPTED' OR (SELECT COUNT(*) FROM marketplace_applications x WHERE x.campaign_id=c.id AND x.status IN ('ACCEPTED','COMPLETED') AND x.id<>marketplace_applications.id)<c.slots))").bind(status,text(b.note,1000),aid,user.id,status).run();
+   if(!(changed.meta?.changes>0))return json({error:"All creator slots for this campaign are already filled. No application status was changed."},409);
    return json({application:await db.prepare("SELECT * FROM marketplace_applications WHERE id=?").bind(aid).first()});
   }
   const submissionCreate=route.match(/^applications\/([a-f0-9-]+)\/submissions$/i);
