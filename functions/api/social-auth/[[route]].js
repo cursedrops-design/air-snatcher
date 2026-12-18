@@ -116,7 +116,7 @@ async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_usage (provider TEXT NOT NULL,window_type TEXT NOT NULL,window_key TEXT NOT NULL,used_units INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(provider,window_type,window_key))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_provider_pauses (provider TEXT PRIMARY KEY,paused_until INTEGER,pause_reason TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_rate_limit_state (provider TEXT PRIMARY KEY,remaining INTEGER NOT NULL,limit_value INTEGER,reset_at INTEGER,signal TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
- for(const p of ["youtube","meta","twitch","bluesky","mastodon"]) await db.prepare("INSERT OR IGNORE INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit) VALUES (?,0,0,0)").bind(p).run();
+ for(const p of ["youtube","twitch","bluesky","mastodon"]) await db.prepare("INSERT OR IGNORE INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit) VALUES (?,0,0,0)").bind(p).run();
  // Apply the official YouTube daily allocation once only; a later owner pause must never be overridden.
  await db.prepare("CREATE TABLE IF NOT EXISTS social_api_quota_bootstrap (provider TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  const ytBootstrap=await db.prepare("INSERT OR IGNORE INTO social_api_quota_bootstrap(provider) VALUES ('youtube')").run();
@@ -267,15 +267,7 @@ async function providerFetch(db,provider,url,options,quotaUnits=1,purpose="publi
  let reset=resetRaw===null?null:Number(resetRaw);
  if(resetRaw&&(!Number.isFinite(reset)||reset<=0)){const parsed=Date.parse(resetRaw);reset=Number.isFinite(parsed)?Math.floor(parsed/1000):null;}
  if(dynamic){
-  if(quotaKey==="meta"){
-   const appUsage=response.headers.get("X-App-Usage"),businessUsage=response.headers.get("X-Business-Use-Case-Usage");
-   let peak=-1;
-   const inspectUsage=value=>{if(!value||typeof value!=="object")return;if(!Array.isArray(value)&&(Object.hasOwn(value,"call_count")||Object.hasOwn(value,"total_time")||Object.hasOwn(value,"total_cputime"))){for(const key of ["call_count","total_time","total_cputime"]){const n=Number(value[key]);if(Number.isFinite(n))peak=Math.max(peak,n);}}for(const child of Object.values(value))if(child&&typeof child==="object")inspectUsage(child);};
-   for(const raw of [appUsage,businessUsage])if(raw){try{inspectUsage(JSON.parse(raw));}catch{}}
-   if(peak<0){pauseUntil=null;pauseReason="Meta did not return an official usage/reset signal. Paused until a verifiable Meta usage signal is available.";}
-   else if(peak>=90){pauseUntil=null;pauseReason="Meta usage reached the 90% safety threshold. Paused until official usage is verified below the threshold.";}
-   else await db.prepare("UPDATE social_api_rate_limit_state SET remaining=1,limit_value=100,reset_at=NULL,signal='meta_usage_percent',updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(quotaKey).run();
-  }else if(remaining!==null&&Number.isFinite(remaining)&&reset!==null&&Number.isFinite(reset)){
+  if(remaining!==null&&Number.isFinite(remaining)&&reset!==null&&Number.isFinite(reset)){
    await db.prepare("UPDATE social_api_rate_limit_state SET remaining=?,limit_value=?,reset_at=?,signal='official_rate_limit_headers',updated_at=CURRENT_TIMESTAMP WHERE provider=?").bind(Math.max(0,Math.floor(remaining)),response.headers.get("Ratelimit-Limit")||response.headers.get("X-RateLimit-Limit")?Number(response.headers.get("Ratelimit-Limit")||response.headers.get("X-RateLimit-Limit")):null,reset,quotaKey).run();
    if(remaining<=0){pauseUntil=reset>now?Math.min(reset,now+2592000):null;pauseReason="Provider rate-limit remaining reached zero. "+(pauseUntil?"Paused until the official reset time.":"Paused because reset time is not confirmed.");}
   }else{
