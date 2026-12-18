@@ -1,5 +1,5 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
-const platforms=["YouTube","Facebook","Instagram","Bluesky","Twitch","Mastodon"];
+const platforms=["YouTube","Bluesky","Twitch","Mastodon"];
 const categories=["FOLLOW","LIKE","COMMENT","SHARE","SUBSCRIBE"];
 const now=()=>new Date().toISOString();
 const id=()=>crypto.randomUUID();
@@ -292,7 +292,7 @@ export async function onRequest({request,env}){
   }
   if(route==="wallet"&&request.method==="GET")return json(await wallet(db,user.id));
   if(route==="accounts"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT a.id,CASE a.provider WHEN 'youtube' THEN 'YouTube' WHEN 'facebook' THEN 'Facebook' WHEN 'instagram' THEN 'Instagram' WHEN 'twitch' THEN 'Twitch' WHEN 'mastodon' THEN 'Mastodon' ELSE a.provider END AS platform,COALESCE(NULLIF(a.username,''),NULLIF(a.display_name,''),a.provider_user_id) AS handle,a.profile_url,a.connected_at AS created_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','mastodon','bluesky') ORDER BY a.connected_at DESC").bind(user.id).all();
+   const rows=await db.prepare("SELECT a.id,CASE a.provider WHEN 'youtube' THEN 'YouTube' WHEN 'facebook' THEN 'Facebook' WHEN 'instagram' THEN 'Instagram' WHEN 'twitch' THEN 'Twitch' WHEN 'mastodon' THEN 'Mastodon' ELSE a.provider END AS platform,COALESCE(NULLIF(a.username,''),NULLIF(a.display_name,''),a.provider_user_id) AS handle,a.profile_url,a.connected_at AS created_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','twitch','mastodon','bluesky') ORDER BY a.connected_at DESC").bind(user.id).all();
    return json({accounts:rows.results||[],platforms,manage_url:"/connect-accounts.html?manage=1"});
   }
   if(route==="accounts"&&request.method==="POST"){
