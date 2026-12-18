@@ -189,7 +189,8 @@ function nextPacificMidnight(){const d=new Date(),parts=new Intl.DateTimeFormat(
 async function checkProviderQuota(db,provider){
  const quotaKey=quotaProvider(provider);
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
- if(!p||Number(p.enabled)!==1||Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0))return {allowed:false,reason:"Verified free quota policy is not configured. This platform is paused to prevent paid usage."};
+ const dynamic=["meta","twitch","mastodon"].includes(quotaKey);
+ if(!p||Number(p.enabled)!==1||(!dynamic&&(Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0))))return {allowed:false,reason:"Verified free quota policy is not configured. This platform is paused to prevent paid usage."};
  const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))return {allowed:false,reason:pause.pause_reason};
  const keys=quotaKeys(provider);
