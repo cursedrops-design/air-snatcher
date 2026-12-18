@@ -1,5 +1,5 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
-const platforms=["YouTube","Bluesky","Twitch","Mastodon"];
+const platforms=["YouTube","Facebook","Instagram","TikTok","X","Reddit","Bluesky","Twitch","Mastodon"];
 const categories=["FOLLOW","LIKE","COMMENT","SHARE","SUBSCRIBE"];
 const now=()=>new Date().toISOString();
 const id=()=>crypto.randomUUID();
@@ -94,9 +94,10 @@ async function ownerAllowed(db,userId){const row=await db.prepare("SELECT user_i
 function safeDestination(platform,value){
  let u;try{u=new URL(value)}catch{return false}
  if(u.protocol!=="https:"||u.username||u.password)return false;
- const hosts={YouTube:["youtube.com","youtu.be"],Facebook:["facebook.com","fb.com"],Instagram:["instagram.com"],Bluesky:["bsky.app"],Twitch:["twitch.tv"]};
+ const hosts={YouTube:["youtube.com","youtu.be"],Facebook:["facebook.com","fb.com"],Instagram:["instagram.com"],TikTok:["tiktok.com"],X:["x.com","twitter.com"],Reddit:["reddit.com"],Bluesky:["bsky.app"],Twitch:["twitch.tv"],Mastodon:[]};
+ const host=u.hostname.toLowerCase();if(!host.includes(".")||host==="localhost"||host.endsWith(".local")||host.endsWith(".internal")||/^\d{1,3}(\.\d{1,3}){3}$/.test(host))return false;
  if(platform==="Mastodon")return true;
- return (hosts[platform]||[]).some(h=>u.hostname===h||u.hostname.endsWith("."+h));
+ return (hosts[platform]||[]).some(h=>host===h||host.endsWith("."+h));
 }
 async function wallet(db,userId){
  await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(userId).run();
@@ -134,7 +135,7 @@ export async function onRequest({request,env}){
     db.prepare("SELECT headline,bio,niche,portfolio_url,website_url,public_enabled,leaderboard_opt_in,show_social_accounts,verification_status,updated_at FROM creator_profiles WHERE user_id=?").bind(user.id).first(),
     db.prepare("SELECT total_earned FROM coin_wallets WHERE user_id=?").bind(user.id).first(),
     db.prepare("SELECT COUNT(*) AS total FROM reward_submissions WHERE user_id=? AND status='VALID'").bind(user.id).first(),
-    db.prepare("SELECT COUNT(*) AS total FROM social_accounts WHERE user_id=?").bind(user.id).first()
+    db.prepare("SELECT (SELECT COUNT(*) FROM social_accounts WHERE user_id=?)+(SELECT COUNT(*) FROM reward_social_accounts WHERE user_id=?) AS total").bind(user.id,user.id).first()
    ]);
    return json({profile,stats:{total_earned:Number(earned?.total_earned||0),verified_tasks:Number(completed?.total||0),connected_accounts:Number(accounts?.total||0)}});
   }
@@ -156,7 +157,7 @@ export async function onRequest({request,env}){
   if(publicCreator&&request.method==="GET"){
    const creator=await db.prepare("SELECT p.user_id,u.display_name,p.headline,p.bio,p.niche,p.portfolio_url,p.website_url,p.show_social_accounts,p.verification_status,COALESCE(w.total_earned,0) AS total_earned,(SELECT COUNT(*) FROM reward_submissions s WHERE s.user_id=p.user_id AND s.status='VALID') AS verified_tasks FROM creator_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN coin_wallets w ON w.user_id=p.user_id WHERE p.user_id=? AND p.public_enabled=1 AND u.status='ACTIVE' AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(publicCreator[1]).first();
    if(!creator)return json({error:"Public creator profile not found."},404);
-   const accounts=Number(creator.show_social_accounts)!==0?await db.prepare("SELECT provider,username,display_name,profile_url FROM social_accounts WHERE user_id=? ORDER BY connected_at DESC LIMIT 10").bind(publicCreator[1]).all():{results:[]};
+   const accounts=Number(creator.show_social_accounts)!==0?await db.prepare("SELECT platform,handle AS username,handle AS display_name,profile_url,'MANUAL' AS connection_type FROM reward_social_accounts WHERE user_id=? UNION ALL SELECT CASE provider WHEN 'youtube' THEN 'YouTube' WHEN 'facebook' THEN 'Facebook' WHEN 'instagram' THEN 'Instagram' WHEN 'twitch' THEN 'Twitch' WHEN 'bluesky' THEN 'Bluesky' WHEN 'mastodon' THEN 'Mastodon' ELSE provider END AS platform,username,display_name,profile_url,'OAUTH' AS connection_type FROM social_accounts WHERE user_id=? ORDER BY platform LIMIT 20").bind(publicCreator[1],publicCreator[1]).all():{results:[]};
    return json({creator,accounts:accounts.results||[]});
   }
   if(route==="leaderboard"&&request.method==="GET"){
@@ -292,19 +293,28 @@ export async function onRequest({request,env}){
   }
   if(route==="wallet"&&request.method==="GET")return json(await wallet(db,user.id));
   if(route==="accounts"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT a.id,CASE a.provider WHEN 'youtube' THEN 'YouTube' WHEN 'facebook' THEN 'Facebook' WHEN 'instagram' THEN 'Instagram' WHEN 'twitch' THEN 'Twitch' WHEN 'mastodon' THEN 'Mastodon' ELSE a.provider END AS platform,COALESCE(NULLIF(a.username,''),NULLIF(a.display_name,''),a.provider_user_id) AS handle,a.profile_url,a.connected_at AS created_at FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','twitch','mastodon','bluesky') ORDER BY a.connected_at DESC").bind(user.id).all();
-   return json({accounts:rows.results||[],platforms,manage_url:"/connect-accounts.html?manage=1"});
+   const [oauthRows,manualRows]=await Promise.all([
+    db.prepare("SELECT a.id,CASE a.provider WHEN 'youtube' THEN 'YouTube' WHEN 'twitch' THEN 'Twitch' WHEN 'mastodon' THEN 'Mastodon' WHEN 'bluesky' THEN 'Bluesky' ELSE a.provider END AS platform,COALESCE(NULLIF(a.username,''),NULLIF(a.display_name,''),a.provider_user_id) AS handle,a.profile_url,a.connected_at AS created_at,'OAUTH' AS connection_type FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','twitch','mastodon','bluesky') ORDER BY a.connected_at DESC").bind(user.id).all(),
+    db.prepare("SELECT id,platform,handle,profile_url,created_at,'MANUAL' AS connection_type FROM reward_social_accounts WHERE user_id=? ORDER BY platform").bind(user.id).all()
+   ]);
+   return json({accounts:[...(oauthRows.results||[]),...(manualRows.results||[])],platforms,manage_url:"/connect-accounts.html?manage=1"});
   }
   if(route==="accounts"&&request.method==="POST"){
    const b=await request.json().catch(()=>null),platform=safeText(b?.platform,20),handle=safeText(b?.handle,100),profile=safeText(b?.profile_url,500);
-   return json({error:"Social accounts are securely connected through the official OAuth flow. Open My accounts → Connect platform."},409);
+   if(!platforms.includes(platform)||!handle||handle.length>100||!safeDestination(platform,profile))return json({error:"Choose a supported platform and enter its public HTTPS profile URL and handle."},400);
+   await db.prepare("INSERT INTO reward_social_accounts(id,user_id,platform,handle,profile_url,status) VALUES (?,?,?,?,?,'MANUAL') ON CONFLICT(user_id,platform) DO UPDATE SET handle=excluded.handle,profile_url=excluded.profile_url,status='MANUAL',updated_at=CURRENT_TIMESTAMP").bind(id(),user.id,platform,handle,profile).run();
+   return json({success:true,message:"Public profile link saved.",platform,handle,profile_url:profile},201);
   }
   if(route==="accounts"&&request.method==="DELETE"){
-   return json({error:"Disconnect this platform from My accounts → Manage social accounts so the OAuth token and connection are removed together."},409);
+   const b=await request.json().catch(()=>null),accountId=safeText(b?.account_id,80);
+   if(!accountId)return json({error:"Profile link ID is required."},400);
+   const result=await db.prepare("DELETE FROM reward_social_accounts WHERE id=? AND user_id=?").bind(accountId,user.id).run();
+   if(!(result.meta?.changes>0))return json({error:"Manual profile link not found."},404);
+   return json({success:true,deleted:true});
   }
   if(route==="tasks"&&request.method==="GET"){
    const today=new Date().toISOString().slice(0,10);
-   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,COALESCE(t.quantity,1) AS quantity,(SELECT COUNT(*) FROM reward_submissions qs WHERE qs.task_id=t.id AND qs.status!='INVALID' AND qs.session_state!='EXPIRED') AS quantity_used,c.id AS campaign_id,c.name AS campaign_name,c.objective AS campaign_objective,c.tier AS campaign_tier,CASE WHEN s.id IS NULL THEN 'AVAILABLE' WHEN s.session_state='EXPIRED' THEN 'EXPIRED' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at,s.session_state,CASE WHEN t.campaign_id IS NULL THEN NULL ELSE MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) END AS campaign_budget_available FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=t.campaign_id LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 AND lower(t.platform) IN ('youtube','facebook','instagram','bluesky','twitch','mastodon') AND EXISTS (SELECT 1 FROM social_accounts sa JOIN social_oauth_tokens st ON st.account_id=sa.id WHERE sa.user_id=? AND lower(sa.provider)=lower(t.platform)) AND (s.id IS NOT NULL OR (SELECT COUNT(*) FROM reward_submissions qs WHERE qs.task_id=t.id AND qs.status!='INVALID' AND qs.session_state!='EXPIRED')<COALESCE(t.quantity,1)) AND (t.campaign_id IS NULL OR (c.status='ACTIVE' AND (c.start_date IS NULL OR c.start_date<=?) AND (c.end_date IS NULL OR c.end_date>=?) AND (s.id IS NOT NULL OR COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)>=t.reward_coins))) ORDER BY t.created_at DESC").bind(user.id,user.id,today,today).all();
+   const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,COALESCE(t.quantity,1) AS quantity,(SELECT COUNT(*) FROM reward_submissions qs WHERE qs.task_id=t.id AND qs.status!='INVALID' AND qs.session_state!='EXPIRED') AS quantity_used,c.id AS campaign_id,c.name AS campaign_name,c.objective AS campaign_objective,c.tier AS campaign_tier,CASE WHEN s.id IS NULL THEN 'AVAILABLE' WHEN s.session_state='EXPIRED' THEN 'EXPIRED' ELSE s.status END AS user_status,s.id AS submission_id,s.ready_at,s.submitted_at,s.session_state,CASE WHEN t.campaign_id IS NULL THEN NULL ELSE MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) END AS campaign_budget_available FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=t.campaign_id LEFT JOIN reward_submissions s ON s.task_id=t.id AND s.user_id=? WHERE t.active=1 AND lower(t.platform) IN ('youtube','facebook','instagram','tiktok','x','reddit','bluesky','twitch','mastodon') AND (s.id IS NOT NULL OR (SELECT COUNT(*) FROM reward_submissions qs WHERE qs.task_id=t.id AND qs.status!='INVALID' AND qs.session_state!='EXPIRED')<COALESCE(t.quantity,1)) AND (t.campaign_id IS NULL OR (c.status='ACTIVE' AND (c.start_date IS NULL OR c.start_date<=?) AND (c.end_date IS NULL OR c.end_date>=?) AND (s.id IS NOT NULL OR COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)>=t.reward_coins))) ORDER BY t.created_at DESC").bind(user.id,today,today).all();
    const settings=await db.prepare("SELECT category,display_name,active,default_timer_seconds FROM reward_category_settings").all();
    return json({tasks:rows.results||[],categories:settings.results||[]});
   }
@@ -312,8 +322,8 @@ export async function onRequest({request,env}){
   if(start&&request.method==="POST"){
    const task=await db.prepare("SELECT t.*,c.status AS campaign_status,c.start_date AS campaign_start_date,c.end_date AS campaign_end_date FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id WHERE t.id=? AND t.active=1").bind(start[1]).first();
    if(!task)return json({error:"Task is not available."},404);
-   const linked=await db.prepare("SELECT 1 AS connected FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND lower(a.provider)=lower(?) LIMIT 1").bind(user.id,task.platform).first();
-   if(!linked)return json({error:"Connect your "+task.platform+" account through the official OAuth flow before starting this task."},403);
+   const linked=await db.prepare("SELECT 1 AS connected FROM reward_social_accounts WHERE user_id=? AND lower(platform)=lower(?) UNION ALL SELECT 1 AS connected FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND lower(a.provider)=lower(?) LIMIT 1").bind(user.id,task.platform,user.id,task.platform).first();
+   if(!linked)return json({error:"Add your public "+task.platform+" profile link in Creator Hub → My accounts before starting this task."},403);
    if(task.campaign_id){const today=new Date().toISOString().slice(0,10);if(task.campaign_status!=="ACTIVE"||(task.campaign_start_date&&task.campaign_start_date>today)||(task.campaign_end_date&&task.campaign_end_date<today))return json({error:"This campaign is not currently active. Choose another available task."},409);}
    const existing=await db.prepare("SELECT id,status,ready_at,session_state,submitted_at FROM reward_submissions WHERE task_id=? AND user_id=?").bind(task.id,user.id).first();
    if(existing&&!(existing.status==="PENDING"&&existing.session_state==="EXPIRED"&&!existing.submitted_at))return json({error:existing.status==="PENDING"?"This task is already awaiting review.": "This task has already been reviewed."},409);if(!existing){const used=await db.prepare("SELECT COUNT(*) AS total FROM reward_submissions WHERE task_id=? AND status!='INVALID' AND session_state!='EXPIRED'").bind(task.id).first();if(Number(used?.total||0)>=Number(task.quantity||1))return json({error:"All available places for this campaign task have been filled."},409);}
