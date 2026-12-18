@@ -62,10 +62,8 @@ jobs:
         run: node scripts/check-integrated-release.mjs
       - name: Check creator marketplace workflows
         run: node scripts/check-marketplace.mjs
-      - name: Allow Cloudflare PR preview to finish publishing
-        if: github.event_name == 'pull_request'
-        run: sleep 25
       - name: Smoke-test deployed Pages, Firebase and D1
+        if: github.event_name != 'pull_request'
         env:
-          SMOKE_BASE_URL: ${{ github.event_name == 'pull_request' && 'https://release-global-creator-marke.air-snatcher.pages.dev' || 'https://air-snatcher.pages.dev' }}
+          SMOKE_BASE_URL: https://air-snatcher.pages.dev
         run: node scripts/smoke-deployed-site.mjs
