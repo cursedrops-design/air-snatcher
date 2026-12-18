@@ -1,0 +1,141 @@
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+const id=()=>crypto.randomUUID();
+const text=(v,max=2000)=>String(v??"").trim().slice(0,max);
+const validHttps=value=>{try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password&&u.hostname.includes(".")}catch{return false}};
+const platforms=new Set(["YouTube","TikTok","Instagram","Facebook","Twitch","X","Reddit","Bluesky","Mastodon","Other"]);
+const statuses=new Set(["OPEN","PAUSED","CLOSED"]);
+async function ensureSchema(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_campaigns (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',description TEXT NOT NULL,platforms_json TEXT NOT NULL DEFAULT '[]',deliverables_json TEXT NOT NULL DEFAULT '[]',compensation_type TEXT NOT NULL DEFAULT 'PAID',compensation_amount REAL NOT NULL DEFAULT 0,currency TEXT NOT NULL DEFAULT 'USD',slots INTEGER NOT NULL DEFAULT 1,deadline TEXT,requirements TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','PAUSED','CLOSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_status_created ON marketplace_campaigns(status,created_at DESC)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_owner ON marketplace_campaigns(owner_id,created_at DESC)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_applications (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES marketplace_campaigns(id) ON DELETE CASCADE,creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,pitch TEXT NOT NULL DEFAULT '',profile_url TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'APPLIED' CHECK(status IN ('APPLIED','SHORTLISTED','ACCEPTED','DECLINED','COMPLETED')),review_note TEXT NOT NULL DEFAULT '',reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(campaign_id,creator_id))").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_applications_creator ON marketplace_applications(creator_id,created_at DESC)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_applications_campaign ON marketplace_applications(campaign_id,status,created_at DESC)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_submissions (id TEXT PRIMARY KEY,application_id TEXT NOT NULL REFERENCES marketplace_applications(id) ON DELETE CASCADE,creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,proof_url TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_submissions_application ON marketplace_submissions(application_id,created_at DESC)").run();
+}
+async function identity(request,env){
+ const h=request.headers.get("Authorization")||"";
+ if(!h.startsWith("Bearer "))throw Object.assign(new Error("Please sign in to continue."),{status:401});
+ const key=env.FIREBASE_API_KEY;
+ if(!key)throw Object.assign(new Error("Firebase authentication is not configured."),{status:503});
+ let response;
+ try{response=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:h.slice(7)})})}catch{throw Object.assign(new Error("Could not verify your sign-in. Please retry."),{status:503})}
+ const data=await response.json().catch(()=>({}));
+ const u=data.users?.[0];
+ if(!response.ok||!u?.localId)throw Object.assign(new Error("Your sign-in session is invalid. Please sign in again."),{status:401});
+ if(!u.emailVerified)throw Object.assign(new Error("Please verify your email before using the marketplace."),{status:403});
+ return {id:u.localId,email:String(u.email||"").toLowerCase(),name:u.displayName||""};
+}
+async function standardUser(db,who){
+ const user=await db.prepare("SELECT id,email,display_name,status,role FROM users WHERE id=?").bind(who.id).first();
+ if(!user||user.status!=="ACTIVE"||user.role!=="USER")throw Object.assign(new Error("An active standard User account is required."),{status:403});
+ const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+ const staff=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+ if(owner||staff)throw Object.assign(new Error("Owner and staff accounts cannot use the creator marketplace workspace."),{status:403});
+ return user;
+}
+const safeCampaign=row=>({...row,platforms:JSON.parse(row.platforms_json||"[]"),deliverables:JSON.parse(row.deliverables_json||"[]"),platforms_json:undefined,deliverables_json:undefined});
+export async function onRequest({request,env}){
+ if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":new URL(request.url).origin,"Access-Control-Allow-Methods":"GET,POST,PATCH,OPTIONS","Access-Control-Allow-Headers":"Authorization,Content-Type"}});
+ if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 binding AIR_SNATCHER_DB is not configured."},503);
+ const db=env.AIR_SNATCHER_DB;
+ try{
+  await ensureSchema(db);
+  const who=await identity(request,env),user=await standardUser(db,who);
+  const parts=new URL(request.url).pathname.replace(/^\/api\/marketplace\/?/,"").split("/").filter(Boolean).map(decodeURIComponent);
+  const route=parts.join("/");
+  if(route==="campaigns"&&request.method==="GET"){
+   const q=text(new URL(request.url).searchParams.get("q"),100);
+   const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) AND (?='' OR c.title LIKE ? OR c.brand_name LIKE ? OR c.description LIKE ? OR c.requirements LIKE ?) ORDER BY c.created_at DESC LIMIT 100").bind(user.id,q,"%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%").all();
+   const campaigns=(rows.results||[]).map(safeCampaign);
+   return json({campaigns});
+  }
+  if(route==="mine"&&request.method==="GET"){
+   const [owned,applications]=await Promise.all([
+    db.prepare("SELECT c.*,(SELECT COUNT(*) FROM marketplace_applications a WHERE a.campaign_id=c.id) AS applicant_count FROM marketplace_campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all(),
+    db.prepare("SELECT a.*,c.title,c.brand_name,c.status AS campaign_status,c.deadline,c.compensation_type,c.compensation_amount,c.currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.creator_id=? ORDER BY a.created_at DESC LIMIT 100").bind(user.id).all()
+   ]);
+   return json({campaigns:(owned.results||[]).map(safeCampaign),applications:applications.results||[]});
+  }
+  if(route==="campaigns"&&request.method==="POST"){
+   const b=await request.json().catch(()=>null);if(!b||typeof b!=="object")return json({error:"A valid campaign form is required."},400);
+   const title=text(b.title,120),brand=text(b.brand_name||user.display_name||user.email.split("@")[0],100),description=text(b.description,5000),requirements=text(b.requirements,3000);
+   const ps=Array.isArray(b.platforms)?[...new Set(b.platforms.map(x=>text(x,30)))]:[],ds=Array.isArray(b.deliverables)?[...new Set(b.deliverables.map(x=>text(x,80)))]:[];
+   const type=["PAID","GIFTED","COMMISSION","NEGOTIABLE"].includes(b.compensation_type)?b.compensation_type:"PAID";
+   const amount=Number(b.compensation_amount||0),slots=Number(b.slots||1),currency=text(b.currency||"USD",3).toUpperCase(),deadline=b.deadline?text(b.deadline,10):null;
+   if(title.length<4||description.length<20||!ps.length||ps.some(p=>!platforms.has(p))||!ds.length||ds.some(d=>d.length<2)||!Number.isFinite(amount)||amount<0||amount>10000000||!Number.isInteger(slots)||slots<1||slots>10000||!/^[A-Z]{3}$/.test(currency))return json({error:"Please complete the title, description, platforms, deliverables, compensation and creator slots correctly."},400);
+   if(deadline&&!/^\d{4}-\d{2}-\d{2}$/.test(deadline))return json({error:"Choose a valid application deadline."},400);
+   const cid=id();
+   await db.prepare("INSERT INTO marketplace_campaigns (id,owner_id,title,brand_name,description,platforms_json,deliverables_json,compensation_type,compensation_amount,currency,slots,deadline,requirements,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN')").bind(cid,user.id,title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements).run();
+   const row=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first();
+   return json({campaign:safeCampaign(row)},201);
+  }
+  const campaignMatch=route.match(/^campaigns\/([a-f0-9-]+)$/i);
+  if(campaignMatch&&request.method==="PATCH"){
+   const cid=campaignMatch[1],b=await request.json().catch(()=>({}));
+   const current=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=? AND owner_id=?").bind(cid,user.id).first();if(!current)return json({error:"Campaign not found in your workspace."},404);
+   const status=statuses.has(b.status)?b.status:current.status;
+   await db.prepare("UPDATE marketplace_campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(status,cid,user.id).run();
+   return json({campaign:safeCampaign(await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first())});
+  }
+  const applyMatch=route.match(/^campaigns\/([a-f0-9-]+)\/apply$/i);
+  if(applyMatch&&request.method==="POST"){
+   const cid=applyMatch[1],b=await request.json().catch(()=>({}));
+   const campaign=await db.prepare("SELECT id,owner_id,status,slots,deadline FROM marketplace_campaigns WHERE id=?").bind(cid).first();
+   if(!campaign||campaign.status!=="OPEN"||(campaign.deadline&&campaign.deadline<new Date().toISOString().slice(0,10)))return json({error:"This campaign is not accepting applications."},409);
+   if(campaign.owner_id===user.id)return json({error:"You cannot apply to your own campaign."},403);
+   const count=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=? AND status IN ('APPLIED','SHORTLISTED','ACCEPTED','COMPLETED')").bind(cid).first();
+   if(Number(count?.n||0)>=Number(campaign.slots)*20)return json({error:"This campaign has reached its application capacity."},409);
+   const pitch=text(b.pitch,2000),profile=text(b.profile_url,500);
+   if(pitch.length<20)return json({error:"Tell the brand why you are a good fit (at least 20 characters)."},400);
+   if(profile&&!validHttps(profile))return json({error:"Creator profile URL must be a valid HTTPS link."},400);
+   const aid=id();
+   try{await db.prepare("INSERT INTO marketplace_applications (id,campaign_id,creator_id,pitch,profile_url) VALUES (?,?,?,?,?)").bind(aid,cid,user.id,pitch,profile).run()}catch(e){if(/UNIQUE/i.test(e.message||""))return json({error:"You have already applied to this campaign."},409);throw e;}
+   return json({application:await db.prepare("SELECT * FROM marketplace_applications WHERE id=?").bind(aid).first()},201);
+  }
+  const applicantsMatch=route.match(/^campaigns\/([a-f0-9-]+)\/applications$/i);
+  if(applicantsMatch&&request.method==="GET"){
+   const cid=applicantsMatch[1],owned=await db.prepare("SELECT id FROM marketplace_campaigns WHERE id=? AND owner_id=?").bind(cid,user.id).first();if(!owned)return json({error:"Campaign not found in your workspace."},404);
+   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name,u.email AS creator_email FROM marketplace_applications a JOIN users u ON u.id=a.creator_id WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'APPLIED' THEN 0 WHEN 'SHORTLISTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(cid).all();
+   return json({applications:rows.results||[]});
+  }
+  const applicationMatch=route.match(/^applications\/([a-f0-9-]+)$/i);
+  if(applicationMatch&&request.method==="PATCH"){
+   const aid=applicationMatch[1],b=await request.json().catch(()=>({})),status=String(b.status||"");
+   if(!["SHORTLISTED","ACCEPTED","DECLINED"].includes(status))return json({error:"Choose shortlist, accept or decline."},400);
+   const app=await db.prepare("SELECT a.id,a.status,c.owner_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+   if(!app||app.owner_id!==user.id)return json({error:"Application not found in your campaign workspace."},404);
+   if(["DECLINED","COMPLETED"].includes(app.status))return json({error:"This application is already closed."},409);
+   await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,text(b.note,1000),aid).run();
+   return json({application:await db.prepare("SELECT * FROM marketplace_applications WHERE id=?").bind(aid).first()});
+  }
+  const submissionCreate=route.match(/^applications\/([a-f0-9-]+)\/submissions$/i);
+  if(submissionCreate&&request.method==="POST"){
+   const aid=submissionCreate[1],b=await request.json().catch(()=>({})),app=await db.prepare("SELECT a.*,c.status AS campaign_status FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+   if(!app||app.creator_id!==user.id)return json({error:"Accepted application not found in your account."},404);
+   if(!["ACCEPTED","SHORTLISTED"].includes(app.status)||app.campaign_status==="CLOSED")return json({error:"Only shortlisted or accepted creators can submit campaign work."},409);
+   const proof=text(b.proof_url,1000),note=text(b.note,2000);if(!validHttps(proof))return json({error:"Enter a valid HTTPS URL for your published work or proof."},400);
+   const sid=id();await db.prepare("INSERT INTO marketplace_submissions (id,application_id,creator_id,proof_url,note) VALUES (?,?,?,?,?)").bind(sid,aid,user.id,proof,note).run();
+   return json({submission:await db.prepare("SELECT * FROM marketplace_submissions WHERE id=?").bind(sid).first()},201);
+  }
+  const submissionList=route.match(/^applications\/([a-f0-9-]+)\/submissions$/i);
+  if(submissionList&&request.method==="GET"){
+   const aid=submissionList[1],app=await db.prepare("SELECT a.creator_id,c.owner_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+   if(!app||![app.creator_id,app.owner_id].includes(user.id))return json({error:"Submission history is not available to this account."},404);
+   const rows=await db.prepare("SELECT * FROM marketplace_submissions WHERE application_id=? ORDER BY created_at DESC").bind(aid).all();
+   return json({submissions:rows.results||[]});
+  }
+  const submissionReview=route.match(/^submissions\/([a-f0-9-]+)$/i);
+  if(submissionReview&&request.method==="PATCH"){
+   const sid=submissionReview[1],b=await request.json().catch(()=>({})),status=String(b.status||"");
+   if(!["APPROVED","REJECTED"].includes(status))return json({error:"Choose approve or request changes."},400);
+   const row=await db.prepare("SELECT s.id,s.application_id,c.owner_id FROM marketplace_submissions s JOIN marketplace_applications a ON a.id=s.application_id JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE s.id=?").bind(sid).first();
+   if(!row||row.owner_id!==user.id)return json({error:"Submission not found in your campaign workspace."},404);
+   await db.prepare("UPDATE marketplace_submissions SET status=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,text(b.note,1000),user.id,sid).run();
+   if(status==="APPROVED")await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.application_id).run();
+   return json({submission:await db.prepare("SELECT * FROM marketplace_submissions WHERE id=?").bind(sid).first()});
+  }
+  return json({error:"Marketplace route not found."},404);
+ }catch(e){return json({error:e.message||"Marketplace request failed."},e.status||500)}
+}
