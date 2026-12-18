@@ -108,7 +108,9 @@ export async function onRequest({request,env}){
    const campaign=await db.prepare("SELECT id,owner_id,status,slots,deadline FROM marketplace_campaigns WHERE id=?").bind(cid).first();
    if(!campaign||campaign.status!=="OPEN"||(campaign.deadline&&campaign.deadline<new Date().toISOString().slice(0,10)))return json({error:"This campaign is not accepting applications."},409);
    if(campaign.owner_id===user.id)return json({error:"You cannot apply to your own campaign."},403);
-      const pitch=text(b.pitch,2000),profile=text(b.profile_url,500);
+   const accepted=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=? AND status IN ('ACCEPTED','COMPLETED')").bind(cid).first();
+   if(Number(accepted?.n||0)>=Number(campaign.slots||1))return json({error:"All creator slots for this campaign are filled."},409);
+   const pitch=text(b.pitch,2000),profile=text(b.profile_url,500);
    if(pitch.length<20)return json({error:"Tell the brand why you are a good fit (at least 20 characters)."},400);
    if(profile&&!validHttps(profile))return json({error:"Creator profile URL must be a valid HTTPS link."},400);
    const aid=id();
