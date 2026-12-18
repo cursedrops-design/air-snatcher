@@ -996,7 +996,7 @@ if(route==="primary-admin/support-tickets"){
    if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
    const name=String(body.name||"").trim(),objective=String(body.objective||"").trim(),postUrl=String(body.post_url||"").trim(),tier=String(body.tier||"FREE");
    const actionType=String(body.action_type||"").toUpperCase(),rewardCoins=Number(body.reward_coins),quantity=Number(body.quantity),totalReward=rewardCoins*quantity;
-   if(!["FOLLOW","LIKE","COMMENT","SHARE"].includes(actionType)||!Number.isSafeInteger(rewardCoins)||rewardCoins<1||rewardCoins>100000||!Number.isSafeInteger(quantity)||quantity<1||quantity>100000||!Number.isSafeInteger(totalReward)||totalReward<1||totalReward>100000000)return json({error:"Choose a valid action, coin reward and quantity."},400);
+   if(!["FOLLOW","LIKE","COMMENT","SHARE","SUBSCRIBE"].includes(actionType)||(actionType==="SUBSCRIBE"&&channels[0]!=="YouTube")||!Number.isSafeInteger(rewardCoins)||rewardCoins<1||rewardCoins>100000||!Number.isSafeInteger(quantity)||quantity<1||quantity>100000||!Number.isSafeInteger(totalReward)||totalReward<1||totalReward>100000000)return json({error:"Choose a valid action, coin reward and quantity."},400);
    const channels=parseCampaignChannels(body.channels);if(!channels)return json({error:"One or more campaign channels are invalid."},400);
    const start=body.start_date?String(body.start_date):null,end=body.end_date?String(body.end_date):null;
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
