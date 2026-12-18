@@ -1,0 +1,168 @@
+/* AIR SNATCHER — unified workspace design system
+   Presentation-only layer. Existing page markup, workflows, APIs and data bindings remain intact. */
+:root{
+  --as-ink:#20201e;--as-muted:#74716b;--as-paper:#f7f6f2;--as-surface:#fff;
+  --as-line:#e9e5dc;--as-orange:#f26522;--as-orange-dark:#d94f12;
+  --as-soft:#fff1e8;--as-gold:#c49a55;--as-radius:18px;
+  --as-shadow:0 12px 34px rgba(35,29,20,.055);
+}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{color:var(--as-ink);background:var(--as-paper);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.01em}
+body :focus-visible{outline:3px solid rgba(242,101,34,.35)!important;outline-offset:2px}
+body a{transition:color .16s ease,background-color .16s ease,border-color .16s ease}
+body button,body input,body select,body textarea{font:inherit}
+body button{transition:transform .16s ease,box-shadow .16s ease,background-color .16s ease,border-color .16s ease}
+body button:not(:disabled):active{transform:translateY(1px)}
+body input:not([type=checkbox]):not([type=radio]),body select,body textarea{
+  border:1px solid #ded9cf;border-radius:11px;background:#fff;color:var(--as-ink);
+  min-height:42px;padding:10px 12px;box-shadow:0 1px 2px rgba(30,25,18,.025)
+}
+body textarea{min-height:100px;line-height:1.55}
+body input::placeholder,body textarea::placeholder{color:#a19c92}
+body input:focus,body select:focus,body textarea:focus{border-color:var(--as-orange)!important;box-shadow:0 0 0 4px rgba(242,101,34,.10)!important;outline:0}
+body label{color:#55524c;font-weight:650}
+body button:disabled{opacity:.52;cursor:not-allowed}
+body .panel,body .glass,body .card,body .taskcard{
+  background:var(--as-surface);border:1px solid var(--as-line);border-radius:var(--as-radius);
+  box-shadow:var(--as-shadow);color:var(--as-ink)
+}
+body .panel{padding:clamp(16px,2vw,24px)}
+body .panel h2,body .panel h3{letter-spacing:-.025em;color:#282722}
+body .muted{color:var(--as-muted)}
+body .primary,body .silverbtn,body .connect,body .btn-primary{
+  background:var(--as-orange)!important;color:#fff!important;border:1px solid var(--as-orange)!important;
+  border-radius:11px!important;font-weight:750!important;box-shadow:0 5px 13px rgba(242,101,34,.16)
+}
+body .primary:hover,body .silverbtn:hover,body .connect:hover,body .btn-primary:hover{
+  background:var(--as-orange-dark)!important;border-color:var(--as-orange-dark)!important;box-shadow:0 8px 18px rgba(217,79,18,.2)
+}
+body button:not(.primary):not(.silverbtn):not(.connect):not(.btn-primary):not(.navlink):not(.navbtn):not(.owner-nav){
+  border-radius:10px
+}
+body .navlink,body .navbtn,body .owner-nav{
+  border-radius:10px!important;color:#625f58!important;font-weight:650!important;
+  transition:background .16s ease,color .16s ease,transform .16s ease
+}
+body .navlink:hover,body .navbtn:hover,body .owner-nav:hover,body .owner-nav:focus{
+  background:#fff0e7!important;color:#c94f17!important
+}
+body .navlink.active,body .navbtn.active,body .owner-nav[aria-current="page"]{
+  background:#ffede2!important;color:#c94f17!important;font-weight:800!important;
+  box-shadow:inset 3px 0 0 var(--as-orange)
+}
+body .chip{border:1px solid #eee1d6;background:#fff8f3;color:#a94b1b;border-radius:999px;font-weight:700}
+body table{border-collapse:separate;border-spacing:0;width:100%}
+body th{background:#f8f6f1;color:#777168;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+body td,body th{padding:12px 14px;border-bottom:1px solid #eeeae2;text-align:left}
+body tr:last-child td{border-bottom:0}
+body ::-webkit-scrollbar{width:9px;height:9px}
+body ::-webkit-scrollbar-thumb{background:#d7d1c7;border:2px solid transparent;background-clip:padding-box;border-radius:20px}
+
+/* Business workspace */
+body:has(.navlink) main.flex-1{background:var(--as-paper);min-width:0}
+body>div>aside:not(.silverbar){
+  background:#fff!important;border-color:var(--as-line)!important;
+  box-shadow:5px 0 24px rgba(40,34,25,.025)
+}
+body>div>aside .brand{font-weight:850;letter-spacing:.045em;color:#26241f}
+body>div>aside .brand .accent{color:var(--as-orange)!important}
+body>div>aside nav{display:grid;gap:5px}
+body>div>aside .navlink{padding:11px 13px;display:flex;align-items:center;min-height:42px}
+body>div>aside .navlink.active{box-shadow:inset 3px 0 0 var(--as-orange)}
+body main.flex-1>header{background:rgba(255,255,255,.9);border-bottom:1px solid var(--as-line);backdrop-filter:blur(12px)}
+body main.flex-1>header h1{color:#24221e;letter-spacing:-.04em}
+body #overview,body #campaigns,body #advancedAnalytics,body #plans,body #account,body #supportCentre{scroll-margin-top:26px}
+body #workspace>.grid[aria-label="Workspace summary"] .panel{position:relative;overflow:hidden}
+body #workspace>.grid[aria-label="Workspace summary"] .panel:after{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--as-orange);opacity:.8}
+body #campaignList article{border:1px solid var(--as-line);border-radius:15px;background:#fff;box-shadow:0 5px 18px rgba(35,29,20,.035)}
+body #campaignList article:hover{border-color:#e8b08f;box-shadow:0 10px 24px rgba(35,29,20,.07)}
+body .notification-menu{border:1px solid var(--as-line);border-radius:15px;box-shadow:0 18px 45px rgba(35,29,20,.14)}
+
+/* Creator tools retain all functions but share the same visual language */
+body .app{background:var(--as-paper);min-height:100vh}
+body .silverbar{background:#fff!important;border-color:var(--as-line)!important;box-shadow:5px 0 24px rgba(40,34,25,.025)}
+body .silverbar .font-black{color:#26241f}
+body .silverbar .text-slate-500{color:var(--as-orange)!important}
+body .navlist{display:grid;gap:5px}
+body .navbtn{padding:11px 13px;text-align:left;background:transparent}
+body .navbtn.active{box-shadow:inset 3px 0 0 var(--as-orange)}
+body .main{background:var(--as-paper);min-width:0}
+body .stat{background:#fff;border:1px solid var(--as-line);border-radius:15px;box-shadow:var(--as-shadow)}
+body .taskcard{overflow:hidden}
+body .taskcard:hover{border-color:#e8b08f;transform:translateY(-2px)}
+
+/* Social connection and authentication */
+body:has(.connect) .card{background:#fff;border:1px solid var(--as-line);border-radius:22px;box-shadow:0 18px 50px rgba(35,29,20,.07)}
+body:has(.connect) .connect{min-height:44px;padding:10px 16px}
+body:has(.auth-card){background:radial-gradient(circle at 12% 12%,#fff2e8 0,transparent 35%),var(--as-paper)}
+body .auth-card,body .glass{border:1px solid var(--as-line);box-shadow:0 18px 50px rgba(35,29,20,.065);border-radius:22px}
+body .air-wordmark span{color:var(--as-orange)}
+body .tab{border-radius:10px!important;font-weight:750}
+body .btn{border-radius:11px!important}
+
+/* Owner and staff control centre */
+body .owner-shell{min-height:100vh;background:var(--as-paper)}
+body .owner-sidebar{
+  background:#fff!important;border-right:1px solid var(--as-line)!important;
+  box-shadow:5px 0 24px rgba(40,34,25,.025);padding:22px 16px!important
+}
+body .owner-brand{padding:4px 8px 22px!important;border-bottom:1px solid #f0ece5;margin-bottom:18px}
+body .owner-brand span{color:#26241f!important;font-weight:850;letter-spacing:.035em}
+body .owner-brand span span{color:var(--as-orange)!important}
+body .owner-brand small,body .owner-nav-label{color:#938c80!important;letter-spacing:.16em!important}
+body .owner-nav-wrap{display:grid;gap:5px}
+body .owner-nav{display:flex;align-items:center;min-height:42px;padding:10px 12px!important}
+body .owner-content{background:var(--as-paper)!important;min-width:0;padding:clamp(18px,3vw,42px)!important}
+body .owner-content>header{padding-bottom:18px;border-bottom:1px solid var(--as-line);margin-bottom:24px}
+body .owner-content>header h1{letter-spacing:-.04em!important;color:#24221e}
+body .owner-content .panel{border-radius:17px!important}
+body .owner-content .owner-hero{border-radius:22px;box-shadow:0 16px 38px rgba(35,29,20,.09)}
+body .owner-content .owner-hero h2{letter-spacing:-.035em}
+body .owner-content .panel form{gap:14px}
+body .owner-content .panel form button{min-height:42px}
+body .owner-content .panel input,body .owner-content .panel select,body .owner-content .panel textarea{max-width:100%}
+body.staff-gold .owner-sidebar{background:#fff!important}
+body.staff-gold .owner-nav:hover,body.staff-gold .owner-nav:focus{background:#fff0e7!important;color:#c94f17!important}
+body.staff-gold .owner-content .panel{background:#fff;border-color:var(--as-line)}
+
+/* Public marketing and login pages retain their own content hierarchy */
+body .topbar{background:rgba(255,250,245,.92);backdrop-filter:blur(14px);border-bottom:1px solid rgba(233,229,220,.85)}
+body .navlinks a{font-weight:650}
+body .navlinks a:hover{color:var(--as-orange)}
+body .feature,body .step,body .audience-card{border-radius:18px}
+body .cta{border-radius:24px;overflow:hidden}
+body .footer{background:#211f1c}
+
+/* Dense work areas: readable rhythm and responsive controls */
+body .owner-content .grid,body main .grid{align-items:stretch}
+body .owner-content .panel h2,body main .panel h2{margin-bottom:8px}
+body .owner-content .panel p,body main .panel p{line-height:1.55}
+@media(min-width:1100px){
+  body>div>aside:not(.silverbar){position:sticky;top:0;height:100vh;overflow-y:auto;align-self:flex-start}
+  body .owner-sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;align-self:flex-start}
+}
+@media(max-width:900px){
+  body .owner-shell{display:block}
+  body .owner-sidebar{position:relative!important;height:auto!important;max-height:none!important;padding:14px!important}
+  body .owner-brand{padding-bottom:12px!important;margin-bottom:10px}
+  body .owner-nav-wrap{display:flex;overflow-x:auto;gap:6px;padding-bottom:6px;scrollbar-width:thin}
+  body .owner-nav{white-space:nowrap;flex:0 0 auto}
+  body .owner-content{padding:18px!important}
+}
+@media(max-width:767px){
+  body>div>aside:not(.silverbar){position:relative!important;height:auto!important;min-height:0!important;padding:13px!important}
+  body>div>aside:not(.silverbar) nav{display:flex;overflow-x:auto;gap:6px;padding-bottom:7px;scrollbar-width:thin}
+  body>div>aside:not(.silverbar) .navlink{white-space:nowrap;flex:0 0 auto;padding:9px 11px}
+  body .main{padding:18px!important}
+  body .silverbar{padding:14px!important}
+  body .navlist{display:flex;overflow-x:auto;gap:6px;padding-bottom:7px;scrollbar-width:thin}
+  body .navbtn{white-space:nowrap;flex:0 0 auto}
+  body .panel{padding:16px}
+  body .owner-content .panel{overflow-x:auto}
+  body table{min-width:620px}
+  body .topbar{padding-left:14px;padding-right:14px}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  body *,body *:before,body *:after{transition:none!important;animation:none!important}
+}
