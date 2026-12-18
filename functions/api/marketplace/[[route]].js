@@ -133,12 +133,12 @@ export async function onRequest({request,env}){
   if(applicationMatch&&request.method==="PATCH"){
    const aid=applicationMatch[1],b=await request.json().catch(()=>({})),status=String(b.status||"");
    if(!["SHORTLISTED","ACCEPTED","DECLINED"].includes(status))return json({error:"Choose shortlist, accept or decline."},400);
-   const app=await db.prepare("SELECT a.id,a.status,c.owner_id,c.slots FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+   const app=await db.prepare("SELECT a.id,a.status,c.owner_id,c.slots,c.status AS campaign_status,c.deadline FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
    if(!app||app.owner_id!==user.id)return json({error:"Application not found in your campaign workspace."},404);
    if(["DECLINED","COMPLETED"].includes(app.status))return json({error:"This application is already closed."},409);
    
-   const changed=await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM marketplace_campaigns c WHERE c.id=marketplace_applications.campaign_id AND c.owner_id=? AND (?<>'ACCEPTED' OR (c.status<>'CLOSED' AND (marketplace_applications.status='ACCEPTED' OR (SELECT COUNT(*) FROM marketplace_applications x WHERE x.campaign_id=c.id AND x.status IN ('ACCEPTED','COMPLETED') AND x.id<>marketplace_applications.id)<c.slots))))").bind(status,text(b.note,1000),aid,user.id,status).run();
-   if(!(changed.meta?.changes>0))return json({error:"Campaign is closed or all creator slots are filled. No application status was changed."},409);
+   const changed=await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM marketplace_campaigns c WHERE c.id=marketplace_applications.campaign_id AND c.owner_id=? AND (?<>'ACCEPTED' OR (c.status='OPEN' AND (c.deadline IS NULL OR c.deadline>=date('now')) AND (marketplace_applications.status='ACCEPTED' OR (SELECT COUNT(*) FROM marketplace_applications x WHERE x.campaign_id=c.id AND x.status IN ('ACCEPTED','COMPLETED') AND x.id<>marketplace_applications.id)<c.slots))))").bind(status,text(b.note,1000),aid,user.id,status).run();
+   if(!(changed.meta?.changes>0))return json({error:"Campaign is not open, its deadline has passed, or all creator slots are filled. No application status was changed."},409);
    return json({application:await db.prepare("SELECT * FROM marketplace_applications WHERE id=?").bind(aid).first()});
   }
   const submissionCreate=route.match(/^applications\/([a-f0-9-]+)\/submissions$/i);
@@ -147,7 +147,8 @@ export async function onRequest({request,env}){
    if(!app||app.creator_id!==user.id)return json({error:"Accepted application not found in your account."},404);
    if(!["ACCEPTED","SHORTLISTED"].includes(app.status)||app.campaign_status==="CLOSED")return json({error:"Only shortlisted or accepted creators can submit campaign work."},409);
    const proof=text(b.proof_url,1000),note=text(b.note,2000);if(!validHttps(proof))return json({error:"Enter a valid HTTPS URL for your published work or proof."},400);
-   const sid=id();await db.prepare("INSERT INTO marketplace_submissions (id,application_id,creator_id,proof_url,note) VALUES (?,?,?,?,?)").bind(sid,aid,user.id,proof,note).run();
+   const sid=id();const inserted=await db.prepare("INSERT INTO marketplace_submissions (id,application_id,creator_id,proof_url,note) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM marketplace_submissions WHERE application_id=? AND status='PENDING')").bind(sid,aid,user.id,proof,note,aid).run();
+   if(!(inserted.meta?.changes>0))return json({error:"You already have a submission awaiting brand review. Wait for the brand response before submitting again."},409);
    return json({submission:await db.prepare("SELECT * FROM marketplace_submissions WHERE id=?").bind(sid).first()},201);
   }
   const submissionList=route.match(/^applications\/([a-f0-9-]+)\/submissions$/i);
