@@ -115,3 +115,17 @@ For a Cloudflare Pages preview, register that preview origin's matching callback
 - Production deployment is not considered complete until GitHub Actions checks pass, Cloudflare Pages reports a successful deployment, `/api/health` confirms the D1 binding, Firebase sign-in works on the production domain, and a real user can complete the signup → login → campaign → authorised social account → task → verified reward flow.
 - Do not re-run the original `schema.sql` against a populated production database as a reset procedure. Use only reviewed additive migrations and preserve the existing `AIR_SNATCHER_DB` binding and `SOCIAL_TOKEN_ENCRYPTION_KEY`.
 
+
+
+## Global Creator Campaign Marketplace
+
+The existing Cloudflare Pages app now includes a same-site creator marketplace:
+- `marketplace.html` — discover open brand campaigns, apply with a creator pitch/profile link, track decisions and submit published-work URLs.
+- Brand workspace — create campaigns, define platforms/deliverables/compensation, review applicants, shortlist/accept creators and approve or request changes to submitted work.
+- `marketplace-admin.html` — Primary Super Admin oversight to review all marketplace campaigns and pause or close campaigns, with moderation recorded in the activity log.
+- `functions/api/marketplace/[[route]].js` — Firebase-authenticated Pages Function endpoints; all marketplace data is stored in additive D1 tables (`marketplace_campaigns`, `marketplace_applications`, `marketplace_submissions`). Existing user and campaign data is not reset.
+- Active standard User accounts can act as creators and brands in the same workspace. Owner/staff identities are excluded from the standard marketplace.
+- Campaign compensation is informational; creators and brands arrange payouts directly. No payment gateway or escrow is connected.
+- Facebook and Instagram account connection/API routes are disabled. Campaigns can still accept public proof URLs for those networks without Meta OAuth or Meta API calls.
+
+Run `node scripts/check-marketplace.mjs` for marketplace release checks. The integrated workflow also syntax-checks both marketplace pages and smoke-tests the marketplace pages plus the unauthenticated API boundary.

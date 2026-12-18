@@ -60,6 +60,8 @@ jobs:
           node --check /tmp/social-api-usage.mjs
       - name: Run integrated production checks
         run: node scripts/check-integrated-release.mjs
+      - name: Check creator marketplace workflows
+        run: node scripts/check-marketplace.mjs
       - name: Smoke-test deployed Pages, Firebase and D1
         if: github.event_name != 'pull_request'
         env:

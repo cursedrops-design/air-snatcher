@@ -1,0 +1,42 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+const read=p=>fs.readFileSync(p,"utf8");
+for(const file of ["functions/api/marketplace/[[route]].js"]){
+  const result=spawnSync(process.execPath,["--check",file],{encoding:"utf8"});
+  if(result.status!==0)throw new Error("Marketplace API syntax failed: "+file+"\n"+(result.stderr||result.stdout));
+}
+for(const file of ["marketplace.html","marketplace-admin.html"]){
+  const html=read(file),scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter(m=>/type=["']module["']/i.test(m[1])&&!/\bsrc=/i.test(m[1]));
+  if(!scripts.length)throw new Error("No inline module script found in "+file);
+  for(let i=0;i<scripts.length;i++){
+    const temp=path.join(os.tmpdir(),"air-marketplace-"+process.pid+"-"+i+".mjs");
+    fs.writeFileSync(temp,scripts[i][2]);
+    const result=spawnSync(process.execPath,["--check",temp],{encoding:"utf8"});
+    fs.rmSync(temp,{force:true});
+    if(result.status!==0)throw new Error("Marketplace page module syntax failed: "+file+"\n"+(result.stderr||result.stdout));
+  }
+}
+const api=read("functions/api/marketplace/[[route]].js");
+const handler=api.slice(api.indexOf("export async function onRequest"));
+if(handler.indexOf("const who=await identity(request,env)")<0||handler.indexOf("await ensureSchema(db)")<handler.indexOf("const who=await identity(request,env)"))throw new Error("Marketplace D1 schema setup must happen only after authenticated identity is established.");
+for(const token of ["marketplace_campaigns","marketplace_applications","marketplace_submissions","accounts:lookup","emailVerified","standardUser","admin/campaigns","/apply","SHORTLISTED","ACCEPTED","APPROVED","REJECTED","All creator slots for this campaign are already filled","MARKETPLACE_CAMPAIGN_MODERATED","type===\"PAID\"&&amount<=0"]){
+  if(!api.includes(token))throw new Error("Marketplace API missing required security/workflow element: "+token);
+if(api.includes("u.email AS creator_email"))throw new Error("Brand applicant views must not expose creator account email addresses.");
+}
+const page=read("marketplace.html"),owner=read("marketplace-admin.html"),dashboard=read("dashboard.html"),primary=read("primary-admin.html");
+for(const token of ['id="createForm"','data-apply','data-review-app','data-submit-proof','data-review-sub','/api/marketplace/campaigns','/api/marketplace/mine','/api/marketplace/submissions/']){
+  if(!page.includes(token))throw new Error("Creator marketplace UI missing required workflow element: "+token);
+}
+for(const token of ["/api/marketplace/admin/campaigns","data-status","data-save"]){
+  if(!owner.includes(token))throw new Error("Primary Owner marketplace oversight UI missing: "+token);
+}
+if(!dashboard.includes('href="/marketplace.html"'))throw new Error("User dashboard must link to Creator Marketplace.");
+if(!primary.includes('href="/marketplace-admin.html"'))throw new Error("Primary Super Admin panel must link to marketplace oversight.");
+const connect=read("connect-accounts.html"),social=read("functions/api/social-auth/[[route]].js");
+if(!connect.includes('const PROVIDERS=["youtube","twitch","bluesky","mastodon"]'))throw new Error("Facebook/Instagram must not appear in social account connection providers.");
+if(!social.includes('if(action==="facebook"||action==="instagram")return json({error:"Facebook and Instagram integrations are no longer supported by Air Snatcher."},410)'))throw new Error("Facebook/Instagram API routes must fail closed before any provider API request.");
+if(social.includes("META_APP_ID")||social.includes("META_CLIENT_SECRET"))throw new Error("Meta app credentials must not be referenced by the social API.");
+console.log("Marketplace checks passed: API syntax, page modules, Firebase identity gate, creator application/submission workflow, owner moderation, navigation and Meta fail-closed policy.");
