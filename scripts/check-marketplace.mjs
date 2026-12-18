@@ -20,6 +20,8 @@ for(const file of ["marketplace.html","marketplace-admin.html"]){
   }
 }
 const api=read("functions/api/marketplace/[[route]].js");
+const handler=api.slice(api.indexOf("export async function onRequest"));
+if(handler.indexOf("const who=await identity(request,env)")<0||handler.indexOf("await ensureSchema(db)")<handler.indexOf("const who=await identity(request,env)"))throw new Error("Marketplace D1 schema setup must happen only after authenticated identity is established.");
 for(const token of ["marketplace_campaigns","marketplace_applications","marketplace_submissions","accounts:lookup","emailVerified","standardUser","admin/campaigns","/apply","SHORTLISTED","ACCEPTED","APPROVED","REJECTED","All creator slots for this campaign are already filled"]){
   if(!api.includes(token))throw new Error("Marketplace API missing required security/workflow element: "+token);
 }
