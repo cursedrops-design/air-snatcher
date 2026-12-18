@@ -636,7 +636,8 @@ if(route==="primary-admin/support-tickets"){
      db.prepare("SELECT h.campaign_id,COALESCE(c.name,'Unassigned campaign') AS campaign_name,COUNT(*) AS attempts,SUM(CASE WHEN h.published=1 THEN 1 ELSE 0 END) AS published,SUM(CASE WHEN h.published=0 THEN 1 ELSE 0 END) AS failed,COUNT(DISTINCT h.user_id) AS user_count,MAX(h.created_at) AS last_activity FROM social_publish_history h JOIN users u ON u.id=h.user_id LEFT JOIN campaigns c ON c.id=h.campaign_id AND c.owner_id=h.user_id WHERE "+eligible+" GROUP BY h.campaign_id,c.name ORDER BY attempts DESC LIMIT 100").all()
     ]);
     let connectedSocialAccounts=0,connectedProviders=[];
-    if(await tableExists("social_accounts")&&await tableExists("social_oauth_tokens")){
+    const hasAnalyticsTable=async name=>!!(await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(name).first());
+    if(await hasAnalyticsTable("social_accounts")&&await hasAnalyticsTable("social_oauth_tokens")){
      const [accountCount,providerCounts]=await Promise.all([
       db.prepare("SELECT COUNT(*) AS total FROM social_accounts sa JOIN social_oauth_tokens st ON st.account_id=sa.id JOIN users u ON u.id=sa.user_id WHERE "+eligible).first(),
       db.prepare("SELECT sa.provider,COUNT(*) AS total FROM social_accounts sa JOIN social_oauth_tokens st ON st.account_id=sa.id JOIN users u ON u.id=sa.user_id WHERE "+eligible+" GROUP BY sa.provider ORDER BY total DESC").all()
