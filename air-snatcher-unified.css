@@ -166,3 +166,70 @@ body .owner-content .panel p,body main .panel p{line-height:1.55}
   html{scroll-behavior:auto}
   body *,body *:before,body *:after{transition:none!important;animation:none!important}
 }
+
+
+
+/* AIR SNATCHER EXPERIENCE LAYER — unified daily-work UX */
+:root{--as-ink:#20252b;--as-muted:#68717c;--as-paper:#f4f6f8;--as-surface:#fff;--as-line:#e4e7eb;--as-orange:#f15b24;--as-orange-dark:#d94b17;--as-gold:#c7a568;--as-radius:16px;--as-shadow:0 8px 26px rgba(26,35,45,.055)}
+html{scroll-padding-top:88px}body{min-height:100vh;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+h1,h2,h3,h4{letter-spacing:-.035em}p{line-height:1.6}a,button{-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid rgba(241,91,36,.32)!important;outline-offset:2px}
+body .panel,body .glass,body .card,body .taskcard,body .stat{border-radius:var(--as-radius);box-shadow:var(--as-shadow);transition:box-shadow .18s,border-color .18s,transform .18s}
+body .panel:hover,body .glass:hover,body .taskcard:hover{box-shadow:0 14px 34px rgba(26,35,45,.10)}
+body input:not([type=checkbox]):not([type=radio]),body select,body textarea{min-height:44px;border-radius:10px;padding:11px 13px;background:#fff;border-color:#d9dee4;color:#252b32}
+body textarea{min-height:112px;resize:vertical}body label{font-size:12px;letter-spacing:.01em}
+body .primary,body .silverbtn,body .connect,body .btn-primary{background:linear-gradient(135deg,#f47737,#e9511b)!important;border-color:#e95a22!important;box-shadow:0 5px 14px rgba(233,81,27,.17)!important}
+body .primary:hover,body .silverbtn:hover,body .connect:hover,body .btn-primary:hover{background:linear-gradient(135deg,#e95f25,#cc4314)!important;transform:translateY(-1px)}
+body .navlink,body .navbtn,body .owner-nav{min-height:42px}
+body .navlink.active,body .navbtn.active{background:#fff0e8!important;color:#bd4818!important}
+body table{font-size:13px}body th{white-space:nowrap;font-weight:750}body td{vertical-align:middle}
+
+/* Business workspace — calmer, clearer, comfortable for long sessions */
+body:has(.navlink) main.flex-1{background:#f4f6f8}
+body>div>aside:not(.silverbar){padding:20px 15px!important}
+body>div>aside .navlink{gap:10px;margin:2px 0}
+body main.flex-1>header{min-height:68px;position:sticky;top:0;z-index:15}
+body main.flex-1>header h1{font-size:clamp(21px,2vw,28px)}
+body #workspace{max-width:1600px;margin-inline:auto}
+body #workspace>.grid[aria-label="Workspace summary"]{gap:14px}
+body #workspace>.grid[aria-label="Workspace summary"] .panel{min-height:112px}
+body #campaignList article{transition:transform .18s,box-shadow .18s}
+body #campaignList article:hover{transform:translateY(-2px)}
+body .notification-menu{z-index:40;max-width:min(92vw,390px)}
+
+/* Creator Hub and social account management */
+body .app{background:#f3f5f7}body .silverbar{padding:20px 16px!important}
+body .silverbar .navbtn{display:flex;align-items:center;gap:10px}
+body .main{padding:clamp(18px,2.6vw,36px)!important}
+body .stat{min-height:108px}body .taskcard{padding:18px}
+body:has(.connect) main{max-width:920px}
+body:has(.connect) .card{padding:clamp(20px,4vw,36px)}
+body:has(.connect) #list>section:hover{border-color:#efb08e;box-shadow:0 8px 24px rgba(40,30,20,.06)}
+
+/* Primary Super Admin — warm ivory, charcoal and champagne */
+body:has(.owner-shell){background:#f5f2eb;color:#2b2925}
+body .owner-shell{background:#f5f2eb}
+body .owner-sidebar{background:linear-gradient(180deg,#28251f,#1f1d19)!important;border-right:1px solid #b99b62!important;box-shadow:8px 0 28px rgba(35,29,20,.09)}
+body .owner-brand span{color:#fff!important}body .owner-brand span span{color:#d5b778!important}
+body .owner-brand small,body .owner-nav-label{color:#c5ad7d!important}
+body .owner-nav{color:#e9e1d2!important}
+body .owner-nav:hover,body .owner-nav:focus,body .owner-nav[aria-current="page"]{color:#33291a!important;background:linear-gradient(110deg,#f3e5c5,#dfc38c)!important;box-shadow:inset 3px 0 #b58a43}
+body .owner-content{background:radial-gradient(ellipse at 90% 0%,#eee3cc 0,transparent 34%),#f5f2eb!important}
+body .owner-content>header{background:linear-gradient(110deg,#302a20,#4b3c28)!important;border:1px solid #c6a76a!important;border-radius:18px;padding:20px 24px!important;box-shadow:0 12px 28px rgba(48,42,32,.12)}
+body .owner-content>header h1{color:#fff!important}
+body .owner-content>header .muted,body .owner-content>header .text-xs{color:#e7dcc5!important}
+body .owner-content>header button{background:#e5cf9e!important;color:#302719!important;border:1px solid #d1b779}
+body .owner-content .panel{background:#fffdf9;border-color:#e6dcc9;box-shadow:0 9px 26px rgba(57,45,26,.055)}
+body .owner-content .owner-hero{background:linear-gradient(115deg,#2b261f,#57452b 58%,#80663b)!important;border-color:#d2b477!important}
+body .owner-content .owner-hero h2{color:#fff!important}
+body .owner-content .primary{background:linear-gradient(115deg,#a57b36,#d0b273)!important;border-color:#b38b49!important;color:#211b12!important}
+
+/* Public homepage + auth pages */
+body .topbar{min-height:70px}body .nav{min-height:70px}body .btn{min-height:44px}
+body .feature,body .step,body .audience-card{border:1px solid #ece7df;background:#fff;box-shadow:0 10px 28px rgba(35,29,20,.045)}
+body .feature:hover,body .audience-card:hover{transform:translateY(-2px);box-shadow:0 15px 34px rgba(35,29,20,.08)}
+body:has(.auth-card) .auth-card{background:#fff;border:1px solid #ece5da}
+@media(min-width:1200px){body .owner-content{padding:32px clamp(28px,3.2vw,52px)!important}body .main{padding:34px!important}}
+@media(max-width:900px){body main.flex-1>header{position:relative;top:auto}body #workspace>.grid[aria-label="Workspace summary"]{grid-template-columns:repeat(2,minmax(0,1fr))}body .owner-content>header{padding:16px!important}}
+@media(max-width:767px){html{scroll-padding-top:18px}body{overflow-x:hidden}body .main{padding:16px!important}body #workspace>.grid[aria-label="Workspace summary"]{grid-template-columns:1fr}body .owner-content{padding:14px!important}body .owner-content>header{border-radius:14px!important}body .owner-content .panel{overflow-x:auto}body table{min-width:580px}body .hero{padding-top:42px;padding-bottom:48px}}
+@media(prefers-reduced-motion:reduce){body .panel,body .glass,body .card,body .taskcard,body .feature{transition:none!important}}
