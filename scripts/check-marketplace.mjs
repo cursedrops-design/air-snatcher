@@ -20,6 +20,9 @@ for(const file of ["marketplace.html","marketplace-admin.html"]){
   }
 }
 const api=read("functions/api/marketplace/[[route]].js");
+if(!api.includes("c.deadline>=date('now')")||!api.includes("c.status='OPEN' AND (c.deadline IS NULL OR c.deadline>=date('now'))"))throw new Error("Creator acceptance must be blocked atomically when a campaign is closed or past its application deadline.");
+if(!api.includes("WHERE NOT EXISTS (SELECT 1 FROM marketplace_submissions WHERE application_id=? AND status='PENDING')")||!api.includes("You already have a submission awaiting brand review."))throw new Error("Creators must have only one pending proof submission per application, with resubmission allowed after review.");
+
 const handler=api.slice(api.indexOf("export async function onRequest"));
 if(handler.indexOf("const who=await identity(request,env)")<0||handler.indexOf("await ensureSchema(db)")<handler.indexOf("const who=await identity(request,env)"))throw new Error("Marketplace D1 schema setup must happen only after authenticated identity is established.");
 for(const token of ["marketplace_campaigns","marketplace_applications","marketplace_submissions","accounts:lookup","emailVerified","standardUser","admin/campaigns","/apply","SHORTLISTED","ACCEPTED","APPROVED","REJECTED","c.status<>'CLOSED'","Campaign is closed or all creator slots are filled","MARKETPLACE_CAMPAIGN_MODERATED","const validDate=","marketplace_applications x WHERE x.campaign_id=c.id","No application status was changed","INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status)","u.disabled===true","payload.aud!==project","This submission has already been reviewed","WHERE id=? AND status='PENDING'","type===\"PAID\"&&amount<=0"]){
