@@ -46,6 +46,7 @@ async function ensureSocialAccountsCompatibility(db){
    ["platform","TEXT NOT NULL DEFAULT ''"],
   ["provider","TEXT NOT NULL DEFAULT ''"],
   ["provider_user_id","TEXT NOT NULL DEFAULT ''"],
+  ["handle","TEXT NOT NULL DEFAULT ''"],
   ["username","TEXT NOT NULL DEFAULT ''"],
   ["display_name","TEXT NOT NULL DEFAULT ''"],
   ["profile_url","TEXT NOT NULL DEFAULT ''"],
@@ -321,9 +322,9 @@ export async function onRequest({request,env}){
    const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(row.provider,profile.id,row.user_id).first();
    const id=existing?.id||crypto.randomUUID();
    if(existing){
-    await db.prepare("UPDATE social_accounts SET username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profile.username,profile.name,profile.url,id).run();
+    await db.prepare("UPDATE social_accounts SET handle=?,username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profile.username,profile.username,profile.name,profile.url,id).run();
    }else{
-    await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,row.provider,profile.id,profile.username,profile.name,profile.url).run();
+    await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,handle,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,row.provider,profile.id,profile.username,profile.username,profile.name,profile.url).run();
    }
    const accessEnc=await seal(td.access_token,env),refreshEnc=td.refresh_token?await seal(td.refresh_token,env):null,expires=td.expires_in?Math.floor(Date.now()/1000)+Number(td.expires_in):null;
    let tokenScope=Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"");
@@ -1161,8 +1162,8 @@ export async function onRequest({request,env}){
    if(linkedElsewhere)return json({error:"This Bluesky account is already connected to another Air Snatcher user."},409);
    const existing=await db.prepare("SELECT id FROM social_accounts WHERE provider='bluesky' AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(session.did,who.id).first(),accountId=existing?.id||crypto.randomUUID();
    const accessEnc=await seal(session.accessJwt,env),refreshEnc=await seal(session.refreshJwt,env),expires=(()=>{try{const p=JSON.parse(atob(session.accessJwt.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));return Number.isFinite(p.exp)?p.exp:null}catch{return null}})();
-   if(existing)await db.prepare("UPDATE social_accounts SET username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle),accountId).run();
-   else await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,'bluesky','bluesky',?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(accountId,who.id,session.did,profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle)).run();
+   if(existing)await db.prepare("UPDATE social_accounts SET handle=?,username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profileHandle,profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle),accountId).run();
+   else await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,handle,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,'bluesky','bluesky',?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(accountId,who.id,session.did,profileHandle,profileHandle,profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle)).run();
    const tokenUpdate=await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=?,expires_at=?,scope='atproto',updated_at=CURRENT_TIMESTAMP WHERE account_id=?").bind(accessEnc,refreshEnc,expires,accountId).run();
    if(!(tokenUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_oauth_tokens (account_id,access_token_enc,refresh_token_enc,expires_at,scope,updated_at) VALUES (?,?,?,?, 'atproto',CURRENT_TIMESTAMP)").bind(accountId,accessEnc,refreshEnc,expires).run();
    return json({connected:true,provider:"bluesky",handle:profileHandle},201);
@@ -1199,7 +1200,7 @@ export async function onRequest({request,env}){
     accessJwt=refreshed.accessJwt;
     const accessEnc=await seal(refreshed.accessJwt,env),refreshEnc=await seal(refreshed.refreshJwt,env),expires=blueskyJwtExpiry(refreshed.accessJwt);
     await db.prepare("UPDATE social_oauth_tokens SET access_token_enc=?,refresh_token_enc=?,expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE account_id=?").bind(accessEnc,refreshEnc,expires,accountId).run();
-    if(refreshed.handle)await db.prepare("UPDATE social_accounts SET username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(String(refreshed.handle).toLowerCase(),String(refreshed.handle), "https://bsky.app/profile/"+encodeURIComponent(String(refreshed.handle).toLowerCase()),accountId).run();
+    if(refreshed.handle)await db.prepare("UPDATE social_accounts SET handle=?,username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(String(refreshed.handle).toLowerCase(),String(refreshed.handle).toLowerCase(),String(refreshed.handle), "https://bsky.app/profile/"+encodeURIComponent(String(refreshed.handle).toLowerCase()),accountId).run();
    }
    const record={$type:"app.bsky.feed.post",text:message,createdAt:new Date().toISOString()};
    if(link)record.embed={$type:"app.bsky.embed.external",external:{uri:link,title:"Shared link",description:""}};
