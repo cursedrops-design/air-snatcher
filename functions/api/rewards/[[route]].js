@@ -1,6 +1,6 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const platforms=["YouTube","Facebook","Instagram","Bluesky","Twitch","Mastodon"];
-const categories=["FOLLOW","LIKE","COMMENT","SHARE"];
+const categories=["FOLLOW","LIKE","COMMENT","SHARE","SUBSCRIBE"];
 const now=()=>new Date().toISOString();
 const id=()=>crypto.randomUUID();
 const safeText=(v,n=500)=>String(v??"").trim().slice(0,n);
