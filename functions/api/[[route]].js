@@ -1012,8 +1012,7 @@ if(route==="primary-admin/support-tickets"){
    try{const configured=JSON.parse(planRow?.limits_json||"{}").campaigns;if(Number.isInteger(configured)&&configured>=0)campaignLimit=configured;}catch{}
    const campaignCount=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=?").bind(user.id).first();
    if(campaignLimit!==null&&(campaignCount?.total||0)>=campaignLimit)return json({error:campaignLimit===5&&effectivePlan==="FREE"?"You have reached the Free plan limit of 5 total campaigns.":"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:campaignCount?.total||0,plan:effectivePlan},409);
-   const usageReservation=await reserveFacilityUsage(db,user.id,"campaigns");
-   if(!usageReservation.allowed)return json({error:"Campaign creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"campaigns",used:usageReservation.used,limit:usageReservation.limit},429);
+   
    const id=crypto.randomUUID(),taskId=crypto.randomUUID(),platform=channels[0];
    await db.prepare("CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
    await db.prepare("CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,transaction_type TEXT NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,reference_id TEXT,description TEXT NOT NULL DEFAULT '',metadata_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -1024,6 +1023,7 @@ if(route==="primary-admin/support-tickets"){
    try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
    const wallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(user.id).first(),balance=Number(wallet?.balance||0);
    if(balance<totalReward)return json({error:"Insufficient wallet balance. This campaign needs "+totalReward+" coins, but your available balance is "+balance+"."},409);
+   const usageReservation=await reserveFacilityUsage(db,user.id,"campaigns");if(!usageReservation.allowed)return json({error:"Campaign creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"campaigns",used:usageReservation.used,limit:usageReservation.limit},429);
    const debit=await db.prepare("UPDATE coin_wallets SET balance=balance-?,total_spent=total_spent+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND balance>=?").bind(totalReward,totalReward,user.id,totalReward).run();
    if(!(debit.meta?.changes>0))return json({error:"Your wallet balance changed. Refresh the balance and try again."},409);
    const balanceAfter=balance-totalReward;
