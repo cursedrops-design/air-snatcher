@@ -85,9 +85,7 @@ export async function onRequest({request,env}){
    const campaign=await db.prepare("SELECT id,owner_id,status,slots,deadline FROM marketplace_campaigns WHERE id=?").bind(cid).first();
    if(!campaign||campaign.status!=="OPEN"||(campaign.deadline&&campaign.deadline<new Date().toISOString().slice(0,10)))return json({error:"This campaign is not accepting applications."},409);
    if(campaign.owner_id===user.id)return json({error:"You cannot apply to your own campaign."},403);
-   const count=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=? AND status IN ('APPLIED','SHORTLISTED','ACCEPTED','COMPLETED')").bind(cid).first();
-   if(Number(count?.n||0)>=Number(campaign.slots)*20)return json({error:"This campaign has reached its application capacity."},409);
-   const pitch=text(b.pitch,2000),profile=text(b.profile_url,500);
+      const pitch=text(b.pitch,2000),profile=text(b.profile_url,500);
    if(pitch.length<20)return json({error:"Tell the brand why you are a good fit (at least 20 characters)."},400);
    if(profile&&!validHttps(profile))return json({error:"Creator profile URL must be a valid HTTPS link."},400);
    const aid=id();
@@ -97,16 +95,17 @@ export async function onRequest({request,env}){
   const applicantsMatch=route.match(/^campaigns\/([a-f0-9-]+)\/applications$/i);
   if(applicantsMatch&&request.method==="GET"){
    const cid=applicantsMatch[1],owned=await db.prepare("SELECT id FROM marketplace_campaigns WHERE id=? AND owner_id=?").bind(cid,user.id).first();if(!owned)return json({error:"Campaign not found in your workspace."},404);
-   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name,u.email AS creator_email FROM marketplace_applications a JOIN users u ON u.id=a.creator_id WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'APPLIED' THEN 0 WHEN 'SHORTLISTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(cid).all();
+   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name FROM marketplace_applications a JOIN users u ON u.id=a.creator_id WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'APPLIED' THEN 0 WHEN 'SHORTLISTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(cid).all();
    return json({applications:rows.results||[]});
   }
   const applicationMatch=route.match(/^applications\/([a-f0-9-]+)$/i);
   if(applicationMatch&&request.method==="PATCH"){
    const aid=applicationMatch[1],b=await request.json().catch(()=>({})),status=String(b.status||"");
    if(!["SHORTLISTED","ACCEPTED","DECLINED"].includes(status))return json({error:"Choose shortlist, accept or decline."},400);
-   const app=await db.prepare("SELECT a.id,a.status,c.owner_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+   const app=await db.prepare("SELECT a.id,a.status,c.owner_id,c.slots FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
    if(!app||app.owner_id!==user.id)return json({error:"Application not found in your campaign workspace."},404);
    if(["DECLINED","COMPLETED"].includes(app.status))return json({error:"This application is already closed."},409);
+   if(status==="ACCEPTED"){const accepted=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=(SELECT campaign_id FROM marketplace_applications WHERE id=?) AND status IN ('ACCEPTED','COMPLETED') AND id<>?").bind(aid,aid).first();if(Number(accepted?.n||0)>=Number(app.slots||1))return json({error:"All creator slots for this campaign are already filled."},409);}
    await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,text(b.note,1000),aid).run();
    return json({application:await db.prepare("SELECT * FROM marketplace_applications WHERE id=?").bind(aid).first()});
   }
