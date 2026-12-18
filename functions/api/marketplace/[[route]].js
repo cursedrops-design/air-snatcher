@@ -170,5 +170,5 @@ export async function onRequest({request,env}){
    return json({submission:await db.prepare("SELECT * FROM marketplace_submissions WHERE id=?").bind(sid).first()});
   }
   return json({error:"Marketplace route not found."},404);
- }catch(e){return json({error:e.message||"Marketplace request failed."},e.status||500)}
+ }catch(e){const status=Number.isInteger(e.status)?e.status:500;const message=status===503?e.message:"Marketplace request failed.";return json({error:message||"Marketplace request failed."},status)}
 }
