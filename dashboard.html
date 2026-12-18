@@ -219,20 +219,21 @@ const $=id=>document.getElementById(id);
 function showWorkspacePage(page,keepCampaignWorkspace=false){
  const overviewParts=[$("overview"),document.querySelector('#workspace>[aria-label="Workspace summary"]'),$("usagePanel"),$("activityList")?.closest("section")].filter(Boolean);
  const campaignParts=[$("campaigns"),$("taskPanel")].filter(Boolean);
- const accountParts=[$("account")].filter(Boolean); const planParts=[$("plans")].filter(Boolean);
- [...overviewParts,...campaignParts,...accountParts,...planParts].forEach(el=>el.classList.add("hidden"));
+ const accountParts=[$("account")].filter(Boolean); const planParts=[$("plans")].filter(Boolean); const supportParts=[$("supportCentre")].filter(Boolean);
+ [...overviewParts,...campaignParts,...accountParts,...planParts,...supportParts].forEach(el=>el.classList.add("hidden"));
  const navLinks=[...document.querySelectorAll("aside nav .navlink[href^='#']")];
  navLinks.forEach(link=>{const active=link.getAttribute("href")==="#"+page;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current")});
  const header=document.querySelector("main>header h1");
- const descriptions={overview:["Overview","Your workspace at a glance."],campaigns:["Campaigns","Create, manage and measure your marketing campaigns."],advancedAnalytics:["Analytics","Review verified publishing and account performance."],account:["Account settings","Manage your profile and sign-in details."],plans:["VIP Plans","Explore membership tiers for your business workspace."]};
+ const descriptions={overview:["Overview","Your workspace at a glance."],campaigns:["Campaigns","Create, manage and measure your marketing campaigns."],advancedAnalytics:["Analytics","Review verified publishing and account performance."],account:["Account settings","Manage your profile and sign-in details."],plans:["VIP Plans","Explore membership tiers for your business workspace."],supportCentre:["Support / Help Centre","Get help and track your support requests."]};
  if(header&&descriptions[page])header.textContent=descriptions[page][0];
  const subtitle=document.querySelector("main>header p");
  if(subtitle&&descriptions[page])subtitle.textContent=descriptions[page][1];
  if(page==="overview")overviewParts.forEach(el=>el.classList.remove("hidden"));
  if(page==="campaigns"||page==="advancedAnalytics"){$("campaigns").classList.remove("hidden");if(keepCampaignWorkspace&&activeCampaign)$("taskPanel").classList.remove("hidden");if(page==="advancedAnalytics")requestAnimationFrame(()=> $("advancedAnalytics")?.scrollIntoView({behavior:"smooth",block:"start"}))}
  if(page==="account")accountParts.forEach(el=>el.classList.remove("hidden")); if(page==="plans")planParts.forEach(el=>el.classList.remove("hidden"));
+ if(page==="supportCentre"){supportParts.forEach(el=>el.classList.remove("hidden"));requestAnimationFrame(()=> $("supportCentre")?.scrollIntoView({behavior:"smooth",block:"start"}))}
 }
-function syncWorkspaceRoute(){const page=(location.hash||"#overview").slice(1);showWorkspacePage(["overview","campaigns","advancedAnalytics","account","plans"].includes(page)?page:"overview",false)}
+function syncWorkspaceRoute(){const page=(location.hash||"#overview").slice(1);showWorkspacePage(["overview","campaigns","advancedAnalytics","account","plans","supportCentre"].includes(page)?page:"overview",false)}
 window.addEventListener("hashchange",syncWorkspaceRoute);
 window.addEventListener("popstate",syncWorkspaceRoute);
 const ownerView=new URLSearchParams(location.search).get("owner_view")==="1";let auth,activeCampaign=null;
