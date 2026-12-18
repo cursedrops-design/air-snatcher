@@ -63,7 +63,7 @@ The Firebase web config values are public client configuration, not server secre
 The login/dashboard API is not operational until the D1 binding and Firebase variables above are configured in Cloudflare.
 
 
-## Mandatory social-account onboarding
+## Social account and manual creator profile onboarding
 
 Standard User accounts must accept the current Terms/Privacy policy before entering the User workspace. Social OAuth connections are optional and are offered only for currently supported providers. Creators can add public social profile URLs manually in Creator Hub; Facebook and Instagram are manual-profile and proof-link platforms only, with no Meta OAuth, publishing or insights integration. Campaign tasks can be started after a matching public profile link is added, and creators submit a public post URL for Primary Super Admin review. Primary Super Admin and staff workspaces remain separate. The gate is enforced by the authenticated API, not only by a client-side redirect.
 
