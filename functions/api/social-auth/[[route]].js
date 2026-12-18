@@ -678,7 +678,7 @@ export async function onRequest({request,env}){
     const allowed=new Set(["bluesky","mastodon"]),seen=new Set(),targets=[];
     for(const target of body.targets){
      const provider=String(target?.provider||"").toLowerCase(),accountId=String(target?.account_id||""),pageId=String(target?.page_id||"");
-     if(!allowed.has(provider)||!accountId||seen.has(provider+":"+accountId))return json({error:"A selected account is unsupported or duplicated. Scheduled posts currently support Bluesky and Mastodon only."},400);
+     if(!allowed.has(provider)||!accountId||seen.has(provider+":"+accountId))return json({error:"A selected account is unsupported or duplicated. Scheduled posts currently support Bluesky and Mastodon."},400);
      seen.add(provider+":"+accountId);
      const account=await db.prepare("SELECT a.id,a.provider,t.scope,t.refresh_token_enc FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.id=? AND a.user_id=? AND a.provider=?").bind(accountId,who.id,provider).first();
      if(!account)return json({error:"One selected social account is no longer connected to your User account."},409);
