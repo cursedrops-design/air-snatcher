@@ -41,13 +41,13 @@ export async function onRequest({request,env}){
  if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 binding AIR_SNATCHER_DB is not configured."},503);
  const db=env.AIR_SNATCHER_DB;
  try{
-  await ensureSchema(db);
   const who=await identity(request,env);
   const parts=new URL(request.url).pathname.replace(/^\/api\/marketplace\/?/,"").split("/").filter(Boolean).map(decodeURIComponent);
   const route=parts.join("/");
   if(route.startsWith("admin/")){
    const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
    if(!owner)return json({error:"Primary Super Admin access is required."},403);
+   await ensureSchema(db);
    if(route==="admin/campaigns"&&request.method==="GET"){
     const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,u.email AS owner_email,(SELECT COUNT(*) FROM marketplace_applications a WHERE a.campaign_id=c.id) AS applicant_count FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all();
     return json({campaigns:(rows.results||[]).map(safeCampaign)});
@@ -63,6 +63,7 @@ export async function onRequest({request,env}){
    return json({error:"Primary marketplace route not found."},404);
   }
   const user=await standardUser(db,who);
+  await ensureSchema(db);
   if(route==="campaigns"&&request.method==="GET"){
    const q=text(new URL(request.url).searchParams.get("q"),100);
    const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) AND (?='' OR c.title LIKE ? OR c.brand_name LIKE ? OR c.description LIKE ? OR c.requirements LIKE ?) ORDER BY c.created_at DESC LIMIT 100").bind(user.id,q,"%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%").all();
