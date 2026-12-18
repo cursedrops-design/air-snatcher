@@ -233,3 +233,105 @@ body:has(.auth-card) .auth-card{background:#fff;border:1px solid #ece5da}
 @media(max-width:900px){body main.flex-1>header{position:relative;top:auto}body #workspace>.grid[aria-label="Workspace summary"]{grid-template-columns:repeat(2,minmax(0,1fr))}body .owner-content>header{padding:16px!important}}
 @media(max-width:767px){html{scroll-padding-top:18px}body{overflow-x:hidden}body .main{padding:16px!important}body #workspace>.grid[aria-label="Workspace summary"]{grid-template-columns:1fr}body .owner-content{padding:14px!important}body .owner-content>header{border-radius:14px!important}body .owner-content .panel{overflow-x:auto}body table{min-width:580px}body .hero{padding-top:42px;padding-bottom:48px}}
 @media(prefers-reduced-motion:reduce){body .panel,body .glass,body .card,body .taskcard,body .feature{transition:none!important}}
+
+
+/* ROLE THEME FIREWALL — keep Primary Super Admin Emerald, staff/admin Luxury Gold. */
+body.primary-owner-emerald,
+body.primary-owner-emerald .owner-shell{
+  background:radial-gradient(ellipse at 88% 0%,#d8f3e4 0,transparent 36%),linear-gradient(135deg,#f0fdf4,#ecfdf5 52%,#f8fafc)!important;
+  color:#102c25!important;
+}
+body.primary-owner-emerald .owner-sidebar{
+  background:linear-gradient(180deg,#062e26 0%,#064e3b 58%,#022c22 100%)!important;
+  border-right:1px solid #b78b3d!important;box-shadow:8px 0 30px #022c2218!important;
+}
+body.primary-owner-emerald .owner-brand,
+body.primary-owner-emerald .owner-brand span{color:#fff!important}
+body.primary-owner-emerald .owner-brand span span{color:#d6b56e!important}
+body.primary-owner-emerald .owner-brand small,
+body.primary-owner-emerald .owner-nav-label{color:#d6bd83!important}
+body.primary-owner-emerald .owner-nav{color:#e5f5ed!important;border-color:transparent!important}
+body.primary-owner-emerald .owner-nav:hover,
+body.primary-owner-emerald .owner-nav:focus,
+body.primary-owner-emerald .owner-nav[aria-current="page"]{
+  background:linear-gradient(110deg,#d8f3e4,#f3e5bd)!important;color:#064e3b!important;
+  border-color:#d6b56e!important;box-shadow:0 5px 18px #0002!important;
+}
+body.primary-owner-emerald .owner-content{
+  background:radial-gradient(ellipse at 92% 0%,#d8f3e4 0,transparent 34%),#f0f7f2!important;
+}
+body.primary-owner-emerald .owner-content>header{
+  background:linear-gradient(115deg,#063b2e 0%,#075c43 55%,#123d31 100%)!important;
+  border:1px solid #c7a65c!important;box-shadow:0 16px 38px #063b2e28!important;
+}
+body.primary-owner-emerald .owner-content>header h1{color:#fff!important}
+body.primary-owner-emerald .owner-content>header .muted,
+body.primary-owner-emerald .owner-content>header .text-xs{color:#d9e9df!important}
+body.primary-owner-emerald .owner-content .panel{
+  background:linear-gradient(145deg,#fffefa,#fff 58%,#f5f8f3)!important;
+  border:1px solid #d7c18d!important;box-shadow:0 12px 32px #163e2d0d,inset 0 1px #fff!important;
+}
+body.primary-owner-emerald .owner-content .panel h2{color:#123d31!important}
+body.primary-owner-emerald .owner-content .owner-hero{
+  background:linear-gradient(115deg,#062f26 0%,#07563f 48%,#0b392f 100%)!important;
+  border:1px solid #c5a35a!important;color:#fff!important;
+}
+body.primary-owner-emerald .owner-content .primary,
+body.primary-owner-emerald .owner-content .panel button.primary{
+  background:linear-gradient(110deg,#075b40,#087b55 58%,#b28a42)!important;
+  color:#fff!important;border:1px solid #d8bd78!important;box-shadow:0 7px 18px #075b4030!important;
+}
+body.primary-owner-emerald .owner-content input:not([type=checkbox]):not([type=radio]),
+body.primary-owner-emerald .owner-content select,
+body.primary-owner-emerald .owner-content textarea{
+  border-color:#cbbd9b!important;background:linear-gradient(145deg,#fff,#fbfaf5)!important;
+}
+body.staff-gold,
+body.staff-gold .owner-shell{
+  background:radial-gradient(ellipse at 12% 0%,#f9edce 0,transparent 42%),linear-gradient(135deg,#fffaf0,#f5ead1 55%,#f8f5ed)!important;
+  color:#302414!important;
+}
+body.staff-gold .owner-sidebar{
+  background:linear-gradient(180deg,#17130d,#302416 58%,#120f0a)!important;
+  border-right:1px solid #c8a45b!important;box-shadow:8px 0 30px #4c351312!important;
+}
+body.staff-gold .owner-brand,
+body.staff-gold .owner-brand span{color:#fff!important}
+body.staff-gold .owner-brand span span{color:#e2c47f!important}
+body.staff-gold .owner-brand small,
+body.staff-gold .owner-nav-label{color:#d9bd80!important}
+body.staff-gold .owner-nav{color:#f2e8d3!important}
+body.staff-gold .owner-nav:hover,
+body.staff-gold .owner-nav:focus,
+body.staff-gold .owner-nav[aria-current="page"]{
+  background:linear-gradient(110deg,#f7e6b8,#fff8e8)!important;color:#6b4a12!important;border-color:#c8a45b!important;
+}
+body.staff-gold .owner-content{
+  background:radial-gradient(ellipse at 90% 0%,#f7e9c8 0,transparent 35%),#fbf7ed!important;
+}
+body.staff-gold .owner-content>header{
+  background:linear-gradient(115deg,#302416,#60471e 58%,#8b672b)!important;
+  border:1px solid #c8a45b!important;box-shadow:0 14px 34px #4c35131c!important;
+}
+body.staff-gold .owner-content>header h1{color:#fff!important}
+body.staff-gold .owner-content>header .muted,
+body.staff-gold .owner-content>header .text-xs{color:#f2e8d3!important}
+body.staff-gold .owner-content .panel{
+  background:linear-gradient(145deg,#fffefa,#fffaf0)!important;border:1px solid #d8bd7b!important;
+  box-shadow:0 12px 32px #4c351312,inset 0 1px #fff!important;
+}
+body.staff-gold .owner-content .panel h2{color:#4c3818!important}
+body.staff-gold .owner-content .primary,
+body.staff-gold .owner-content .panel button.primary{
+  background:linear-gradient(115deg,#8b641d,#c49a45 55%,#f0d99c)!important;
+  color:#211809!important;border:1px solid #c8a45b!important;box-shadow:0 6px 18px #9b762b35!important;
+}
+body.staff-gold .owner-content input:not([type=checkbox]):not([type=radio]),
+body.staff-gold .owner-content select,
+body.staff-gold .owner-content textarea{
+  border-color:#d8c28f!important;background:linear-gradient(145deg,#fffefa,#fffaf0)!important;
+}
+@media(max-width:760px){
+ body.primary-owner-emerald .owner-sidebar{background:linear-gradient(110deg,#064e3b,#022c22)!important}
+ body.staff-gold .owner-sidebar{background:linear-gradient(110deg,#302416,#120f0a)!important}
+}
