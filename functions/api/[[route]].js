@@ -566,9 +566,23 @@ if(route==="primary-admin/support-tickets"){
      db.prepare("SELECT s.status,COUNT(*) AS total FROM social_publish_schedules s JOIN users u ON u.id=s.user_id WHERE "+eligible+" AND date(s.scheduled_at) BETWEEN ? AND ? GROUP BY s.status").bind(from,to).all()
     ]);
     const dailyMap=new Map();for(const row of [...(dailyRef.results||[]).map(x=>({...x,kind:"referral"})),...(dailyPost.results||[]).map(x=>({...x,kind:"post_click"}))]){const key=row.day+"|"+row.kind+"|"+row.source;dailyMap.set(key,{day:row.day,kind:row.kind,source:row.source,total:Number(row.total||0)})}
-    const tasks={TODO:0,IN_PROGRESS:0,DONE:0};for(const x of taskRows.results||[])tasks[x.status]=Number(x.total||0);
+    const periodDays=Math.round((Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z"))/86400000)+1,previousTo=new Date(Date.parse(from+"T00:00:00Z")-86400000).toISOString().slice(0,10),previousFrom=new Date(Date.parse(previousTo+"T00:00:00Z")-(periodDays-1)*86400000).toISOString().slice(0,10);
+    const [previousVisits,previousClicks,previousPublishing]=await Promise.all([
+     db.prepare("SELECT COUNT(*) AS total FROM campaign_referral_clicks r JOIN campaigns c ON c.id=r.campaign_id JOIN users u ON u.id=c.owner_id WHERE "+eligible+" AND date(r.created_at) BETWEEN ? AND ?").bind(previousFrom,previousTo).first(),
+     db.prepare("SELECT COUNT(*) AS total FROM campaign_post_clicks p JOIN campaigns c ON c.id=p.campaign_id JOIN users u ON u.id=c.owner_id WHERE "+eligible+" AND date(p.created_at) BETWEEN ? AND ?").bind(previousFrom,previousTo).first(),
+     db.prepare("SELECT COUNT(*) AS attempts,SUM(CASE WHEN h.published=1 THEN 1 ELSE 0 END) AS published FROM social_publish_history h JOIN users u ON u.id=h.user_id WHERE "+eligible+" AND date(h.created_at) BETWEEN ? AND ?").bind(previousFrom,previousTo).first()
+    ]);
+    const comparison={from:previousFrom,to:previousTo,referral_visits:Number(previousVisits?.total||0),post_clicks:Number(previousClicks?.total||0),publish_attempts:Number(previousPublishing?.attempts||0),published_posts:Number(previousPublishing?.published||0)};
+    const periodDays=Math.round((Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z"))/86400000)+1,previousTo=new Date(Date.parse(from+"T00:00:00Z")-86400000).toISOString().slice(0,10),previousFrom=new Date(Date.parse(previousTo+"T00:00:00Z")-(periodDays-1)*86400000).toISOString().slice(0,10);
+   const [previousVisits,previousClicks,previousPublishing]=await Promise.all([
+    db.prepare("SELECT COUNT(*) AS total FROM campaign_referral_clicks WHERE campaign_id IN ("+marks+") AND date(created_at) BETWEEN ? AND ?").bind(...ids,previousFrom,previousTo).first(),
+    db.prepare("SELECT COUNT(*) AS total FROM campaign_post_clicks WHERE campaign_id IN ("+marks+") AND date(created_at) BETWEEN ? AND ?").bind(...ids,previousFrom,previousTo).first(),
+    db.prepare("SELECT COUNT(*) AS attempts,SUM(CASE WHEN published=1 THEN 1 ELSE 0 END) AS published FROM social_publish_history WHERE user_id=? AND campaign_id IN ("+marks+") AND date(created_at) BETWEEN ? AND ?").bind(user.id,...ids,previousFrom,previousTo).first()
+   ]);
+   const comparison={from:previousFrom,to:previousTo,referral_visits:Number(previousVisits?.total||0),post_clicks:Number(previousClicks?.total||0),publish_attempts:Number(previousPublishing?.attempts||0),published_posts:Number(previousPublishing?.published||0)};
+   const tasks={TODO:0,IN_PROGRESS:0,DONE:0};for(const x of taskRows.results||[])tasks[x.status]=Number(x.total||0);
     const schedules={QUEUED:0,PROCESSING:0,PUBLISHED:0,PARTIAL:0,FAILED:0,CANCELLED:0};for(const x of scheduleRows.results||[])schedules[x.status]=Number(x.total||0);
-    return json({from,to,campaigns:campaigns.results||[],daily:[...dailyMap.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.kind.localeCompare(b.kind)),providers:providers.results||[],tasks,publishing:{attempts:Number(publish?.attempts||0),published:Number(publish?.published||0)},schedules,metric_note:"Only stored, deduplicated visits/clicks, current task states and publishing records are included."});
+    return json({from,to,comparison,campaigns:campaigns.results||[],daily:[...dailyMap.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.kind.localeCompare(b.kind)),providers:providers.results||[],tasks,publishing:{attempts:Number(publish?.attempts||0),published:Number(publish?.published||0)},schedules,metric_note:"Only stored, deduplicated visits/clicks, current task states and publishing records are included. Period comparison uses the immediately preceding equal-length date range; task counts are current snapshots."});
    }
    if(route==="primary-admin/campaigns"){
     if(!ownerAccess)return json({error:"Campaign oversight is reserved for the Primary Super Admin."},403);
@@ -970,7 +984,7 @@ if(route==="primary-admin/support-tickets"){
    const dailyMap=new Map();for(const row of [...(dailyRef.results||[]).map(x=>({...x,kind:"referral"})),...(dailyPost.results||[]).map(x=>({...x,kind:"post_click"}))]){const key=row.day+"|"+row.kind+"|"+row.source;dailyMap.set(key,{day:row.day,kind:row.kind,source:row.source,total:Number(row.total||0)})}
    const tasks={TODO:0,IN_PROGRESS:0,DONE:0};for(const x of taskRows.results||[])tasks[x.status]=Number(x.total||0);
    const schedules={QUEUED:0,PROCESSING:0,PUBLISHED:0,PARTIAL:0,FAILED:0,CANCELLED:0};for(const x of scheduleRows.results||[])schedules[x.status]=Number(x.total||0);
-   return json({from,to,campaigns:campaignRows.results||[],daily:[...dailyMap.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.kind.localeCompare(b.kind)),providers:providers.results||[],tasks,publishing:{attempts:Number(publish?.attempts||0),published:Number(publish?.published||0)},schedules,metric_note:"Visits and clicks are deduplicated tracked events. Task totals show current status; publishing counts are stored attempts."});
+   return json({from,to,comparison,campaigns:campaignRows.results||[],daily:[...dailyMap.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.kind.localeCompare(b.kind)),providers:providers.results||[],tasks,publishing:{attempts:Number(publish?.attempts||0),published:Number(publish?.published||0)},schedules,metric_note:"Visits and clicks are deduplicated tracked events. Task totals show current status; publishing counts are stored attempts. Period comparison uses the immediately preceding equal-length date range; task counts are current snapshots."});
   }
   if(route==="campaigns"&&request.method==="GET"){
    await ensureCampaignReferralSchema(db);
