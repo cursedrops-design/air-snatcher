@@ -995,6 +995,8 @@ if(route==="primary-admin/support-tickets"){
    const body=await request.json().catch(()=>null);
    if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
    const name=String(body.name||"").trim(),objective=String(body.objective||"").trim(),postUrl=String(body.post_url||"").trim(),tier=String(body.tier||"FREE");
+   const actionType=String(body.action_type||"").toUpperCase(),rewardCoins=Number(body.reward_coins),quantity=Number(body.quantity),totalReward=rewardCoins*quantity;
+   if(!["FOLLOW","LIKE","COMMENT","SHARE"].includes(actionType)||!Number.isSafeInteger(rewardCoins)||rewardCoins<1||rewardCoins>100000||!Number.isSafeInteger(quantity)||quantity<1||quantity>100000||!Number.isSafeInteger(totalReward)||totalReward<1||totalReward>100000000)return json({error:"Choose a valid action, coin reward and quantity."},400);
    const channels=parseCampaignChannels(body.channels);if(!channels)return json({error:"One or more campaign channels are invalid."},400);
    const start=body.start_date?String(body.start_date):null,end=body.end_date?String(body.end_date):null;
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
@@ -1012,9 +1014,27 @@ if(route==="primary-admin/support-tickets"){
    if(campaignLimit!==null&&(campaignCount?.total||0)>=campaignLimit)return json({error:campaignLimit===5&&effectivePlan==="FREE"?"You have reached the Free plan limit of 5 total campaigns.":"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:campaignCount?.total||0,plan:effectivePlan},409);
    const usageReservation=await reserveFacilityUsage(db,user.id,"campaigns");
    if(!usageReservation.allowed)return json({error:"Campaign creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"campaigns",used:usageReservation.used,limit:usageReservation.limit},429);
-   const id=crypto.randomUUID();
-   await db.prepare("INSERT INTO campaigns (id,owner_id,name,objective,post_url,tier,channels_json,status,start_date,end_date) VALUES (?,?,?,?,?,?,?,'DRAFT',?,?)").bind(id,user.id,name,objective,postUrl||null,tier,JSON.stringify(channels),start,end).run();
-   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_CREATED","CAMPAIGN",id,JSON.stringify({name})).run();
+   const id=crypto.randomUUID(),taskId=crypto.randomUUID(),platform=channels[0];
+   await db.prepare("CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,transaction_type TEXT NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,reference_id TEXT,description TEXT NOT NULL DEFAULT '',metadata_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE TABLE IF NOT EXISTS campaign_reward_budgets (campaign_id TEXT PRIMARY KEY REFERENCES campaigns(id) ON DELETE CASCADE,allocated_coins INTEGER NOT NULL DEFAULT 0 CHECK(allocated_coins>=0),reserved_coins INTEGER NOT NULL DEFAULT 0 CHECK(reserved_coins>=0),spent_coins INTEGER NOT NULL DEFAULT 0 CHECK(spent_coins>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE TABLE IF NOT EXISTS campaign_reward_budget_transactions (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,amount INTEGER NOT NULL,allocated_after INTEGER NOT NULL,actor_id TEXT NOT NULL,description TEXT NOT NULL DEFAULT 'Budget allocation',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE TABLE IF NOT EXISTS reward_tasks (id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,platform TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',destination_url TEXT NOT NULL,reward_coins INTEGER NOT NULL CHECK(reward_coins>0),timer_seconds INTEGER NOT NULL DEFAULT 30,active INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,campaign_id TEXT,quantity INTEGER NOT NULL DEFAULT 1)").run();
+   try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN campaign_id TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+   try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+   const wallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(user.id).first(),balance=Number(wallet?.balance||0);
+   if(balance<totalReward)return json({error:"Insufficient wallet balance. This campaign needs "+totalReward+" coins, but your available balance is "+balance+"."},409);
+   const debit=await db.prepare("UPDATE coin_wallets SET balance=balance-?,total_spent=total_spent+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND balance>=?").bind(totalReward,totalReward,user.id,totalReward).run();
+   if(!(debit.meta?.changes>0))return json({error:"Your wallet balance changed. Refresh the balance and try again."},409);
+   const balanceAfter=balance-totalReward;
+   try{await db.batch([
+    db.prepare("INSERT INTO campaigns (id,owner_id,name,objective,post_url,tier,channels_json,status,start_date,end_date) VALUES (?,?,?,?,?,?,?,'ACTIVE',?,?)").bind(id,user.id,name,objective,postUrl,tier,JSON.stringify(channels),start,end),
+    db.prepare("INSERT INTO campaign_reward_budgets(campaign_id,allocated_coins) VALUES (?,?)").bind(id,totalReward),
+    db.prepare("INSERT INTO campaign_reward_budget_transactions(id,campaign_id,amount,allocated_after,actor_id,description) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),id,totalReward,totalReward,user.id,"Campaign launch reward budget"),
+    db.prepare("INSERT INTO reward_tasks(id,title,category,platform,description,destination_url,reward_coins,timer_seconds,created_by,campaign_id,quantity) VALUES (?,?,?,?,?,?,?,30,?,?,?)").bind(taskId,name,actionType,platform,objective,postUrl,rewardCoins,user.email||user.id,id,quantity),
+    db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description,metadata_json) VALUES (?,?, 'CAMPAIGN_BUDGET',?,?,?,?,?)").bind(crypto.randomUUID(),user.id,-totalReward,balanceAfter,id,"Campaign reward budget reserved",JSON.stringify({campaign_id:id,task_id:taskId,quantity,reward_coins:rewardCoins})),
+    db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,? ,?,?,?)").bind(crypto.randomUUID(),user.id,"CAMPAIGN_CREATED","CAMPAIGN",id,JSON.stringify({name,platform,action_type:actionType,reward_coins:rewardCoins,quantity,total_reward_coins:totalReward}))
+   ]);}catch(error){await db.prepare("UPDATE coin_wallets SET balance=balance+?,total_spent=MAX(0,total_spent-?),updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(totalReward,totalReward,user.id).run();throw error;}
    const campaign=await db.prepare("SELECT id,name,objective,post_url,tier,channels_json,status,start_date,end_date,created_at,updated_at FROM campaigns WHERE id=? AND owner_id=?").bind(id,user.id).first();
    return json({campaign},201);
   }
