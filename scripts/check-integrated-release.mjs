@@ -42,7 +42,7 @@ if(!rewards.includes("proof_url TEXT NOT NULL DEFAULT")||!rewards.includes("safe
 if(!userRewards.includes('id="proofUrl"')||!ownerRewards.includes("Open creator proof"))throw new Error("Creator proof must be submitted by users and visible to owner reviewers.");
 if(/<option>X<\/option>|<option>Reddit<\/option>/.test(ownerRewards))throw new Error("Retired X/Reddit options must not be offered for new reward tasks.");
 if(/DROP\s+TABLE|DELETE\s+FROM\s+users/i.test(rewards))throw new Error("Destructive user-data SQL detected in rewards API.");
-if(!userRewards.includes('id="socialProfileForm"')||!userRewards.includes("data-edit-profile")||!rewards.includes("ON CONFLICT(user_id,platform) DO UPDATE")||!rewards.includes("Add your public "+task.platform+" profile link") )throw new Error("Creator Hub must save manual social profile links for campaign proof.");
+if(!userRewards.includes('id="socialProfileForm"')||!userRewards.includes("data-edit-profile")||!rewards.includes("ON CONFLICT(user_id,platform) DO UPDATE")||!rewards.includes('Add your public "+task.platform+" profile link') )throw new Error("Creator Hub must save manual social profile links for campaign proof.");
 if(!socialAuth.includes('const PROVIDERS=["youtube","twitch","bluesky","mastodon"]')||!socialAuth.includes("Facebook and Instagram integrations are no longer supported")||socialAuth.includes("META_APP_ID"))throw new Error("Meta OAuth must be retired from the account connection backend.");
 const schema=fs.readFileSync("schema.sql","utf8");
 if(schema.includes("\\n"))throw new Error("D1 schema contains escaped newline text.");
