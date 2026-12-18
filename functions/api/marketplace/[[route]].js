@@ -21,17 +21,22 @@ async function ensureSchema(db){
 async function identity(request,env){
  const h=request.headers.get("Authorization")||"";
  if(!h.startsWith("Bearer "))throw Object.assign(new Error("Please sign in to continue."),{status:401});
- const key=env.FIREBASE_API_KEY;
- if(!key)throw Object.assign(new Error("Firebase authentication is not configured."),{status:503});
+ const token=h.slice(7),key=env.FIREBASE_API_KEY,project=env.FIREBASE_PROJECT_ID;
+ if(!token||token.length>10000)throw Object.assign(new Error("Your sign-in session is invalid. Please sign in again."),{status:401});
+ if(!key||!project)throw Object.assign(new Error("Firebase authentication is not configured."),{status:503});
  let response;
- try{response=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:h.slice(7)})})}catch{throw Object.assign(new Error("Could not verify your sign-in. Please retry."),{status:503})}
+ try{response=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:token})})}catch{throw Object.assign(new Error("Could not verify your sign-in. Please retry."),{status:503})}
  const data=await response.json().catch(()=>({}));
  const u=data.users?.[0];
- if(!response.ok||!u?.localId)throw Object.assign(new Error("Your sign-in session is invalid. Please sign in again."),{status:401});
+ if(!response.ok||!u?.localId||u.disabled===true)throw Object.assign(new Error("Your sign-in session is invalid. Please sign in again."),{status:401});
+ try{const parts=token.split(".");if(parts.length!==3)throw new Error();const payload=JSON.parse(atob(parts[1].replace(/-/g,"+").replace(/_/g,"/")));if(payload.aud!==project||payload.iss!=="https://securetoken.google.com/"+project||payload.sub!==u.localId)throw new Error();}catch{throw Object.assign(new Error("Your sign-in session is invalid. Please sign in again."),{status:401})}
  if(!u.emailVerified)throw Object.assign(new Error("Please verify your email before using the marketplace."),{status:403});
- return {id:u.localId,email:String(u.email||"").toLowerCase(),name:u.displayName||""};
+ return {id:u.localId,email:String(u.email||"").toLowerCase(),name:u.displayName||"",emailVerified:true};
 }
 async function standardUser(db,who){
+ // Idempotently provision a verified Firebase identity, matching the main API.
+ // INSERT OR IGNORE preserves existing account roles, wallet and user data.
+ await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(who.id,who.email,who.name).run();
  const user=await db.prepare("SELECT id,email,display_name,status,role FROM users WHERE id=?").bind(who.id).first();
  if(!user||user.status!=="ACTIVE"||user.role!=="USER")throw Object.assign(new Error("An active standard User account is required."),{status:403});
  const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
