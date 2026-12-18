@@ -317,14 +317,22 @@ export async function onRequest({request,env}){
     try{const longUrl=new URL("https://graph.facebook.com/v27.0/oauth/access_token");longUrl.searchParams.set("grant_type","fb_exchange_token");longUrl.searchParams.set("client_id",cfg.id);longUrl.searchParams.set("client_secret",cfg.secret);longUrl.searchParams.set("fb_exchange_token",td.access_token);const longResponse=await fetch(longUrl.toString(),{headers:{Accept:"application/json"}}),longToken=await longResponse.json().catch(()=>({}));if(longResponse.ok&&longToken.access_token){td.access_token=longToken.access_token;td.expires_in=longToken.expires_in||td.expires_in;}}catch{}
    }
    const profile=await getProfile(row.provider,td.access_token,env,db,row.instance_url||null);
-   const linkedElsewhere=await db.prepare("SELECT id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id<>? LIMIT 1").bind(row.provider,profile.id,row.user_id).first();
+   // Older D1 schemas may enforce social_accounts.handle as NOT NULL.
+   // Normalize the provider identity before either INSERT or UPDATE so no OAuth
+   // provider can persist a null/empty handle.
+   const profileId=String(profile?.id||"").trim();
+   if(!profileId)throw new Error("The provider did not return a stable account ID. No account was saved.");
+   const profileUsername=String(profile?.username||profile?.name||"").trim()||(row.provider+"_"+profileId);
+   const profileName=String(profile?.name||profileUsername).trim()||profileUsername;
+   const profileUrl=String(profile?.url||"").trim();
+   const linkedElsewhere=await db.prepare("SELECT id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id<>? LIMIT 1").bind(row.provider,profileId,row.user_id).first();
    if(linkedElsewhere)return Response.redirect(url.origin+"/connect-accounts.html?error=linked_elsewhere",302);
-   const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(row.provider,profile.id,row.user_id).first();
+   const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(row.provider,profileId,row.user_id).first();
    const id=existing?.id||crypto.randomUUID();
    if(existing){
-    await db.prepare("UPDATE social_accounts SET handle=?,username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profile.username,profile.username,profile.name,profile.url,id).run();
+    await db.prepare("UPDATE social_accounts SET handle=?,username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profileUsername,profileUsername,profileName,profileUrl,id).run();
    }else{
-    await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,handle,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,row.provider,profile.id,profile.username,profile.username,profile.name,profile.url).run();
+    await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,handle,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,row.provider,profileId,profileUsername,profileUsername,profileName,profileUrl).run();
    }
    const accessEnc=await seal(td.access_token,env),refreshEnc=td.refresh_token?await seal(td.refresh_token,env):null,expires=td.expires_in?Math.floor(Date.now()/1000)+Number(td.expires_in):null;
    let tokenScope=Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"");
