@@ -373,13 +373,13 @@ export async function onRequest({request,env}){
      const publishResponse=await onRequest({request:internalRequest,env});
      const outcome=await publishResponse.json().catch(()=>({error:"Publishing returned an unreadable response."}));
      const total=Number(outcome.total_count||targets.length),success=Number(outcome.success_count||0);
-     const targetProviders=[...new Set(targets.map(target=>quotaProvider(String(target.provider||""))))].filter(Boolean);
+     const limitedProviders=[...new Set((outcome.results||[]).filter(item=>Number(item.status)===429).map(item=>quotaProvider(String(item.provider||""))).filter(Boolean))];
      let confirmedProviderPause=false,pauseUntil=0,pauseReason="";
-     if(publishResponse.status===429){
-      for(const provider of targetProviders){
-       const pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(provider).first();
-       if(pause){confirmedProviderPause=true;pauseReason=String(pause.pause_reason||"Provider rate limit is active.");if(!pause.paused_until){pauseUntil=0;break;}pauseUntil=Math.max(pauseUntil,Number(pause.paused_until));}
-      }
+     // publish-all returns 207 for partial or total failures, so inspect each account result
+     // rather than relying on the aggregate HTTP status to detect provider rate limits.
+     for(const provider of limitedProviders){
+      const pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(provider).first();
+      if(pause){confirmedProviderPause=true;pauseReason=String(pause.pause_reason||"Provider rate limit is active.");if(!pause.paused_until){pauseUntil=0;break;}pauseUntil=Math.max(pauseUntil,Number(pause.paused_until));}
      }
      const status=confirmedProviderPause?"QUEUED":publishResponse.ok&&success===total&&total>0?"PUBLISHED":publishResponse.ok&&success>0?"PARTIAL":"FAILED";
      const errors=(outcome.results||[]).filter(item=>!item.published).map(item=>String(item.error||"Publishing failed.")).slice(0,5).join("; ");
