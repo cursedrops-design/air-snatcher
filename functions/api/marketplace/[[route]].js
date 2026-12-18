@@ -161,10 +161,12 @@ export async function onRequest({request,env}){
   if(submissionReview&&request.method==="PATCH"){
    const sid=submissionReview[1],b=await request.json().catch(()=>({})),status=String(b.status||"");
    if(!["APPROVED","REJECTED"].includes(status))return json({error:"Choose approve or request changes."},400);
-   const row=await db.prepare("SELECT s.id,s.application_id,c.owner_id FROM marketplace_submissions s JOIN marketplace_applications a ON a.id=s.application_id JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE s.id=?").bind(sid).first();
+   const row=await db.prepare("SELECT s.id,s.application_id,s.status AS submission_status,a.status AS application_status,c.owner_id FROM marketplace_submissions s JOIN marketplace_applications a ON a.id=s.application_id JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE s.id=?").bind(sid).first();
    if(!row||row.owner_id!==user.id)return json({error:"Submission not found in your campaign workspace."},404);
-   await db.prepare("UPDATE marketplace_submissions SET status=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,text(b.note,1000),user.id,sid).run();
-   if(status==="APPROVED")await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.application_id).run();
+   if(row.submission_status!=="PENDING"||row.application_status==="COMPLETED")return json({error:"This submission has already been reviewed or the application is complete."},409);
+   const changed=await db.prepare("UPDATE marketplace_submissions SET status=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(status,text(b.note,1000),user.id,sid).run();
+   if(!(changed.meta?.changes>0))return json({error:"This submission has already been reviewed. Refresh the page."},409);
+   if(status==="APPROVED")await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACCEPTED','SHORTLISTED')").bind(row.application_id).run();
    return json({submission:await db.prepare("SELECT * FROM marketplace_submissions WHERE id=?").bind(sid).first()});
   }
   return json({error:"Marketplace route not found."},404);
