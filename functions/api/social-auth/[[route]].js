@@ -1140,7 +1140,7 @@ export async function onRequest({request,env}){
     if(tokenStatus==="REFRESHABLE")publishingReason+=" Access token refresh is available automatically.";
     return {...row,scope:undefined,has_refresh_token:undefined,token_status:tokenStatus,connection_status:"CONNECTED",verification_status:"VERIFIED",publishing_available:publishingAvailable,publishing_reason:publishingReason};
    });
-   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||(p==="bluesky"?!!env.SOCIAL_TOKEN_ENCRYPTION_KEY&&env.SOCIAL_TOKEN_ENCRYPTION_KEY.length>=32:!!providerConfig(p,env,url.origin+"/api/social-auth/callback")),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["meta","twitch","mastodon","bluesky"].includes(quotaKey)),connected:connected.filter(x=>x.provider===p)}});
+   const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||(p==="bluesky"?!!env.SOCIAL_TOKEN_ENCRYPTION_KEY&&env.SOCIAL_TOKEN_ENCRYPTION_KEY.length>=32:!!providerConfig(p,env,url.origin+"/api/social-auth/callback")),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["twitch","mastodon","bluesky"].includes(quotaKey)),connected:connected.filter(x=>x.provider===p)}});
    return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:connected.length,connected,providers,privileged:!!owner||!!staff});
   }
   if(action==="bluesky"&&parts[1]==="connect"&&request.method==="POST"){
