@@ -31,9 +31,10 @@ if(api.includes("u.email AS creator_email"))throw new Error("Brand applicant vie
 }
 if(!api.includes("const status=Number.isInteger(e.status)?e.status:500;")||api.includes('return json({error:e.message||"Marketplace request failed."},e.status||500)'))throw new Error("Marketplace API must not expose raw internal error messages.");
 if(!api.includes("Creator slots cannot be lower than the number of creators already accepted.")||!api.includes("UPDATE marketplace_campaigns SET title=?,brand_name=?,description=?,platforms_json=?"))throw new Error("Brand campaign edits must validate every campaign field and preserve accepted creator capacity.");
-if(!page.includes("data-edit-campaign")||!page.includes("Edit campaign details")||!page.includes("Save campaign"))throw new Error("Brand workspace must provide a guided campaign editing flow.");
+
 
 const page=read("marketplace.html"),owner=read("marketplace-admin.html"),dashboard=read("dashboard.html"),primary=read("primary-admin.html");
+if(!page.includes("data-edit-campaign")||!page.includes("Edit campaign details")||!page.includes("Save campaign"))throw new Error("Brand workspace must provide a guided campaign editing flow.");
 if(!page.includes('id="marketDialog"')||!page.includes("function openDialog")||page.includes("prompt(")||page.includes("alert("))throw new Error("Marketplace user workflows must use the guided accessible dialog UI instead of browser prompts or alerts.");
 for(const token of ['id="createForm"','data-apply','data-review-app','data-submit-proof','data-review-sub','/api/marketplace/campaigns','/api/marketplace/mine','/api/marketplace/submissions/']){
   if(!page.includes(token))throw new Error("Creator marketplace UI missing required workflow element: "+token);
