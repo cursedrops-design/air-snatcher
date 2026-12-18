@@ -105,7 +105,16 @@ export async function onRequest({request,env}){
    const cid=campaignMatch[1],b=await request.json().catch(()=>({}));
    const current=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=? AND owner_id=?").bind(cid,user.id).first();if(!current)return json({error:"Campaign not found in your workspace."},404);
    const status=statuses.has(b.status)?b.status:current.status;
-   await db.prepare("UPDATE marketplace_campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(status,cid,user.id).run();
+   const title=b.title===undefined?current.title:text(b.title,120),brand=b.brand_name===undefined?current.brand_name:text(b.brand_name,100),description=b.description===undefined?current.description:text(b.description,5000),requirements=b.requirements===undefined?current.requirements:text(b.requirements,3000);
+   const ps=b.platforms===undefined?JSON.parse(current.platforms_json||"[]"):(Array.isArray(b.platforms)?[...new Set(b.platforms.map(x=>text(x,30)))]:[]);
+   const ds=b.deliverables===undefined?JSON.parse(current.deliverables_json||"[]"):(Array.isArray(b.deliverables)?[...new Set(b.deliverables.map(x=>text(x,80)))]:[]);
+   const type=b.compensation_type===undefined?current.compensation_type:(["PAID","GIFTED","COMMISSION","NEGOTIABLE"].includes(b.compensation_type)?b.compensation_type:"");
+   const amount=b.compensation_amount===undefined?Number(current.compensation_amount):Number(b.compensation_amount),slots=b.slots===undefined?Number(current.slots):Number(b.slots),currency=b.currency===undefined?current.currency:text(b.currency,3).toUpperCase(),deadline=b.deadline===undefined?current.deadline:(b.deadline?text(b.deadline,10):null);
+   if(title.length<4||description.length<20||!ps.length||ps.some(p=>!platforms.has(p))||!ds.length||ds.some(d=>d.length<2)||!type||!Number.isFinite(amount)||amount<0||amount>10000000||(type==="PAID"&&amount<=0)||!Number.isInteger(slots)||slots<1||slots>10000||!/^[A-Z]{3}$/.test(currency))return json({error:"Please complete the campaign title, brief, platforms, deliverables, compensation and creator slots correctly."},400);
+   if(deadline&&!validDate(deadline))return json({error:"Choose a real calendar date for the application deadline."},400);
+   const accepted=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=? AND status IN ('ACCEPTED','COMPLETED')").bind(cid).first();
+   if(slots<Number(accepted?.n||0))return json({error:"Creator slots cannot be lower than the number of creators already accepted."},409);
+   await db.prepare("UPDATE marketplace_campaigns SET title=?,brand_name=?,description=?,platforms_json=?,deliverables_json=?,compensation_type=?,compensation_amount=?,currency=?,slots=?,deadline=?,requirements=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements,status,cid,user.id).run();
    return json({campaign:safeCampaign(await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first())});
   }
   const applyMatch=route.match(/^campaigns\/([a-f0-9-]+)\/apply$/i);
