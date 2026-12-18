@@ -1,4 +1,4 @@
-const PROVIDERS=["youtube","facebook","instagram","twitch","bluesky","mastodon"];
+const PROVIDERS=["youtube","twitch","bluesky","mastodon"];
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 function safePublicHttpsUrl(value,maxLength=2048){
  let u;try{u=new URL(String(value||""))}catch{return false}
@@ -166,8 +166,6 @@ async function pauseBlueskyForRateLimit(db,response,activity){
 function providerConfig(p,env,redirect){
  const cfg={
  youtube:{id:env.GOOGLE_CLIENT_ID,secret:env.GOOGLE_CLIENT_SECRET,auth:"https://accounts.google.com/o/oauth2/v2/auth",token:"https://oauth2.googleapis.com/token",scope:"openid email https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload",pkce:true},
- facebook:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,pages_read_engagement,read_insights,pages_manage_posts",pkce:false},
- instagram:{id:env.META_APP_ID,secret:env.META_APP_SECRET,auth:"https://www.facebook.com/v27.0/dialog/oauth",token:"https://graph.facebook.com/v27.0/oauth/access_token",scope:"public_profile,email,pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish",pkce:false},
 
  twitch:{id:env.TWITCH_CLIENT_ID,secret:env.TWITCH_CLIENT_SECRET,auth:"https://id.twitch.tv/oauth2/authorize",token:"https://id.twitch.tv/oauth2/token",scope:"user:read:email",pkce:false},
 
@@ -184,13 +182,13 @@ async function getProfile(provider,access,env,db,instanceUrl=null){
  throw new Error("This social provider is not supported.");
 }
 
-function quotaProvider(provider){return provider==="facebook"||provider==="instagram"?"meta":provider}
+function quotaProvider(provider){return provider}
 function quotaKeys(provider){const d=new Date(),tz=provider==="youtube"?"America/Los_Angeles":"UTC",parts=new Intl.DateTimeFormat("en-US",{timeZone:tz,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(d),v=Object.fromEntries(parts.map(x=>[x.type,x.value]));return {day:v.year+"-"+v.month+"-"+v.day,month:v.year+"-"+v.month}}
 function nextPacificMidnight(){const d=new Date(),parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(d),v=Object.fromEntries(parts.map(x=>[x.type,Number(x.value)])),localAsUtc=Date.UTC(v.year,v.month-1,v.day,v.hour,v.minute,v.second),offset=localAsUtc-d.getTime(),nextLocal=Date.UTC(v.year,v.month-1,v.day+1,0,0,0);return Math.floor((nextLocal-offset)/1000)}
 async function checkProviderQuota(db,provider){
  const quotaKey=quotaProvider(provider);
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
- const signalOnly=["meta","twitch","mastodon"].includes(quotaKey),retryAfterOnly=quotaKey==="bluesky";
+ const signalOnly=["twitch","mastodon"].includes(quotaKey),retryAfterOnly=quotaKey==="bluesky";
  if(!p||Number(p.enabled)!==1||(!signalOnly&&!retryAfterOnly&&(Number(p.daily_limit)<=0||(provider!=="youtube"&&Number(p.monthly_limit)<=0))))return {allowed:false,reason:"Verified free quota policy is not configured. This platform is paused to prevent paid usage."};
  const now=Math.floor(Date.now()/1000),pause=await db.prepare("SELECT paused_until,pause_reason FROM social_api_provider_pauses WHERE provider=?").bind(quotaKey).first();
  if(pause&&(!pause.paused_until||Number(pause.paused_until)>now))return {allowed:false,reason:pause.pause_reason};
@@ -204,7 +202,8 @@ async function checkProviderQuota(db,provider){
  return {allowed:true};
 }
 async function providerFetch(db,provider,url,options,quotaUnits=1,purpose="publishing"){
- const quotaKey=quotaProvider(provider),dynamic=["meta","twitch","mastodon"].includes(quotaKey),retryAfterOnly=quotaKey==="bluesky",oauthVerification=purpose==="oauth_verification";
+ if(provider==="facebook"||provider==="instagram")throw new Error("Facebook and Instagram integrations have been retired from Air Snatcher.");
+ const quotaKey=quotaProvider(provider),dynamic=["twitch","mastodon"].includes(quotaKey),retryAfterOnly=quotaKey==="bluesky",oauthVerification=purpose==="oauth_verification";
  if(!Number.isInteger(quotaUnits)||quotaUnits<0||(provider!=="youtube"&&quotaUnits!==1))throw new Error("Invalid provider quota reservation.");
  const p=await db.prepare("SELECT enabled,daily_limit,monthly_limit FROM social_api_quota_policies WHERE provider=?").bind(quotaKey).first();
  if(!p||(Number(p.enabled)!==1&&!(oauthVerification&&dynamic)))throw new Error("FREE_QUOTA_PAUSED: Provider is disabled until its official rate-limit policy is configured.");
@@ -299,6 +298,7 @@ async function providerFetch(db,provider,url,options,quotaUnits=1,purpose="publi
 
 export async function onRequest({request,env}){
  const url=new URL(request.url),parts=url.pathname.replace(/^\/api\/social-auth\/?/,"").split("/").filter(Boolean),action=parts[0]||"";
+ if(action==="facebook"||action==="instagram")return json({error:"Facebook and Instagram integrations are no longer supported by Air Snatcher."},410);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Social account service is unavailable."},503);
   const db=env.AIR_SNATCHER_DB;await schema(db);
@@ -306,6 +306,7 @@ export async function onRequest({request,env}){
    const state=url.searchParams.get("state")||"",code=url.searchParams.get("code")||"",row=await db.prepare("SELECT * FROM social_oauth_states WHERE state=? AND expires_at>?").bind(state,Math.floor(Date.now()/1000)).first();
    if(!row)return Response.redirect(url.origin+"/connect-accounts.html?error=expired",302);
    await db.prepare("DELETE FROM social_oauth_states WHERE state=?").bind(state).run();
+   if(row.provider==="facebook"||row.provider==="instagram")return Response.redirect(url.origin+"/connect-accounts.html?error=provider_retired",302);
    let cfg;if(row.provider==="mastodon"){if(!row.instance_url||!row.client_id||!row.client_secret_enc)return Response.redirect(url.origin+"/connect-accounts.html?error=not_configured",302);cfg={id:row.client_id,secret:await unseal(row.client_secret_enc,env),token:row.instance_url+"/oauth/token",redirect:url.origin+"/api/social-auth/callback"};}else{cfg=providerConfig(row.provider,env,url.origin+"/api/social-auth/callback");if(!cfg)return Response.redirect(url.origin+"/connect-accounts.html?error=not_configured",302);}
    if(url.searchParams.get("error"))return Response.redirect(url.origin+"/connect-accounts.html?error=denied",302);
    const form=new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:cfg.redirect,client_id:cfg.id});
@@ -682,7 +683,7 @@ export async function onRequest({request,env}){
     occurrenceTimes.sort((a,b)=>a-b);
     if(!Array.isArray(body.targets)||body.targets.length<1||body.targets.length>12)return json({error:"Select between 1 and 12 connected accounts."},400);
     if(body.targets.some(target=>String(target?.provider||"").toLowerCase()==="bluesky")){const blueskyPolicy=await db.prepare("SELECT enabled FROM social_api_quota_policies WHERE provider='bluesky'").first();if(Number(blueskyPolicy?.enabled)!==1)return json({error:"Bluesky scheduling is paused by the Primary Super Admin until monitored free access is enabled."},503);}
-    const allowed=new Set(["facebook","instagram","bluesky","mastodon"]),seen=new Set(),targets=[];
+    const allowed=new Set(["bluesky","mastodon"]),seen=new Set(),targets=[];
     for(const target of body.targets){
      const provider=String(target?.provider||"").toLowerCase(),accountId=String(target?.account_id||""),pageId=String(target?.page_id||"");
      if(!allowed.has(provider)||!accountId||seen.has(provider+":"+accountId))return json({error:"A selected account is unsupported or duplicated. Scheduled posts currently support Facebook, Instagram, Bluesky and Mastodon."},400);
@@ -813,7 +814,7 @@ export async function onRequest({request,env}){
    try{targets=JSON.parse(String(form.get("targets")||"[]"));payload=JSON.parse(String(form.get("payload")||"{}"));}catch{return json({error:"Campaign targets or publishing content are invalid."},400);}
    if(!Array.isArray(targets)||!targets.length||targets.length>12)return json({error:"Select between 1 and 12 connected social accounts."},400);
    if(!payload||typeof payload!=="object"||Array.isArray(payload))return json({error:"Publishing content is invalid."},400);
-   const allowed=new Set(["youtube","facebook","instagram","bluesky","mastodon"]);
+   const allowed=new Set(["youtube","bluesky","mastodon"]);
    const seen=new Set(),results=[];
    for(const target of targets){
     const provider=String(target?.provider||"").toLowerCase(),accountId=String(target?.account_id||"");
@@ -1095,13 +1096,13 @@ export async function onRequest({request,env}){
    if(!owner)return json({error:"Primary Super Admin access required."},403);
    if(request.method==="POST"){
     const body=await request.json().catch(()=>null),provider=String(body?.provider||"").toLowerCase(),daily=Math.floor(Number(body?.daily_limit)),monthly=Math.floor(Number(body?.monthly_limit)),enabled=body?.enabled===true?1:0;
-    if(!["youtube","meta","twitch","bluesky","mastodon"].includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0)return json({error:"Enter valid free-quota settings."},400);
+    if(!["youtube","twitch","bluesky","mastodon"].includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0)return json({error:"Enter valid free-quota settings."},400);
     if(provider==="youtube"){
      if(daily>10000||monthly!==0)return json({error:"YouTube is limited to its official 10,000-unit daily allocation; a monthly cap is not applicable."},400);
      if(enabled&&daily===0)return json({error:"Set a positive daily safety cap before enabling YouTube requests."},400);
-    }else if(provider==="meta"||provider==="twitch"||provider==="mastodon"){
+    }else if(provider==="twitch"||provider==="mastodon"){
      if(daily!==0||monthly!==0)return json({error:"These providers use official response rate-limit signals, not invented daily or monthly caps. Keep both numeric caps at zero."},400);
-     if(enabled&&provider!=="mastodon"&&!providerConfig(provider==="meta"?"facebook":"twitch",env,url.origin+"/api/social-auth/callback"))return json({error:"Provider developer credentials are missing in Cloudflare Worker secrets. Configure the official client ID and secret before enabling monitored access."},409);
+     if(enabled&&provider!=="mastodon"&&!providerConfig("twitch",env,url.origin+"/api/social-auth/callback"))return json({error:"Provider developer credentials are missing in Cloudflare Worker secrets. Configure the official client ID and secret before enabling monitored access."},409);
      if(enabled&&provider==="meta"&&body?.meta_signal_acknowledged!==true)return json({error:"Meta must remain paused until its official usage headers have been observed and validated."},409);
      if(body?.clear_pause===true){if(body?.reset_verified!==true)return json({error:"Confirm that the provider dashboard or official reset header verifies recovery before clearing this pause."},409);await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();await db.prepare("DELETE FROM social_api_rate_limit_state WHERE provider=?").bind(provider).run();}
     }else{
@@ -1112,8 +1113,8 @@ export async function onRequest({request,env}){
     if(!(policyUpdate.meta?.changes>0))await db.prepare("INSERT INTO social_api_quota_policies(provider,enabled,daily_limit,monthly_limit,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)").bind(provider,enabled,daily,monthly).run();
     if(body?.clear_pause===true)await db.prepare("DELETE FROM social_api_provider_pauses WHERE provider=?").bind(provider).run();
    }
-   const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT * FROM social_api_quota_policies WHERE provider IN ('youtube','meta','twitch','bluesky','mastodon') ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all(),rateStates=await db.prepare("SELECT provider,remaining,limit_value,reset_at,signal,updated_at FROM social_api_rate_limit_state").all();
-   const callback=url.origin+"/api/social-auth/callback",providerConfiguration={youtube:!!providerConfig("youtube",env,callback),meta:!!providerConfig("facebook",env,callback),twitch:!!providerConfig("twitch",env,callback),mastodon:true,bluesky:!!env.SOCIAL_TOKEN_ENCRYPTION_KEY&&env.SOCIAL_TOKEN_ENCRYPTION_KEY.length>=32};
+   const w=quotaKeys(),yt=quotaKeys("youtube"),policies=await db.prepare("SELECT * FROM social_api_quota_policies WHERE provider IN ('youtube','twitch','bluesky','mastodon') ORDER BY provider").all(),usage=await db.prepare("SELECT provider,window_type,window_key,used_units FROM social_api_quota_usage WHERE (provider='youtube' AND window_key IN (?,?)) OR (provider!='youtube' AND window_key IN (?,?))").bind(yt.day,yt.month,w.day,w.month).all(),pauses=await db.prepare("SELECT * FROM social_api_provider_pauses").all(),rateStates=await db.prepare("SELECT provider,remaining,limit_value,reset_at,signal,updated_at FROM social_api_rate_limit_state").all();
+   const callback=url.origin+"/api/social-auth/callback",providerConfiguration={youtube:!!providerConfig("youtube",env,callback),twitch:!!providerConfig("twitch",env,callback),mastodon:true,bluesky:!!env.SOCIAL_TOKEN_ENCRYPTION_KEY&&env.SOCIAL_TOKEN_ENCRYPTION_KEY.length>=32};
    return json({policies:policies.results||[],usage:usage.results||[],pauses:pauses.results||[],rate_states:rateStates.results||[],provider_configuration:providerConfiguration,windows:w});
   }
   if(action==="quota-status"&&request.method==="GET"){
@@ -1123,7 +1124,7 @@ export async function onRequest({request,env}){
   if(action==="status"&&request.method==="GET"){
    const skipped=await db.prepare("SELECT user_id FROM social_onboarding_preferences WHERE user_id=?").bind(who.id).first();
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
-   const rows=await db.prepare("SELECT a.id,a.provider,a.username,a.display_name,a.profile_url,a.connected_at,t.scope,t.expires_at,CASE WHEN t.refresh_token_enc IS NOT NULL THEN 1 ELSE 0 END AS has_refresh_token FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','facebook','instagram','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
+   const rows=await db.prepare("SELECT a.id,a.provider,a.username,a.display_name,a.profile_url,a.connected_at,t.scope,t.expires_at,CASE WHEN t.refresh_token_enc IS NOT NULL THEN 1 ELSE 0 END AS has_refresh_token FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
    const quotaPolicies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all();
    const connected=(rows.results||[]).map(row=>{
     const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean),provider=row.provider;
