@@ -825,3 +825,196 @@ body.primary-owner-emerald #userPlanList>div:last-child button:disabled{
 @media(prefers-reduced-motion:reduce){
   body.primary-owner-emerald #userPlanList>article{transition:none}
 }
+
+
+/* Primary Super Admin — campaign oversight, analytics and reporting */
+body.primary-owner-emerald #ownerCampaignAnalyticsSection,
+body.primary-owner-emerald #ownerCampaignReportSection,
+body.primary-owner-emerald #ownerCampaignSection,
+body.primary-owner-emerald #ownerCampaignReportsSection {
+  scroll-margin-top: 24px;
+}
+body.primary-owner-emerald #ownerCampaignAnalyticsSection > .grid,
+body.primary-owner-emerald #ownerCampaignReportSection > .grid,
+body.primary-owner-emerald #ownerCampaignSection > .grid,
+body.primary-owner-emerald #ownerCampaignReportsSection > .grid {
+  min-width: 0;
+}
+body.primary-owner-emerald #ownerCampaignAnalyticsMetrics > div,
+body.primary-owner-emerald #ownerCampaignSummary > div,
+body.primary-owner-emerald #ownerCampaignReportSummary > div,
+body.primary-owner-emerald #ownerCampaignReportsSummary > div {
+  min-width: 0;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(41, 37, 36, .035);
+}
+body.primary-owner-emerald #ownerCampaignAnalyticsMetrics > div > div:last-child,
+body.primary-owner-emerald #ownerCampaignSummary > div > div:last-child,
+body.primary-owner-emerald #ownerCampaignReportSummary > div > div:last-child,
+body.primary-owner-emerald #ownerCampaignReportsSummary > div > div:last-child {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+body.primary-owner-emerald #ownerCampaignAnalyticsProviders > div,
+body.primary-owner-emerald #ownerCampaignAnalyticsAccounts > article,
+body.primary-owner-emerald #ownerCampaignAnalyticsCampaigns > article,
+body.primary-owner-emerald #ownerCampaignAnalyticsTop > div,
+body.primary-owner-emerald #ownerCampaignReportProviders > div {
+  padding-top: 11px;
+  padding-bottom: 11px;
+  gap: 12px;
+}
+body.primary-owner-emerald #ownerCampaignAnalyticsSection h3,
+body.primary-owner-emerald #ownerCampaignReportSection h3,
+body.primary-owner-emerald #ownerCampaignReportsSection h3 {
+  letter-spacing: -.015em;
+}
+body.primary-owner-emerald #ownerCampaignReportComparison {
+  border-radius: 14px;
+  background: #fafaf9;
+}
+body.primary-owner-emerald #ownerCampaignReportComparison .grid > div {
+  min-width: 0;
+  border: 1px solid #eeeae4;
+  border-radius: 11px;
+}
+body.primary-owner-emerald #ownerCampaignReportCampaigns > article {
+  padding: 13px 12px;
+  border: 1px solid #eeeae4;
+  border-radius: 12px;
+  margin-bottom: 9px;
+  background: #fff;
+}
+body.primary-owner-emerald #ownerCampaignOptimizationRows > article {
+  min-width: 0;
+  border-radius: 13px;
+  box-shadow: 0 2px 8px rgba(41, 37, 36, .035);
+}
+body.primary-owner-emerald #ownerCampaignReportTrend {
+  background: #fff;
+  scrollbar-width: thin;
+}
+body.primary-owner-emerald #ownerCampaignReportDaily table {
+  min-width: 560px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+body.primary-owner-emerald #ownerCampaignReportDaily th {
+  color: #57534e;
+  font-weight: 700;
+  background: #fafaf9;
+  white-space: nowrap;
+}
+body.primary-owner-emerald #ownerCampaignReportDaily td {
+  vertical-align: middle;
+}
+body.primary-owner-emerald #ownerCampaignSearch,
+body.primary-owner-emerald #ownerCampaignStatus,
+body.primary-owner-emerald #ownerCampaignReportsSearch,
+body.primary-owner-emerald #ownerCampaignReportsStatus,
+body.primary-owner-emerald #ownerCampaignReportFrom,
+body.primary-owner-emerald #ownerCampaignReportTo {
+  min-height: 43px;
+}
+body.primary-owner-emerald #ownerCampaignList > article {
+  padding: 17px 2px;
+  border-color: #eeeae4;
+}
+body.primary-owner-emerald #ownerCampaignList > article > div:first-child {
+  align-items: flex-start;
+}
+body.primary-owner-emerald #ownerCampaignList details {
+  border-radius: 11px;
+}
+body.primary-owner-emerald #ownerCampaignList details[open] {
+  background: #fafaf9;
+}
+body.primary-owner-emerald #ownerCampaignList details summary {
+  padding: 2px 0;
+}
+body.primary-owner-emerald #ownerCampaignList [data-owner-campaign-status] {
+  min-width: 145px;
+  min-height: 40px;
+}
+body.primary-owner-emerald #ownerCampaignList [data-owner-campaign-save],
+body.primary-owner-emerald #ownerCampaignRefresh,
+body.primary-owner-emerald #ownerCampaignReportsRefresh,
+body.primary-owner-emerald #ownerCampaignAnalyticsRefresh,
+body.primary-owner-emerald #ownerCampaignReportRun,
+body.primary-owner-emerald #ownerCampaignReportExport {
+  min-height: 40px;
+}
+body.primary-owner-emerald #ownerCampaignList #ownerCampaignPrev:disabled,
+body.primary-owner-emerald #ownerCampaignList #ownerCampaignNext:disabled,
+body.primary-owner-emerald #ownerCampaignList button:disabled,
+body.primary-owner-emerald #ownerCampaignReportsList button:disabled {
+  opacity: .48;
+  cursor: not-allowed;
+}
+body.primary-owner-emerald #ownerCampaignReportsList > article {
+  border-radius: 14px;
+  box-shadow: 0 2px 9px rgba(41, 37, 36, .04);
+  margin-bottom: 12px;
+}
+body.primary-owner-emerald #ownerCampaignReportsList > article > div:first-child > span {
+  align-self: flex-start;
+  border-radius: 999px;
+  padding: 5px 9px;
+  background: #f5f5f4;
+  white-space: nowrap;
+}
+body.primary-owner-emerald #ownerCampaignReportsList form {
+  padding-top: 13px;
+  border-top: 1px solid #eeeae4;
+}
+body.primary-owner-emerald #ownerCampaignReportsList form button {
+  min-height: 40px;
+}
+@media (max-width: 640px) {
+  body.primary-owner-emerald #ownerCampaignAnalyticsMetrics,
+  body.primary-owner-emerald #ownerCampaignSummary,
+  body.primary-owner-emerald #ownerCampaignReportSummary,
+  body.primary-owner-emerald #ownerCampaignReportsSummary {
+    gap: 8px;
+  }
+  body.primary-owner-emerald #ownerCampaignAnalyticsMetrics > div,
+  body.primary-owner-emerald #ownerCampaignSummary > div,
+  body.primary-owner-emerald #ownerCampaignReportSummary > div,
+  body.primary-owner-emerald #ownerCampaignReportsSummary > div {
+    padding: 10px;
+  }
+  body.primary-owner-emerald #ownerCampaignSection,
+  body.primary-owner-emerald #ownerCampaignReportSection,
+  body.primary-owner-emerald #ownerCampaignAnalyticsSection,
+  body.primary-owner-emerald #ownerCampaignReportsSection {
+    padding: 16px;
+  }
+  body.primary-owner-emerald #ownerCampaignList > article > div:first-child {
+    flex-direction: column;
+  }
+  body.primary-owner-emerald #ownerCampaignList > article > div:first-child > div:last-child {
+    width: 100%;
+  }
+  body.primary-owner-emerald #ownerCampaignList [data-owner-campaign-status],
+  body.primary-owner-emerald #ownerCampaignList [data-owner-campaign-save] {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+  }
+  body.primary-owner-emerald #ownerCampaignReportsList form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.primary-owner-emerald #ownerCampaignReportsList form > * {
+    grid-column: 1 / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.primary-owner-emerald #ownerCampaignAnalyticsSection *,
+  body.primary-owner-emerald #ownerCampaignReportSection *,
+  body.primary-owner-emerald #ownerCampaignSection *,
+  body.primary-owner-emerald #ownerCampaignReportsSection * {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
