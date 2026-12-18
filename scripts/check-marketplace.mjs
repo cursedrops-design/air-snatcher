@@ -22,7 +22,7 @@ for(const file of ["marketplace.html","marketplace-admin.html"]){
 const api=read("functions/api/marketplace/[[route]].js");
 const handler=api.slice(api.indexOf("export async function onRequest"));
 if(handler.indexOf("const who=await identity(request,env)")<0||handler.indexOf("await ensureSchema(db)")<handler.indexOf("const who=await identity(request,env)"))throw new Error("Marketplace D1 schema setup must happen only after authenticated identity is established.");
-for(const token of ["marketplace_campaigns","marketplace_applications","marketplace_submissions","accounts:lookup","emailVerified","standardUser","admin/campaigns","/apply","SHORTLISTED","ACCEPTED","APPROVED","REJECTED","All creator slots for this campaign are already filled","MARKETPLACE_CAMPAIGN_MODERATED","type===\"PAID\"&&amount<=0"]){
+for(const token of ["marketplace_campaigns","marketplace_applications","marketplace_submissions","accounts:lookup","emailVerified","standardUser","admin/campaigns","/apply","SHORTLISTED","ACCEPTED","APPROVED","REJECTED","All creator slots for this campaign are already filled","MARKETPLACE_CAMPAIGN_MODERATED","const validDate=","marketplace_applications x WHERE x.campaign_id=c.id","No application status was changed","type===\"PAID\"&&amount<=0"]){
   if(!api.includes(token))throw new Error("Marketplace API missing required security/workflow element: "+token);
 if(api.includes("u.email AS creator_email"))throw new Error("Brand applicant views must not expose creator account email addresses.");
 }
