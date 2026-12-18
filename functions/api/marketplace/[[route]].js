@@ -4,7 +4,9 @@ const text=(v,max=2000)=>String(v??"").trim().slice(0,max);
 const validHttps=value=>{try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password&&u.hostname.includes(".")}catch{return false}};
 const platforms=new Set(["YouTube","TikTok","Instagram","Facebook","Twitch","X","Reddit","Bluesky","Mastodon","Other"]);
 const statuses=new Set(["OPEN","PAUSED","CLOSED"]);
+let marketplaceSchemaReady=false;
 async function ensureSchema(db){
+ if(marketplaceSchemaReady)return;
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_campaigns (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',description TEXT NOT NULL,platforms_json TEXT NOT NULL DEFAULT '[]',deliverables_json TEXT NOT NULL DEFAULT '[]',compensation_type TEXT NOT NULL DEFAULT 'PAID',compensation_amount REAL NOT NULL DEFAULT 0,currency TEXT NOT NULL DEFAULT 'USD',slots INTEGER NOT NULL DEFAULT 1,deadline TEXT,requirements TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','PAUSED','CLOSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_status_created ON marketplace_campaigns(status,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_owner ON marketplace_campaigns(owner_id,created_at DESC)").run();
@@ -13,6 +15,7 @@ async function ensureSchema(db){
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_applications_campaign ON marketplace_applications(campaign_id,status,created_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_submissions (id TEXT PRIMARY KEY,application_id TEXT NOT NULL REFERENCES marketplace_applications(id) ON DELETE CASCADE,creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,proof_url TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_submissions_application ON marketplace_submissions(application_id,created_at DESC)").run();
+ marketplaceSchemaReady=true;
 }
 async function identity(request,env){
  const h=request.headers.get("Authorization")||"";
