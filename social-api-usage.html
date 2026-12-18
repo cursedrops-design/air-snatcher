@@ -97,7 +97,7 @@ function render(data){
   const provider=button.dataset.providerToggle,enable=button.dataset.enabled!=="1";
   button.disabled=true;const original=button.textContent;button.textContent=enable?"Enabling…":"Disabling…";
   try{
-   await api("POST",{provider,daily_limit:0,monthly_limit:0,enabled:enable,meta_signal_acknowledged:provider==="meta"});
+   await api("POST",{provider,daily_limit:0,monthly_limit:0,enabled:enable});
    say("Provider monitored access "+(enable?"enabled":"disabled")+".");
    await load();
   }catch(error){say(error.message,true)}finally{button.disabled=false;button.textContent=original}
