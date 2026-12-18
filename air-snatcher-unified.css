@@ -596,3 +596,128 @@ body.primary-owner-emerald .owner-content section[id]{
   body.primary-owner-emerald .owner-content>header{align-items:flex-start!important}
   body.primary-owner-emerald .owner-metrics{gap:9px}
 }
+
+
+/* Primary Super Admin — Team & Permissions and User Management workspaces.
+   Presentation-only styling: permission values, forms, and API behaviour remain unchanged. */
+body.primary-owner-emerald #teamSection,
+body.primary-owner-emerald #userSection{
+  scroll-margin-top:24px;
+}
+body.primary-owner-emerald #teamSection>p,
+body.primary-owner-emerald #userSection>p{
+  max-width:880px;line-height:1.65;color:#748078;
+}
+body.primary-owner-emerald #teamSection form,
+body.primary-owner-emerald #userSection form{
+  max-width:none;margin:18px 0 0;padding:18px;
+  border:1px solid #e7e9df;border-radius:16px;
+  background:linear-gradient(145deg,#fffefa,#f8faf6);
+}
+body.primary-owner-emerald #teamSection form label,
+body.primary-owner-emerald #userSection form label{
+  min-width:0;gap:7px;color:#59675d;font-size:11px;
+  font-weight:800;letter-spacing:.015em;
+}
+body.primary-owner-emerald #teamSection input[type="checkbox"]{
+  flex:0 0 17px;width:17px;height:17px;min-height:17px;
+  accent-color:#087b55;cursor:pointer;
+}
+body.primary-owner-emerald #teamSection form>div:nth-child(3){
+  padding:15px;border:1px solid #e8e8dc;border-radius:13px;background:#fff;
+}
+body.primary-owner-emerald #teamSection form>div:nth-child(3)>div:first-child{
+  margin-bottom:12px;color:#344b3d;letter-spacing:.08em;text-transform:uppercase;
+}
+body.primary-owner-emerald #teamSection form>div:nth-child(3) label{
+  display:flex;align-items:center;min-height:39px;padding:8px 10px;
+  border:1px solid #edf0e9;border-radius:10px;background:#fbfcf9;
+  color:#526157;font-size:12px;letter-spacing:0;font-weight:650;
+  transition:border-color .15s,background .15s;
+}
+body.primary-owner-emerald #teamSection form>div:nth-child(3) label:has(input:checked){
+  border-color:#a8cdb5;background:#eef7ef;color:#20583d;
+}
+body.primary-owner-emerald #teamList,
+body.primary-owner-emerald #userPlanList,
+body.primary-owner-emerald #userDetails{
+  min-width:0;overflow-wrap:anywhere;
+}
+body.primary-owner-emerald #teamList{
+  margin-top:20px!important;padding:16px;border:1px solid #e7e9df;
+  border-radius:15px;background:#fff;
+}
+body.primary-owner-emerald #teamList table,
+body.primary-owner-emerald #userPlanList table{
+  width:100%;min-width:640px;
+}
+body.primary-owner-emerald #teamList button,
+body.primary-owner-emerald #userPlanList button,
+body.primary-owner-emerald #userDetails button{
+  min-height:36px;padding:8px 11px;border:1px solid #dce5dc;
+  border-radius:9px;background:#fff;color:#315442;font-size:11px;
+}
+body.primary-owner-emerald #teamList button:hover,
+body.primary-owner-emerald #userPlanList button:hover,
+body.primary-owner-emerald #userDetails button:hover{
+  border-color:#9fbea7;background:#f3f8f2;
+}
+body.primary-owner-emerald #userSection #entitlementForm{
+  border-color:#d9e7dc;background:linear-gradient(145deg,#fffefa,#f5faf5);
+}
+body.primary-owner-emerald #userSection #entitlementForm>label:first-child{
+  padding:13px;border:1px solid #e8e8dc;border-radius:12px;background:#fff;
+}
+body.primary-owner-emerald #userSection #entitlementForm>label:first-child button{
+  min-height:38px;padding:8px 13px;font-size:11px;
+}
+body.primary-owner-emerald #userSection>div.grid{
+  align-items:end;padding:16px;margin-top:20px!important;
+  border:1px solid #e7e9df;border-radius:15px;background:#fbfcf9;
+}
+body.primary-owner-emerald #userSection>div.grid label{
+  gap:7px;font-size:10px;letter-spacing:.04em;text-transform:uppercase;
+}
+body.primary-owner-emerald #userSection>div.grid button{
+  min-height:42px;width:100%;border:1px solid #dce5dc;
+  border-radius:11px;background:#fff;color:#385744;font-size:11px;
+}
+body.primary-owner-emerald #userPlanSummary{
+  grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;
+}
+body.primary-owner-emerald #userPlanSummary>div{
+  min-width:0;padding:14px;border:1px solid #e3e9e1;border-radius:13px;
+  background:linear-gradient(145deg,#fff,#f7faf6);
+}
+body.primary-owner-emerald #userPlanList{
+  margin-top:16px!important;padding:15px;border:1px solid #e7e9df;
+  border-radius:15px;background:#fff;
+}
+body.primary-owner-emerald #userDetails{
+  border-color:#d9e7dc!important;background:linear-gradient(145deg,#fffefa,#f8fbf7)!important;
+}
+body.primary-owner-emerald #teamSection :focus-visible,
+body.primary-owner-emerald #userSection :focus-visible{
+  outline:3px solid #c69b52;outline-offset:2px;
+}
+@media(max-width:760px){
+  body.primary-owner-emerald #teamSection form,
+  body.primary-owner-emerald #userSection form{padding:13px}
+  body.primary-owner-emerald #teamSection form>div:nth-child(3)>div.grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  body.primary-owner-emerald #userSection>div.grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:9px;
+  }
+  body.primary-owner-emerald #userSection>div.grid label{grid-column:span 2}
+  body.primary-owner-emerald #userPlanSummary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.primary-owner-emerald #teamList,
+  body.primary-owner-emerald #userPlanList{overflow-x:auto}
+}
+@media(max-width:420px){
+  body.primary-owner-emerald #teamSection form>div:nth-child(3)>div.grid{
+    grid-template-columns:1fr;
+  }
+  body.primary-owner-emerald #userSection>div.grid{grid-template-columns:1fr}
+  body.primary-owner-emerald #userSection>div.grid label{grid-column:auto}
+}
