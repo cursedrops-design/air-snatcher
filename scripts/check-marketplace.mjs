@@ -31,6 +31,7 @@ if(api.includes("u.email AS creator_email"))throw new Error("Brand applicant vie
 }
 if(!api.includes("const status=Number.isInteger(e.status)?e.status:500;")||api.includes('return json({error:e.message||"Marketplace request failed."},e.status||500)'))throw new Error("Marketplace API must not expose raw internal error messages.");
 const page=read("marketplace.html"),owner=read("marketplace-admin.html"),dashboard=read("dashboard.html"),primary=read("primary-admin.html");
+if(!page.includes('id="marketDialog"')||!page.includes("function openDialog")||/\\b(?:prompt|alert)\\s*\\(/.test(page))throw new Error("Marketplace user workflows must use the guided accessible dialog UI instead of browser prompts or alerts.");
 for(const token of ['id="createForm"','data-apply','data-review-app','data-submit-proof','data-review-sub','/api/marketplace/campaigns','/api/marketplace/mine','/api/marketplace/submissions/']){
   if(!page.includes(token))throw new Error("Creator marketplace UI missing required workflow element: "+token);
 }
