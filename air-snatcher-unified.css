@@ -385,3 +385,16 @@ body .workspace-flow-step small{display:block;margin-top:4px;color:#78818a;font-
 body .workspace-flow-arrow{margin-left:auto;color:#c36a3e;font-size:14px}
 @media(max-width:1050px){body .workspace-flow-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){body .workspace-flow-grid{grid-template-columns:1fr}body .workspace-flow-step{padding:10px}body .workspace-flow-step small{font-size:11px}}
+
+
+/* Social account centre — user workspace only; does not touch either admin role theme. */
+body .account-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+body .account-metric{display:flex;flex-direction:column;gap:4px;padding:15px;border:1px solid #e7e9ec;border-radius:14px;background:linear-gradient(145deg,#fff,#fbfcfd)}
+body .account-metric-value{font-size:25px;line-height:1.1;font-weight:850;letter-spacing:-.04em;color:#202a34;font-variant-numeric:tabular-nums}
+body .account-metric-label{font-size:11px;font-weight:700;color:#77818c}
+body .account-guidance{display:flex;gap:12px;align-items:flex-start;padding:13px 15px;border:1px solid #f2d7c7;border-radius:13px;background:#fff8f3;color:#71432e;font-size:12px;line-height:1.55}
+body .account-guidance strong{flex:0 0 auto;color:#9d431e}
+body .provider-card{transition:border-color .16s,box-shadow .16s}
+body .provider-card:hover{border-color:#f1b18e;box-shadow:0 10px 24px #2637470b}
+body .account-row{background:#fafbfc}
+@media(max-width:520px){body .account-overview{gap:7px}body .account-metric{padding:11px 9px}body .account-metric-value{font-size:21px}body .account-metric-label{font-size:10px}body .account-guidance{display:block}body .account-guidance strong{display:block;margin-bottom:4px}}
