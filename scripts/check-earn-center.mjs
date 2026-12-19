@@ -30,6 +30,7 @@ must(api.includes("Choose a real calendar deadline"),"Campaign deadlines must re
 must(api.includes("Deadline must be today or a future date")&&page.includes("elements.deadline.min"),"Expired campaign deadlines must be rejected in the API and form");
 must(page.includes("Find tasks")&&page.includes("My Tasks")&&page.includes("Create a task")&&page.includes("My campaigns"),"Earn Center UI sections are incomplete");
 must(page.includes("Approve & pay")&&page.includes("Submit for review"),"Creator submit / advertiser review UI is missing");
+must(page.includes("Open campaign reference")&&api.includes("c.target_url"),"Creators and campaign owners must be able to open the campaign reference URL");
 must(page.includes("notificationToggle")&&page.includes("notificationPanel")&&page.includes("markAllRead"),"Earn Center notification controls are missing");
 must(page.includes('if(name==="campaigns")loadCampaigns().catch')&&page.includes("loadCampaigns(),loadNotifications()"),"My campaigns tab and manual refresh must fetch current submissions and wallet data");
 must(page.includes("Request timed out")&&page.includes("cache:\"no-store\"")&&page.includes("setInterval"),"Earn Center reliable fetch and auto-refresh safeguards are missing");
