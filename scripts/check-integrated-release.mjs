@@ -79,6 +79,7 @@ assert(rewards.includes("before sending a Shoutout or Collaboration request"),"S
 assert(primary.includes("Creator Feedback & Social Verification")&&primary.includes("/creator-feedback.html"),"Primary Owner workspace must link to the feedback and verification review queues.");
 assert(dashboard.includes("Read-only YouTube connection")&&dashboard.includes("youtube.readonly"),"Dashboard must hide YouTube publishing under readonly-only OAuth.");
 assert(login.includes("connect-accounts.html")&&connect.includes("creator-onboarding.html")&&onboarding.includes("rewards.html"),"Post-login onboarding must route through account connection and creator verification into Creator Hub.");
+assert(!login.includes("<span>Facebook</span>")&&!login.includes("<span>Instagram</span>"),"Retired Meta networks must not be presented as supported sign-in or connection options.");
 assert(privacy.includes("youtube.readonly")&&!privacy.includes("youtube.upload")&&privacy.includes("zero-API bio-code"),"Privacy policy must match readonly YouTube and zero-API profile verification.");
 assert(terms.includes("does not offer coins, payments or other rewards for watching videos")&&terms.includes("Shoutout Collaborations"),"Terms must prohibit artificial engagement rewards and disclose account eligibility.");
 
