@@ -13,6 +13,7 @@ must(api.includes('"/accept"')||api.includes('/accept$/i'),"Task acceptance rout
 must(api.includes("proof_url")&&api.includes("status='SUBMITTED'"),"Creator proof submission is missing");
 must(api.includes("EARN_TASK_REWARD")&&api.includes("earn_payouts"),"Idempotent reward ledger is missing");
 must(api.includes("held_balance=held_balance+?")&&api.includes("EARN_CAMPAIGN_ESCROW"),"Campaign coin escrow is missing");
+must(api.includes("SIGNUP_BONUS")&&api.includes("idx_coin_signup_bonus_once"),"Earn Center does not share the one-time signup bonus ledger");
 must(api.includes("EARN_CAMPAIGN_REFUND")&&api.includes("budget_spent"),"Unused budget refund / spent tracking is missing");
 must(api.includes("const manipulation=")&&api.includes("Tasks that reward watch time"),"Server-side paid engagement / watch-time rejection is missing");
 must(api.includes("Review submitted work and resolve all accepted creator tasks"),"Campaign closure must protect active accepted creator work");
