@@ -44,6 +44,8 @@ const rewardsAdmin=read("rewards-admin.html");
 const primary=read("primary-admin.html");
 const creator=read("creator.html");
 const dashboard=read("dashboard.html");
+const dashboardTailwindScript=dashboard.match(/<script\\b[^>]*src=["']https:\\/\\/cdn\\.tailwindcss\\.com["'][^>]*>([\\s\\S]*?)<\\/script>/i);
+assert(dashboardTailwindScript&&dashboardTailwindScript[1].trim()===""&&/<script>\\s*\\/\\*\\s*Workspace navigation: restore hash targets/.test(dashboard),"Dashboard hash navigation must run in its own inline script, not inside the external Tailwind script tag.");
 const login=read("login.html");
 const onboarding=read("creator-onboarding.html");
 const privacy=read("privacy-policy.html");
