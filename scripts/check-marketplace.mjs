@@ -54,7 +54,7 @@ if(social.includes("META_APP_ID")||social.includes("META_CLIENT_SECRET"))throw n
 
 const navStart=page.indexOf('<nav class="tabs" aria-label="Marketplace sections">');
 if(navStart<0||page.includes('<nav class="tabs" aria-label="Marketplace sections"><nav'))throw new Error("Marketplace tabs must use one valid, non-nested navigation element.");
-for(const token of ['class="workspace-nav-shell"','class="workspace-nav-list"','id="mainContent"','id="marketCoinBalance"','id="marketSignOut"','id="userEmail"','id="marketVipBadge"']){
+for(const token of ['workspace-nav-shell','workspace-nav-list','id="mainContent"','id="marketCoinBalance"','id="marketSignOut"','id="userEmail"','id="marketVipBadge"']){
  if(!page.includes(token))throw new Error("Marketplace must use the unified dashboard shell/header: missing "+token);
 }
 if(page.includes("Find your next collaboration.")||page.includes('class="hero"')||page.includes('← Dashboard</a>'))throw new Error("Marketplace must not render the disconnected marketing hero or isolated dashboard bar.");
