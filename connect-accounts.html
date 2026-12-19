@@ -33,7 +33,7 @@ function render(data){
   const title=document.createElement("div");title.className="font-bold";title.textContent=names[p.provider];
   const subtitle=document.createElement("div");subtitle.className="text-xs muted mt-1";subtitle.textContent=accounts.length?accounts.length+" account"+(accounts.length===1?"":"s")+" connected":TAGLINES[p.provider];
   titleWrap.append(title,subtitle);head.append(logo,titleWrap);
-  const add=document.createElement("button");add.type="button";add.className="rounded-xl px-4 py-2 text-sm font-bold connect";const blueskyComingSoon=p.provider==="bluesky";add.textContent=blueskyComingSoon?"Coming soon":accounts.length?(p.provider==="mastodon"?"Switch account":"Connect / switch account"):"Connect";
+  const add=document.createElement("button");add.type="button";add.className="rounded-xl px-4 py-2 text-sm font-bold connect";const blueskyComingSoon=p.provider==="bluesky",providerUnavailable=blueskyComingSoon||!p.configured;add.textContent=providerUnavailable?"Coming soon":accounts.length?(p.provider==="mastodon"?"Switch account":"Connect / switch account"):"Connect";
   const ownerPaused=false,accountPlan=data.account_plan||{used:connected.length,limit:2,plan_key:"FREE"},atAccountLimit=Number(accountPlan.limit)>0&&Number(accountPlan.used)>=Number(accountPlan.limit);
   add.disabled=ownerPaused||blueskyComingSoon||!p.configured||atAccountLimit;
   add.title=ownerPaused?"This connection is temporarily unavailable":atAccountLimit?"Your "+accountPlan.plan_key+" plan has reached its "+accountPlan.limit+" connected-account limit":blueskyComingSoon?"This platform connection is coming soon":add.disabled?"This connection is temporarily unavailable":"Connect another "+names[p.provider]+" account";
