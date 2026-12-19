@@ -1,0 +1,125 @@
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+const id=()=>crypto.randomUUID();
+const txt=(v,n=1000)=>String(v??"").trim().slice(0,n);
+const platforms=["YouTube","TikTok","X","Reddit","Bluesky","Twitch","Mastodon"];
+const categories=["CONTENT_AUDIT","CREATOR_RESEARCH","UGC_CREATION","THUMBNAIL_FEEDBACK","COLLABORATION"];
+async function identify(request,env){
+ const h=request.headers.get("Authorization")||"";if(!h.startsWith("Bearer "))throw Object.assign(new Error("Please sign in again."),{status:401});
+ const token=h.slice(7),project=env.FIREBASE_PROJECT_ID,key=env.FIREBASE_API_KEY;if(!token||!project||!key)throw Object.assign(new Error("Authentication is temporarily unavailable."),{status:503});
+ const r=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:token})});
+ if(!r.ok)throw Object.assign(new Error("Your session is invalid or expired."),{status:401});
+ const account=(await r.json()).users?.[0];if(!account?.localId||account.disabled)throw Object.assign(new Error("Your session is invalid or expired."),{status:401});
+ try{const p=JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));if(p.aud!==project||p.iss!=="https://securetoken.google.com/"+project||p.sub!==account.localId)throw 0}catch{throw Object.assign(new Error("Your session is invalid or expired."),{status:401})}
+ if(account.emailVerified!==true)throw Object.assign(new Error("Verify your email address before using Earn Center."),{status:403});
+ return {id:account.localId,email:String(account.email||"").toLowerCase()};
+}
+async function schema(db){
+ const sql=[
+ "CREATE TABLE IF NOT EXISTS earn_campaigns (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',category TEXT NOT NULL,platform TEXT NOT NULL,brief TEXT NOT NULL,target_url TEXT NOT NULL DEFAULT '',reward_coins INTEGER NOT NULL CHECK(reward_coins>0),slots INTEGER NOT NULL CHECK(slots>0),budget_total INTEGER NOT NULL CHECK(budget_total>0),budget_spent INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','PAUSED','CLOSED')),deadline TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE INDEX IF NOT EXISTS idx_earn_campaigns_open ON earn_campaigns(status,created_at DESC)",
+ "CREATE TABLE IF NOT EXISTS earn_applications (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES earn_campaigns(id),creator_id TEXT NOT NULL REFERENCES users(id),status TEXT NOT NULL DEFAULT 'ACCEPTED' CHECK(status IN ('ACCEPTED','SUBMITTED','APPROVED','REJECTED')),proof_url TEXT NOT NULL DEFAULT '',proof_note TEXT NOT NULL DEFAULT '',review_note TEXT NOT NULL DEFAULT '',submitted_at TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(campaign_id,creator_id))",
+ "CREATE INDEX IF NOT EXISTS idx_earn_applications_campaign ON earn_applications(campaign_id,status,created_at DESC)",
+ "CREATE INDEX IF NOT EXISTS idx_earn_applications_creator ON earn_applications(creator_id,created_at DESC)",
+ "CREATE TABLE IF NOT EXISTS earn_payouts (application_id TEXT PRIMARY KEY REFERENCES earn_applications(id),campaign_id TEXT NOT NULL REFERENCES earn_campaigns(id),creator_id TEXT NOT NULL REFERENCES users(id),owner_id TEXT NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE UNIQUE INDEX IF NOT EXISTS idx_earn_payout_transaction ON coin_transactions(reference_id) WHERE transaction_type='EARN_TASK_REWARD'"
+ ];
+ for(const q of sql)await db.prepare(q).run();
+}
+function validHttps(v){try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password&&u.hostname.includes(".")&&!u.hostname.endsWith(".local")&&!u.hostname.endsWith(".internal")}catch{return false}}
+async function onRequest({request,env}){
+ try{
+  const db=env.AIR_SNATCHER_DB;if(!db)return json({error:"D1 binding AIR_SNATCHER_DB is not configured."},503);
+  const who=await identify(request,env);await schema(db);
+  const u=await db.prepare("SELECT id,email,display_name,status,role FROM users WHERE id=?").bind(who.id).first();
+  if(!u||u.status!=="ACTIVE"||u.role!=="USER")return json({error:"Earn Center is available to active standard User accounts only."},403);
+  const staff=await db.prepare("SELECT 1 FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();
+  const owner=await db.prepare("SELECT 1 FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+  if(staff||owner)return json({error:"Management accounts cannot perform User earning actions."},403);
+  const url=new URL(request.url),route=url.pathname.replace(/^\/api\/earn\/?/,"").replace(/\/$/,"");
+  if(route==="campaigns"&&request.method==="GET"){
+   const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,(SELECT COUNT(*) FROM earn_applications a WHERE a.campaign_id=c.id AND a.status IN ('ACCEPTED','SUBMITTED','APPROVED')) AS filled,(SELECT status FROM earn_applications a WHERE a.campaign_id=c.id AND a.creator_id=? LIMIT 1) AS my_status FROM earn_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) ORDER BY c.created_at DESC LIMIT 100").bind(who.id,who.id).all();
+   return json({campaigns:rows.results||[]});
+  }
+  if(route==="mine"&&request.method==="GET"){
+   const [apps,campaigns,wallet]=await Promise.all([
+    db.prepare("SELECT a.*,c.title,c.brand_name,c.platform,c.category,c.brief,c.target_url,c.reward_coins,c.owner_id,u.display_name AS owner_name FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=c.owner_id WHERE a.creator_id=? ORDER BY a.updated_at DESC LIMIT 100").bind(who.id).all(),
+    db.prepare("SELECT c.*,(SELECT COUNT(*) FROM earn_applications a WHERE a.campaign_id=c.id AND a.status IN ('ACCEPTED','SUBMITTED','APPROVED')) AS filled,(SELECT COUNT(*) FROM earn_applications a WHERE a.campaign_id=c.id AND a.status='SUBMITTED') AS pending FROM earn_campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(who.id).all(),
+    db.prepare("SELECT balance,held_balance,total_earned,total_spent FROM coin_wallets WHERE user_id=?").bind(who.id).first()
+   ]);
+   return json({applications:apps.results||[],campaigns:campaigns.results||[],wallet:wallet||{balance:0,held_balance:0,total_earned:0,total_spent:0}});
+  }
+  if(route==="campaigns"&&request.method==="POST"){
+   const b=await request.json().catch(()=>null)||{},title=txt(b.title,120),brand=txt(b.brand_name,100),category=txt(b.category,40),platform=txt(b.platform,30),brief=txt(b.brief,3000),target=txt(b.target_url,1000),reward=Number(b.reward_coins),slots=Number(b.slots),deadline=txt(b.deadline,10);
+   if(title.length<5||!categories.includes(category)||!platforms.includes(platform)||brief.length<30||!Number.isSafeInteger(reward)||reward<1||reward>100000||!Number.isInteger(slots)||slots<1||slots>500||!Number.isSafeInteger(reward*slots)||reward*slots>10000000)return json({error:"Enter a title, supported platform, safe task type, clear brief, reward and valid number of creator slots."},400);
+   if(target&&!validHttps(target))return json({error:"The reference URL must be a public HTTPS link."},400);
+   if(deadline&&!/^\d{4}-\d{2}-\d{2}$/.test(deadline))return json({error:"Choose a valid deadline."},400);
+   const budget=reward*slots,cid=id(),wallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(who.id).first();
+   if(Number(wallet?.balance||0)<budget)return json({error:"Not enough available AIR Coins. Campaign budget required: "+budget+" coins."},409);
+   const result=await db.batch([
+    db.prepare("UPDATE coin_wallets SET balance=balance-?,held_balance=held_balance+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND balance>=?").bind(budget,budget,who.id,budget),
+    db.prepare("INSERT INTO earn_campaigns(id,owner_id,title,brand_name,category,platform,brief,target_url,reward_coins,slots,budget_total,deadline) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(cid,who.id,title,brand,category,platform,brief,target,reward,slots,budget,deadline||null),
+    db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_ESCROW',?,?,?,? FROM coin_wallets WHERE user_id=? AND EXISTS(SELECT 1 FROM earn_campaigns WHERE id=?)").bind(id(),who.id,-budget,Number(wallet.balance)-budget,cid,"Earn Center campaign budget held · "+title,who.id,cid)
+   ]);
+   if(!(result[1]?.meta?.changes>0))return json({error:"Campaign could not be funded. Refresh your wallet and try again."},409);
+   return json({success:true,campaign_id:cid,budget_held:budget},201);
+  }
+  const accept=route.match(/^campaigns\/([a-f0-9-]{36})\/accept$/i);
+  if(accept&&request.method==="POST"){
+   const cid=accept[1],campaign=await db.prepare("SELECT id,owner_id,slots,status,deadline FROM earn_campaigns WHERE id=?").bind(cid).first();
+   if(!campaign||campaign.status!=="OPEN"||campaign.owner_id===who.id||(campaign.deadline&&campaign.deadline<new Date().toISOString().slice(0,10)))return json({error:"This earning task is unavailable."},409);
+   const aid=id(),result=await db.prepare("INSERT INTO earn_applications(id,campaign_id,creator_id) SELECT ?,?,?, 'ACCEPTED' WHERE (SELECT COUNT(*) FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED','APPROVED'))<? AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND creator_id=?)").bind(aid,cid,who.id,cid,Number(campaign.slots),cid,who.id).run();
+   if(!(result.meta?.changes>0))return json({error:"All places are filled, or you have already accepted this task."},409);
+   return json({success:true,application_id:aid,status:"ACCEPTED"},201);
+  }
+  const submit=route.match(/^applications\/([a-f0-9-]{36})\/submit$/i);
+  if(submit&&request.method==="POST"){
+   const b=await request.json().catch(()=>null)||{},proof=txt(b.proof_url,1000),note=txt(b.proof_note,1500);
+   if(!validHttps(proof))return json({error:"Submit a public HTTPS proof or deliverable URL."},400);
+   const result=await db.prepare("UPDATE earn_applications SET status='SUBMITTED',proof_url=?,proof_note=?,submitted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND creator_id=? AND status IN ('ACCEPTED','REJECTED') AND EXISTS(SELECT 1 FROM earn_campaigns c WHERE c.id=earn_applications.campaign_id AND c.status='OPEN')").bind(proof,note,submit[1],who.id).run();
+   if(!(result.meta?.changes>0))return json({error:"This task cannot be submitted now. Check its status or ask the campaign owner."},409);
+   return json({success:true,status:"SUBMITTED"});
+  }
+  const review=route.match(/^applications\/([a-f0-9-]{36})\/review$/i);
+  if(review&&request.method==="PATCH"){
+   const b=await request.json().catch(()=>null)||{},decision=txt(b.status,20).toUpperCase(),note=txt(b.review_note,500);
+   if(!["APPROVED","REJECTED"].includes(decision))return json({error:"Choose approve or reject."},400);
+   const app=await db.prepare("SELECT a.id,a.status,a.creator_id,a.campaign_id,c.owner_id,c.reward_coins,c.title FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(review[1]).first();
+   if(!app||app.owner_id!==who.id)return json({error:"Submission not found in your campaign workspace."},404);
+   if(app.status!=="SUBMITTED")return json({error:"Only submitted work can be reviewed."},409);
+   if(decision==="REJECTED"){
+    await db.prepare("UPDATE earn_applications SET status='REJECTED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED'").bind(note||"Please review the task brief and submit an updated deliverable.",app.id).run();
+    return json({success:true,status:"REJECTED"});
+   }
+   const payoutId=id(),txId=id(),creatorWallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(app.creator_id).first();
+   const batch=await db.batch([
+    db.prepare("UPDATE earn_applications SET status='APPROVED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED'").bind(note,app.id),
+    db.prepare("INSERT OR IGNORE INTO earn_payouts(application_id,campaign_id,creator_id,owner_id,amount) SELECT ?,?,?,?,? WHERE changes()=1").bind(app.id,app.campaign_id,app.creator_id,who.id,app.reward_coins||0),
+    db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_TASK_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND EXISTS(SELECT 1 FROM earn_payouts WHERE application_id=?)").bind(txId,app.creator_id,app.reward_coins,Number(creatorWallet?.balance||0)+Number(app.reward_coins||0),app.id,"Approved Earn Center task · "+app.title,app.creator_id,app.id),
+    db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1").bind(app.reward_coins,app.reward_coins,app.creator_id),
+    db.prepare("UPDATE coin_wallets SET held_balance=MAX(0,held_balance-?),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS(SELECT 1 FROM earn_payouts WHERE application_id=?)").bind(app.reward_coins,who.id,app.id),
+    db.prepare("UPDATE earn_campaigns SET budget_spent=budget_spent+?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS(SELECT 1 FROM earn_payouts WHERE application_id=?)").bind(app.reward_coins,app.campaign_id,app.id)
+   ]);
+   if(!(batch[0]?.meta?.changes>0))return json({error:"This submission was already reviewed. Refresh the list."},409);
+   return json({success:true,status:"APPROVED",reward_coins:app.reward_coins});
+  }
+  const submissions=route.match(/^campaigns\/([a-f0-9-]{36})\/submissions$/i);
+  if(submissions&&request.method==="GET"){
+   const campaign=await db.prepare("SELECT id FROM earn_campaigns WHERE id=? AND owner_id=?").bind(submissions[1],who.id).first();if(!campaign)return json({error:"Campaign not found in your workspace."},404);
+   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name,u.email AS creator_email,c.title,c.platform,c.category,c.reward_coins FROM earn_applications a JOIN users u ON u.id=a.creator_id JOIN earn_campaigns c ON c.id=a.campaign_id WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 WHEN 'ACCEPTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(submissions[1]).all();
+   return json({submissions:rows.results||[]});
+  }
+  if(route==="admin/overview"&&request.method==="GET"){
+   const configured=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(x=>String(x||"").toLowerCase().trim());
+   const primary=configured.includes(who.email)||!!await db.prepare("SELECT 1 FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+   if(!primary)return json({error:"Primary Super Admin access required."},403);
+   const [campaigns,submissions]=await Promise.all([
+    db.prepare("SELECT c.*,u.email AS owner_email,u.display_name AS owner_name FROM earn_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all(),
+    db.prepare("SELECT a.*,c.title,c.platform,c.reward_coins,c.owner_id,u.display_name AS creator_name,u.email AS creator_email FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=a.creator_id ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 ELSE 1 END,a.created_at DESC LIMIT 500").all()
+   ]);
+   return json({campaigns:campaigns.results||[],submissions:submissions.results||[]});
+  }
+  return json({error:"Earn Center route not found."},404);
+ }catch(e){return json({error:e.message||"Earn Center request failed."},e.status||500)}
+}
+export async function onRequest(context){return onRequestImpl(context)}
+async function onRequestImpl(context){return onRequest(context)}
