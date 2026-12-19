@@ -21,6 +21,9 @@ if(!healthy)throw new Error("Deployed API/D1 smoke test failed after retries: "+
 const previewGuard=await fetch(base+"/api/link-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:"http://127.0.0.1/"})});
 if(previewGuard.status!==400)throw new Error("Social link preview must reject non-public or non-HTTPS URLs; received HTTP "+previewGuard.status+".");
 const previewGuardBody=await previewGuard.json().catch(()=>({}));if(!previewGuardBody.error)throw new Error("Social link preview rejected an unsafe URL without a safe error response.");
+const livePreviewResponse=await fetch(base+"/api/link-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:"https://www.youtube.com/watch?v=jNQXAC9IVRw"}),signal:AbortSignal.timeout(15000)});
+const livePreview=await livePreviewResponse.json().catch(()=>({}));
+if(!livePreviewResponse.ok||!livePreview.preview_available||!livePreview.title||!livePreview.image_url)throw new Error("Deployed YouTube link preview did not return a real title and thumbnail: "+JSON.stringify(livePreview).slice(0,240));
 const {body:configBody}=await get("/api/config");
 const config=JSON.parse(configBody);
 for(const path of ["/api/campaigns","/api/primary-admin/users","/api/marketplace/campaigns","/api/marketplace/admin/campaigns"]){
