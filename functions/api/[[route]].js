@@ -337,7 +337,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    const paymentMethod=String(body?.payment_method||"").trim().toUpperCase(),paymentReference=String(body?.payment_reference||"").trim();
    const allowedMethods=planKey==="PREMIUM"||planKey==="PREMIUM_PLUS"?["UPI_QR","UPI_ID","NEFT_IMPS"]:planKey==="ULTIMATE_PREMIUM"||planKey==="ULTRA_ULTIMATE_PREMIUM"?["BANK_TRANSFER"]:["OFFICIAL_WIRE_OWNER"];
    if(!allowedMethods.includes(paymentMethod))return json({error:"This payment method is not permitted for the selected membership tier."},400);
-   if((planKey==="PREMIUM"||planKey==="PREMIUM_PLUS")&&!/^\\d{12}$/.test(paymentReference))return json({error:"A 12-digit UTR is required for this tier."},400);
+   if((planKey==="PREMIUM"||planKey==="PREMIUM_PLUS")&&!/^\d{12}$/.test(paymentReference))return json({error:"A 12-digit UTR is required for this tier."},400);
    if((planKey==="ULTIMATE_PREMIUM"||planKey==="ULTRA_ULTIMATE_PREMIUM"||planKey==="PREMIUM_PLUS_PLUS")&&!/^[A-Za-z0-9]{12,22}$/.test(paymentReference))return json({error:"A valid 12–22 character bank / RTGS reference is required."},400);
    const note=String(body?.message||"").trim().slice(0,500),message=("Payment method: "+paymentMethod+"; Payment reference: "+paymentReference+"; Note: "+note).slice(0,1000),id=crypto.randomUUID();
    try{await db.prepare("INSERT INTO membership_enquiries (id,user_id,plan_key,message) VALUES (?,?,?,?)").bind(id,user.id,planKey,message).run();}
