@@ -166,11 +166,11 @@ export async function onRequest({request,env}){
   if(!who.verified)return json({error:"Please verify your email address before accessing Creator Rewards.",code:"EMAIL_VERIFICATION_REQUIRED"},403);
   await schema(db);
   await releaseExpiredCampaignReservations(db);
-  const isPrimaryOwner=await ownerAllowed(db,who.id);
+  const configuredOwnerEmails=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(value=>String(value||"").trim().toLowerCase()).filter(Boolean);const configuredPrimaryOwner=!!who.verified&&configuredOwnerEmails.includes(String(who.email||"").trim().toLowerCase());if(configuredPrimaryOwner)await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,? ,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(who.id,who.email).run();const isPrimaryOwner=configuredPrimaryOwner||await ownerAllowed(db,who.id);
   const staffRecord=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();
   const isManagementRoute=ownerRoute||route.startsWith("admin/");
   if(isManagementRoute&&!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
-  if(!isManagementRoute&&(isPrimaryOwner||staffRecord))return json({error:"Owner and staff accounts cannot use the creator rewards workspace."},403);
+  const ownerPreviewRead=isPrimaryOwner&&request.method==="GET"&&!isManagementRoute;if(!isManagementRoute&&(staffRecord||(isPrimaryOwner&&!ownerPreviewRead)))return json({error:"Owner and staff accounts can only preview Creator Hub data; User actions require a standard User account."},403);
   const user=await ensureUser(db,who);
   if(route==="onboarding"&&request.method==="GET"){
    await db.prepare("INSERT OR IGNORE INTO creator_onboarding_status(user_id) VALUES (?)").bind(user.id).run();
