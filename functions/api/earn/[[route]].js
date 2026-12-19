@@ -178,7 +178,7 @@ async function handleRequest({request,env}){
    const result=await db.batch([
     db.prepare("UPDATE earn_campaigns SET status='CLOSED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND status<>'CLOSED'").bind(campaign.id,who.id),
     db.prepare("UPDATE coin_wallets SET balance=balance+?,held_balance=MAX(0,held_balance-?),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1").bind(refund,refund,who.id),
-    db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_REFUND',?,balance,?,?,? FROM coin_wallets WHERE user_id=? AND changes()=1").bind(tx,who.id,refund,"earn-campaign-refund:"+campaign.id,"Unused Earn Center campaign budget refunded · "+campaign.title,who.id)
+    db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_REFUND',?,balance,?,? FROM coin_wallets WHERE user_id=? AND changes()=1").bind(tx,who.id,refund,"earn-campaign-refund:"+campaign.id,"Unused Earn Center campaign budget refunded · "+campaign.title,who.id)
    ]);
    if(!(result[0]?.meta?.changes>0))return json({error:"Campaign status changed. Refresh and try again."},409);
    await notify(db,who.id,"CAMPAIGN_CLOSED","Campaign closed",refund+" unused AIR Coins were refunded.",campaign.id);
