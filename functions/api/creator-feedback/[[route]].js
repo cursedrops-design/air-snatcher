@@ -16,6 +16,8 @@ async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS creator_thumbnail_votes (id TEXT PRIMARY KEY,test_id TEXT NOT NULL REFERENCES creator_thumbnail_tests(id),user_id TEXT NOT NULL REFERENCES users(id),choice TEXT NOT NULL CHECK(choice IN ('A','B')),feedback TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(test_id,user_id))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS creator_feedback_submissions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('CONTENT_AUDIT','COLLAB_PROOF')),target_url TEXT NOT NULL DEFAULT '',proof_url TEXT NOT NULL DEFAULT '',feedback TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),coins_awarded INTEGER NOT NULL DEFAULT 0,review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_creator_feedback_review ON creator_feedback_submissions(status,created_at)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS creator_feedback_requests (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',target_url TEXT NOT NULL DEFAULT '',option_a TEXT NOT NULL DEFAULT '',option_b TEXT NOT NULL DEFAULT '',coin_cost INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_creator_feedback_requests_feed ON creator_feedback_requests(status,created_at DESC)").run();
  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_creator_feedback_coin_once ON coin_transactions(user_id,reference_id) WHERE transaction_type='CREATOR_FEEDBACK_REWARD'").run();
  const seeds=[
  ["thumb-test-01","Thumbnail test 01 · Creator education","A creator explains a practical skill in a short tutorial.","A · Close-up face, clear result, title: “Fix This in 5 Minutes”","B · Clean workspace, numbered steps, title: “5 Steps to a Better Setup”"],
@@ -67,12 +69,35 @@ export async function onRequest({request,env}){
   const user=await db.prepare("SELECT id,role,status FROM users WHERE id=?").bind(who.id).first();
   if(!user||user.role!=="USER"||user.status!=="ACTIVE")return json({error:"Creator Feedback tasks are available to standard User accounts only."},403);
   if(route===""&&request.method==="GET"){
-   const [tests,votes,submissions]=await Promise.all([
+   const [tests,votes,submissions,requests]=await Promise.all([
     db.prepare("SELECT id,title,context,option_a,option_b FROM creator_thumbnail_tests WHERE active=1 ORDER BY id").all(),
     db.prepare("SELECT test_id,choice,feedback FROM creator_thumbnail_votes WHERE user_id=?").bind(user.id).all(),
-    db.prepare("SELECT id,kind,target_url,proof_url,feedback,status,coins_awarded,review_note,created_at FROM creator_feedback_submissions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all()
+    db.prepare("SELECT id,kind,target_url,proof_url,feedback,status,coins_awarded,review_note,created_at FROM creator_feedback_submissions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all(),
+    db.prepare("SELECT r.id,r.kind,r.title,r.description,r.target_url,r.option_a,r.option_b,r.coin_cost,r.created_at,u.display_name,u.email FROM creator_feedback_requests r JOIN users u ON u.id=r.user_id WHERE r.status='PUBLISHED' ORDER BY r.created_at DESC LIMIT 60").all()
    ]);
-   return json({thumbnail_tests:tests.results||[],votes:votes.results||[],submissions:submissions.results||[]});
+   return json({thumbnail_tests:tests.results||[],votes:votes.results||[],submissions:submissions.results||[],requests:requests.results||[]});
+  }
+  if(route==="requests"&&request.method==="POST"){
+   const b=await request.json().catch(()=>null),kind=txt(b?.kind,30).toUpperCase(),title=txt(b?.title,120),description=txt(b?.description,1200),target=txt(b?.target_url,500),optionA=txt(b?.option_a,300),optionB=txt(b?.option_b,300);
+   const pricing={THUMBNAIL_AB_TEST:30,SCRIPT_VIDEO_AUDIT:40,SHOUTOUT_COLLAB:50},cost=pricing[kind];
+   if(!cost||title.length<5||description.length<20)return json({error:"Choose a request type, add a clear title and provide at least 20 characters of context."},400);
+   if(kind==="THUMBNAIL_AB_TEST"&&(optionA.length<5||optionB.length<5))return json({error:"Add both thumbnail / title options (at least 5 characters each)."},400);
+   if((kind==="SCRIPT_VIDEO_AUDIT"||target)&&target){let u;try{u=new URL(target)}catch{return json({error:"Enter a valid public HTTPS URL."},400)}if(u.protocol!=="https:"||u.username||u.password||!u.hostname.includes("."))return json({error:"The reference URL must be public HTTPS."},400)}
+   await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(user.id).run();
+   const debit=await db.prepare("UPDATE coin_wallets SET balance=balance-?,total_spent=total_spent+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND balance>=?").bind(cost,cost,user.id,cost).run();
+   if(!(debit.meta?.changes>0))return json({error:"You do not have enough AIR coins for this request. Earn more coins and try again.",code:"INSUFFICIENT_COINS",required_coins:cost},409);
+   const requestId=id(),testId=requestId;
+   try{
+    const wallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(user.id).first();
+    await db.prepare("INSERT INTO creator_feedback_requests(id,user_id,kind,title,description,target_url,option_a,option_b,coin_cost) VALUES (?,?,?,?,?,?,?,?,?)").bind(requestId,user.id,kind,title,description,target,optionA,optionB,cost).run();
+    await db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'CREATOR_REQUEST_SPEND',?,?,?,?)").bind(id(),user.id,-cost,Number(wallet?.balance||0),"creator-request:"+requestId,"Published "+kind+" request").run();
+    if(kind==="THUMBNAIL_AB_TEST")await db.prepare("INSERT INTO creator_thumbnail_tests(id,title,context,option_a,option_b,active) VALUES (?,?,?,?,?,1)").bind(testId,title,description,optionA,optionB).run();
+   }catch(error){
+    await db.prepare("UPDATE coin_wallets SET balance=balance+?,total_spent=MAX(0,total_spent-?),updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(cost,cost,user.id).run();
+    await db.prepare("DELETE FROM creator_feedback_requests WHERE id=?").bind(requestId).run();
+    throw error;
+   }
+   return json({success:true,id:requestId,kind,coin_cost:cost,status:"PUBLISHED"},201);
   }
   if(route==="vote"&&request.method==="POST"){
    const b=await request.json().catch(()=>null),testId=txt(b?.test_id,80),choice=txt(b?.choice,1).toUpperCase(),feedback=txt(b?.feedback,300);
