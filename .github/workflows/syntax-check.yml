@@ -1,5 +1,5 @@
 name: AIR SNATCHER production syntax checks
-# Creator social verification and feedback policy checks
+# Creator social verification and feedback policy checks (validation revision 2)
 on:
   push:
     branches: [main]
