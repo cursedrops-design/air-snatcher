@@ -18,6 +18,7 @@ async function identityFrom(request,env){
  return {id:account.localId,email:String(account.email||"").toLowerCase(),verified:account.emailVerified===true};
 }
 async function schema(db){
+ try{await db.prepare("ALTER TABLE users ADD COLUMN plan_key TEXT NOT NULL DEFAULT 'FREE'").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
  const statements=[
  "CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,transaction_type TEXT NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,reference_id TEXT,description TEXT NOT NULL DEFAULT '',metadata_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
@@ -243,7 +244,7 @@ export async function onRequest({request,env}){
    if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const status=safeText(new URL(request.url).searchParams.get("status"),20).toUpperCase();
    const filter=["PENDING","APPROVED","REJECTED"].includes(status)?" WHERE v.status=?":"";
-   const rows=await db.prepare("SELECT v.id,v.user_id,v.proof_url,v.message,v.status,v.review_note,v.created_at,u.email,u.display_name FROM creator_verification_requests v JOIN users u ON u.id=v.user_id"+filter+" ORDER BY CASE v.status WHEN 'PENDING' THEN 0 ELSE 1 END,v.created_at DESC LIMIT 200").bind(...(["PENDING","APPROVED","REJECTED"].includes(status)?[status]:[])).all();
+   const rows=await db.prepare("SELECT v.id,v.user_id,v.proof_url,v.message,v.status,v.review_note,v.created_at,u.email,u.display_name,COALESCE(u.plan_key,'FREE') AS plan_key FROM creator_verification_requests v JOIN users u ON u.id=v.user_id"+filter+" ORDER BY CASE v.status WHEN 'PENDING' THEN 0 ELSE 1 END,CASE WHEN COALESCE(u.plan_key,'FREE')='FREE' THEN 1 ELSE 0 END,v.created_at DESC LIMIT 200").bind(...(["PENDING","APPROVED","REJECTED"].includes(status)?[status]:[])).all();
    return json({requests:rows.results||[]});
   }
   if(route==="admin/verifications"&&request.method==="PATCH"){
