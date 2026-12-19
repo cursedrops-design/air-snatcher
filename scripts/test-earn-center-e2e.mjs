@@ -137,6 +137,8 @@ try{
  ok(r.status===400,"server also blocks paid likes, followers and subscriber-growth tasks");
  r=await call(accounts.advertiser,"campaigns","POST",{title:"Impossible date test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2026-02-30"});
  ok(r.status===400,"server rejects impossible calendar dates");
+ r=await call(accounts.advertiser,"campaigns","POST",{title:"Past deadline test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2020-01-01"});
+ ok(r.status===400,"server rejects expired campaign deadlines before reserving coins");
  r=await call(accounts.staff,"campaigns");
  ok(r.status===403,"staff and management accounts cannot use User earning actions");
  r=await call(accounts.creator1,"admin/overview");
