@@ -1,3 +1,38 @@
+import{getApps,initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+export async function mountAiCreatorForCurrentUser(){
+ if(window.__airSnatcherAiAutoMount)return;
+ window.__airSnatcherAiAutoMount=true;
+ try{
+  const configResponse=await fetch("/api/config",{cache:"no-store"});
+  const config=await configResponse.json();
+  if(!configResponse.ok||!config.firebase?.apiKey)return;
+  const app=getApps().length?getApps()[0]:initializeApp(config.firebase);
+  const auth=getAuth(app);
+  onAuthStateChanged(auth,async user=>{
+   if(!user)return;
+   try{
+    const token=await user.getIdToken();
+    const response=await fetch("/api/me",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
+    const identity=await response.json().catch(()=>({}));
+    if(!response.ok)return;
+    const profile=identity.user||{};
+    if(profile.role!=="USER"||profile.staff_role||profile.is_primary_super_admin)return;
+    const api=async(path,options={})=>{
+     const current=auth.currentUser;
+     if(!current)throw Error("Please sign in again.");
+     const idToken=await current.getIdToken();
+     const result=await fetch(path,{...options,headers:{"Content-Type":"application/json",Accept:"application/json",...(options.headers||{}),Authorization:"Bearer "+idToken},cache:"no-store"});
+     const data=await result.json().catch(()=>({error:"Invalid server response."}));
+     if(!result.ok)throw Error(data.error||"Request failed.");
+     return data;
+    };
+    mountAiCreator(api);
+   }catch(error){console.warn("AIR SNATCHER AI Creator could not start:",error)}
+  });
+ }catch(error){console.warn("AIR SNATCHER AI Creator setup unavailable:",error)}
+}
 export function mountAiCreator(api){
  if(document.getElementById("asAiLauncher"))return;
  const style=document.createElement("style");style.textContent=`
