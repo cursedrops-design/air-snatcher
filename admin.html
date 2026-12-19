@@ -90,6 +90,21 @@ body.staff-gold .owner-content input:not([type=checkbox]):not([type=radio]),body
 .owner-content .panel form button{min-height:46px;border-radius:13px;padding:11px 22px}
 @media(max-width:760px){.owner-content .panel form{row-gap:13px}.owner-content .panel{padding:18px!important}}
 
+
+/* Unassigned staff/login state stays neutral: Emerald is Owner-only and Gold is active-role-only. */
+body:not(.staff-gold){background:linear-gradient(135deg,#f8f6f0,#f1eee6 55%,#faf9f6)!important;color:#302d27}
+body:not(.staff-gold) .owner-sidebar{background:linear-gradient(180deg,#fffefa,#f1eee6 58%,#e9e4d9)!important;border-right:1px solid #d8d0c1!important;box-shadow:8px 0 24px #302d2710!important}
+body:not(.staff-gold) .owner-brand{color:#302d27!important}
+body:not(.staff-gold) .owner-brand small,body:not(.staff-gold) .owner-nav-label{color:#817867!important}
+body:not(.staff-gold) .owner-nav{color:#625b50!important}
+body:not(.staff-gold) .owner-nav:hover,body:not(.staff-gold) .owner-nav:focus{background:#ece7dc!important;color:#302d27!important;border-color:#d8d0c1!important;box-shadow:none!important}
+body:not(.staff-gold) .owner-content{background:none!important}
+body:not(.staff-gold) .owner-content h1,body:not(.staff-gold) .owner-content h2{color:#302d27!important}
+body:not(.staff-gold) .panel{border-color:#ded8cc!important;box-shadow:0 8px 24px #302d270b!important}
+body:not(.staff-gold) .primary{background:#5b554b!important;color:#fff!important;box-shadow:none!important}
+body:not(.staff-gold) input:focus,body:not(.staff-gold) select:focus,body:not(.staff-gold) textarea:focus{outline:2px solid #b6aa95!important}
+@media(max-width:760px){body:not(.staff-gold) .owner-sidebar{background:linear-gradient(110deg,#fffefa,#eee9df)!important}}
+
 </style><link rel="stylesheet" href="/air-snatcher-unified.css?v=8">
 </head>
 <body><div class="owner-shell"><aside class="owner-sidebar"><a class="owner-brand" href="/"><img src="/as-logo.webp" alt="Air Snatcher"><span>AIR <span style="color:#047857">SNATCHER</span><small>STAFF WORKSPACE</small></span></a><div class="owner-nav-label">CONTROL CENTRE</div><nav class="owner-nav-wrap"><a class="owner-nav" href="#teamSection">Team & permissions</a><a class="owner-nav" href="#usageSection">Usage controls</a><a class="owner-nav" href="#planSection">Plans</a><a class="owner-nav" href="#auditSection">Audit log</a><a class="owner-nav" href="#userSection">Users</a></nav></aside><main class="owner-content">
