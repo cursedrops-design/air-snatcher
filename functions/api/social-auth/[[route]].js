@@ -174,7 +174,7 @@ function providerConfig(p,env,redirect){
 }
 async function getProfile(provider,access,env,db,instanceUrl=null){
  let r,d;
- if(provider==="youtube"){r=await providerFetch(db,provider,"https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+access}});d=await r.json();const c=d.items?.[0];if(!r.ok||!c)throw new Error("No YouTube channel was returned for this Google account.");return {id:c.id,name:c.snippet?.title||"YouTube channel",username:c.snippet?.customUrl||c.id,url:"https://www.youtube.com/channel/"+c.id};}
+ if(provider==="youtube"){r=await providerFetch(db,provider,"https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true",{headers:{Authorization:"Bearer "+access}});d=await r.json();const c=d.items?.[0];if(!r.ok||!c)throw new Error("No YouTube channel was returned for this Google account.");return {id:c.id,name:c.snippet?.title||"YouTube channel",username:c.snippet?.customUrl||c.id,url:"https://www.youtube.com/channel/"+c.id,avatar_url:c.snippet?.thumbnails?.high?.url||c.snippet?.thumbnails?.medium?.url||c.snippet?.thumbnails?.default?.url||"",subscriber_count:Number(c.statistics?.subscriberCount||0)};}
  if(provider==="facebook"){r=await providerFetch(db,provider,"https://graph.facebook.com/v27.0/me?fields=id,name",{headers:{Authorization:"Bearer "+access}},1,"oauth_verification");d=await r.json();if(!r.ok||!d.id)throw new Error(d.error?.message||"Facebook profile could not be read.");return {id:d.id,name:d.name||"Facebook account",username:d.name||d.id,url:"https://www.facebook.com/"+d.id};}
  if(provider==="instagram"){r=await providerFetch(db,provider,"https://graph.facebook.com/v27.0/me/accounts?fields=id,name,instagram_business_account{id,username}",{headers:{Authorization:"Bearer "+access}},1,"oauth_verification");d=await r.json();const page=(d.data||[]).find(x=>x.instagram_business_account?.id);if(!r.ok||!page)throw new Error("No Instagram professional account linked to a Facebook Page was found. Link an Instagram Business or Creator account to a Facebook Page and try again.");const ig=page.instagram_business_account;return {id:ig.id,name:ig.username||"Instagram account",username:ig.username||ig.id,url:ig.username?"https://www.instagram.com/"+ig.username+"/":""};}
  if(provider==="twitch"){r=await providerFetch(db,provider,"https://api.twitch.tv/helix/users",{headers:{Authorization:"Bearer "+access,"Client-Id":env.TWITCH_CLIENT_ID}},1,"oauth_verification");d=await r.json();const u=d.data?.[0];if(!r.ok||!u)throw new Error("Twitch profile could not be read.");return {id:u.id,name:u.display_name||u.login,username:u.login,url:"https://www.twitch.tv/"+u.login};}
@@ -975,7 +975,7 @@ export async function onRequest({request,env}){
    }
 
 
-  if(action==="youtube"&&parts[1]==="scheduled"&&request.method==="GET"){
+  if(action==="youtube"&&parts[1]==="scheduled"&&request.method==="GET"){\n   return json({videos:[],message:"YouTube publishing and scheduled uploads are disabled under the readonly-only connection policy."});
    if(owner||staff||user.role!=="USER")return json({error:"YouTube scheduled videos are available only to standard User accounts."},403);
    const rows=await db.prepare("SELECT remote_post_id,account_id,post_url,message,created_at FROM campaign_social_posts WHERE owner_id=? AND platform='youtube' AND status='SCHEDULED' ORDER BY created_at DESC LIMIT 100").bind(who.id).all();
    const byAccount=new Map();
@@ -1006,7 +1006,7 @@ export async function onRequest({request,env}){
    }
    return json({videos,checked_at:new Date().toISOString()});
   }
-  if(action==="youtube"&&parts[1]==="publish"&&request.method==="POST"){
+  if(action==="youtube"&&parts[1]==="publish"&&request.method==="POST"){\n   return json({error:"YouTube publishing is disabled. Air Snatcher requests only the free youtube.readonly scope."},403);
    if(owner||staff||user.role!=="USER")return json({error:"YouTube publishing is available only to standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
    const form=await request.formData(),accountId=String(form.get("account_id")||""),title=String(form.get("title")||"").trim(),description=String(form.get("description")||"").trim(),privacy=String(form.get("privacy")||"unlisted"),publishAtRaw=String(form.get("publish_at")||"").trim(),campaignId=String(form.get("campaign_id")||""),file=form.get("video");
@@ -1116,15 +1116,15 @@ export async function onRequest({request,env}){
   if(action==="status"&&request.method==="GET"){
    const skipped=await db.prepare("SELECT user_id FROM social_onboarding_preferences WHERE user_id=?").bind(who.id).first();
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
-   const rows=await db.prepare("SELECT a.id,a.provider,a.username,a.display_name,a.profile_url,a.connected_at,t.scope,t.expires_at,CASE WHEN t.refresh_token_enc IS NOT NULL THEN 1 ELSE 0 END AS has_refresh_token FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','twitch','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
+   const rows=await db.prepare("SELECT a.id,a.provider,a.username,a.display_name,a.profile_url,a.connected_at,t.scope,t.expires_at,CASE WHEN t.refresh_token_enc IS NOT NULL THEN 1 ELSE 0 END AS has_refresh_token FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
    const quotaPolicies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all();
    const connected=(rows.results||[]).map(row=>{
     const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean),provider=row.provider;
     let publishingAvailable=false,publishingReason="Publishing is not currently supported for this provider.";
     if(provider==="facebook"){publishingAvailable=scopes.includes("pages_manage_posts");publishingReason=publishingAvailable?"Page publishing permission is granted.":"Reconnect Facebook and approve Page publishing permissions.";}
     if(provider==="instagram"){publishingAvailable=scopes.includes("instagram_basic")&&scopes.includes("instagram_content_publish");publishingReason=publishingAvailable?"Instagram photo publishing permissions are granted.":"Reconnect Instagram and approve instagram_basic plus instagram_content_publish permissions."; }
-    if(provider==="youtube"){publishingAvailable=scopes.includes("https://www.googleapis.com/auth/youtube.upload");publishingReason=publishingAvailable?"YouTube upload permission is granted.":"This connection is read-only; upload permission is not yet enabled.";}
-    if(provider==="twitch"){publishingAvailable=false;publishingReason="Twitch channel insights are supported. Twitch does not offer general-purpose API publishing for ordinary channel posts/videos.";}
+    if(provider==="youtube"){publishingAvailable=false;publishingReason="Read-only YouTube connection: channel name, handle, avatar and subscriber count only. Publishing is disabled by the free-scope policy.";}
+    
     if(provider==="bluesky"){const blueskyEnabled=Number((quotaPolicies.results||[]).find(x=>x.provider==="bluesky")?.enabled)===1;publishingAvailable=blueskyEnabled;publishingReason=blueskyEnabled?"Connected Bluesky session can publish posts under the owner-enabled free-access policy.":"Bluesky publishing is paused by the Primary Super Admin; no provider requests will be sent.";}
     if(provider==="mastodon"){publishingAvailable=scopes.includes("write:statuses");publishingReason=publishingAvailable?"Mastodon status publishing permission is granted.":"Reconnect Mastodon and approve write:statuses permission.";}
     const expiresAt=Number(row.expires_at||0),now=Math.floor(Date.now()/1000),tokenStatus=!expiresAt?"UNKNOWN":expiresAt<=now?(["youtube","twitch"].includes(provider)&&Number(row.has_refresh_token)===1?"REFRESHABLE":"RECONNECT_REQUIRED"):expiresAt<=now+7*86400?"EXPIRING_SOON":"VALID";
