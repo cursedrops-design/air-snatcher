@@ -123,7 +123,7 @@ async function handleRequest({request,env}){
   if(submit&&request.method==="POST"){
    const b=await request.json().catch(()=>null)||{},proof=txt(b.proof_url,1000),note=txt(b.proof_note,1500);
    if(!validHttps(proof))return json({error:"Submit a public HTTPS proof or deliverable URL."},400);
-   const result=await db.prepare("UPDATE earn_applications SET status='SUBMITTED',proof_url=?,proof_note=?,submitted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND creator_id=? AND status IN ('ACCEPTED','REJECTED') AND EXISTS(SELECT 1 FROM earn_campaigns c WHERE c.id=earn_applications.campaign_id AND c.status IN ('OPEN','PAUSED'))").bind(proof,note,submit[1],who.id).run();
+   const result=await db.prepare("UPDATE earn_applications SET status='SUBMITTED',proof_url=?,proof_note=?,submitted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND creator_id=? AND status='ACCEPTED' AND EXISTS(SELECT 1 FROM earn_campaigns c WHERE c.id=earn_applications.campaign_id AND c.status IN ('OPEN','PAUSED'))").bind(proof,note,submit[1],who.id).run();
    if(!(result.meta?.changes>0))return json({error:"This task cannot be submitted now. Check its status or ask the campaign owner."},409);
    const recipient=await db.prepare("SELECT c.owner_id,c.title FROM earn_campaigns c JOIN earn_applications a ON a.campaign_id=c.id WHERE a.id=?").bind(submit[1]).first();
    if(recipient)await notify(db,recipient.owner_id,"PROOF_SUBMITTED","New creator proof submitted","A creator submitted work for: "+recipient.title,submit[1]);
@@ -132,14 +132,21 @@ async function handleRequest({request,env}){
   const review=route.match(/^applications\/([a-f0-9-]{36})\/review$/i);
   if(review&&request.method==="PATCH"){
    const b=await request.json().catch(()=>null)||{},decision=txt(b.status,20).toUpperCase(),note=txt(b.review_note,500);
-   if(!["APPROVED","REJECTED"].includes(decision))return json({error:"Choose approve or reject."},400);
+   if(!["APPROVED","REJECTED","CHANGES_REQUESTED"].includes(decision))return json({error:"Choose approve, request changes or reject."},400);
    const app=await db.prepare("SELECT a.id,a.status,a.creator_id,a.campaign_id,c.owner_id,c.reward_coins,c.title FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(review[1]).first();
    if(!app||app.owner_id!==who.id)return json({error:"Submission not found in your campaign workspace."},404);
    if(app.status!=="SUBMITTED")return json({error:"Only submitted work can be reviewed."},409);
+   if(decision==="CHANGES_REQUESTED"){
+    const feedback=note||"Please review the task brief and submit an improved deliverable.";
+    const changed=await db.prepare("UPDATE earn_applications SET status='ACCEPTED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED'").bind(feedback,app.id).run();
+    if(!(changed.meta?.changes>0))return json({error:"This submission was already reviewed. Refresh the list."},409);
+    await notify(db,app.creator_id,"CHANGES_REQUESTED","Changes requested",feedback,app.id);
+    return json({success:true,status:"ACCEPTED",changes_requested:true});
+   }
    if(decision==="REJECTED"){
     const rejected=await db.prepare("UPDATE earn_applications SET status='REJECTED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED'").bind(note||"Please review the task brief and submit an updated deliverable.",app.id).run();
     if(!(rejected.meta?.changes>0))return json({error:"This submission was already reviewed. Refresh the list."},409);
-    await notify(db,app.creator_id,"CHANGES_REQUESTED","Changes requested",note||"Please review the task brief and submit an updated deliverable.",app.id);
+    await notify(db,app.creator_id,"SUBMISSION_REJECTED","Submission rejected",note||"The campaign owner rejected this submission. This task slot is now available for another creator.",app.id);
     return json({success:true,status:"REJECTED"});
    }
    const txId=id();
