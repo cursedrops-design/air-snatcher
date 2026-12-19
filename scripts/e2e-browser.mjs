@@ -50,8 +50,16 @@ async function login(browser,email,password,role){
  await ctx.close();
 }
 
+
+async function mockedWorkspace(browser,role){
+ const ctx=await browser.newContext({viewport:{width:1440,height:900}});
+ await ctx.addInitScript(r=>localStorage.setItem("e2eNextRole",r),role);
+ await ctx.route("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js",route=>route.fulfill({contentType:"application/javascript",body:"export function initializeApp(config){return {config}}"}));
+ const authModule=
 const browser=await chromium.launch({headless:true});
 try{
+ await mockedWorkspace(browser,"user");
+ await mockedWorkspace(browser,"owner");
  for(const v of [{name:"desktop",width:1440,height:900},{name:"mobile",width:390,height:844}]){
   const ctx=await browser.newContext({viewport:{width:v.width,height:v.height}}),p=await ctx.newPage(),errors=[],server=[];
   p.on("pageerror",e=>errors.push(e.message));p.on("response",r=>{if(r.url().startsWith(base)&&r.status()>=500)server.push(r.status()+" "+r.url())});
