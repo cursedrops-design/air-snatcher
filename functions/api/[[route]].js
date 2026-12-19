@@ -293,6 +293,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
   await ensureUserCompatibilitySchema(db);
+  try{await db.prepare("ALTER TABLE users ADD COLUMN plan_expires_at TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
   await ensureUsageProtectionSchema(db);
   await ensureCampaignExtrasSchema(db);
   if(["membership-enquiries","membership-payment-settings","primary-admin/membership-enquiries","primary-admin/entitlement","primary-admin/payment-settings"].includes(route)){await ensureMembershipEnquirySchema(db);await ensureMembershipBillingSchema(db);await ensureVipMembershipSchema(db);}
