@@ -17,7 +17,7 @@ function makeDocument(){
 }
 async function applySchedule(schedules){
  const document=makeDocument();
- const context={window:{addEventListener:()=>{}},document,Date,fetch:async()=>({ok:true,json:async()=>({schedules})})};
+ const context={window:{...catalogContext.window,addEventListener:()=>{}},document,Date,fetch:async()=>({ok:true,json:async()=>({schedules})})};
  vm.runInNewContext(readFileSync("seasonal-theme.js","utf8"),context);
  await new Promise(resolve=>setTimeout(resolve,50));
  return document;
