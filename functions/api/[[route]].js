@@ -292,6 +292,13 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    }catch(e){if(/unique/i.test(e.message||""))return json({error:"This verified email address is already linked to another account. Contact support."},409);throw e;}
   }
   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
+  // The verified configured Primary Owner is authoritative even if an older D1
+  // primary_admins row is missing or has a stale status.
+  const configuredOwnerEmails=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL].map(value=>String(value||"").trim().toLowerCase()).filter(Boolean);
+  const configuredPrimaryOwner=!!identity.emailVerified&&configuredOwnerEmails.includes(String(identity.email||"").trim().toLowerCase());
+  if(configuredPrimaryOwner){
+   await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id,identity.email).run();
+  }
   if(user.role==="USER"&&!["bootstrap","me","primary-admin/bootstrap"].includes(route)){
    const ownerGate=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
    const staffGate=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
@@ -304,7 +311,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    }
   }
   if(route==="primary-admin/bootstrap"&&request.method==="POST"){
-   const configuredEmail=String(env.OWNER_EMAIL||"").trim().toLowerCase();
+   const configuredEmail=String(env.SUPER_ADMIN_EMAIL||env.OWNER_EMAIL||"").trim().toLowerCase();
    const suppliedSecret=request.headers.get("X-Owner-Bootstrap-Secret")||"";
    const existingOwner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? LIMIT 1").bind(user.id).first();
    if(!env.OWNER_BOOTSTRAP_SECRET||(!configuredEmail&&!existingOwner))return json({error:"Initial owner bootstrap is not configured. Set OWNER_EMAIL and OWNER_BOOTSTRAP_SECRET in Cloudflare."},503);
