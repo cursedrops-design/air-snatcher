@@ -384,7 +384,7 @@ export async function onRequest({request,env}){
   if(route==="wallet"&&request.method==="GET")return json(await wallet(db,user.id));
   if(route==="accounts"&&request.method==="GET"){
    const [oauthRows,manualRows]=await Promise.all([
-    db.prepare("SELECT a.id,CASE a.provider WHEN 'youtube' THEN 'YouTube' WHEN 'twitch' THEN 'Twitch' WHEN 'mastodon' THEN 'Mastodon' WHEN 'bluesky' THEN 'Bluesky' ELSE a.provider END AS platform,COALESCE(NULLIF(a.username,''),NULLIF(a.display_name,''),a.provider_user_id) AS handle,a.profile_url,a.connected_at AS created_at,'OAUTH' AS connection_type FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','mastodon','bluesky') ORDER BY a.connected_at DESC").bind(user.id).all(),
+    db.prepare("SELECT a.id,CASE a.provider WHEN 'youtube' THEN 'YouTube' WHEN 'twitch' THEN 'Twitch' WHEN 'mastodon' THEN 'Mastodon' WHEN 'bluesky' THEN 'Bluesky' ELSE a.provider END AS platform,COALESCE(NULLIF(a.username,''),NULLIF(a.display_name,''),a.provider_user_id) AS handle,a.profile_url,a.connected_at AS created_at,'OAUTH' AS connection_type FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','mastodon') ORDER BY a.connected_at DESC").bind(user.id).all(),
     db.prepare("SELECT id,platform,handle,profile_url,created_at,'MANUAL' AS connection_type FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED' ORDER BY platform").bind(user.id).all()
    ]);
    return json({accounts:[...(oauthRows.results||[]),...(manualRows.results||[])],platforms,manage_url:"/connect-accounts.html?manage=1"});
