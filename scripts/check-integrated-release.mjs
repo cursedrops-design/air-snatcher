@@ -125,4 +125,8 @@ assert(dashboard.includes('data-edit-campaign="')&&dashboard.includes('data-dele
 assert(accountApi.includes("primary-admin/campaign-reports")&&accountApi.includes("CAMPAIGN_REPORT_REVIEWED"),"Primary Owner campaign report moderation must remain intact.");
 assert(!/DROP\s+TABLE|DELETE\s+FROM\s+users/i.test(rewards),"Rewards migrations must not delete user records.");
 
+const youtubeRoute=accountApi.slice(accountApi.indexOf('if(request.method==="GET"&&route==="youtube/latest")'),accountApi.indexOf('if(request.method==="GET"&&route==="youtube/latest")')+3000);
+assert(youtubeRoute.includes('redirect:"manual"')&&youtubeRoute.includes("AbortSignal.timeout(10000)")&&youtubeRoute.includes("page.status>=300&&page.status<400"),"Public YouTube channel lookup must reject redirects and use a bounded timeout to prevent redirect-based SSRF.");
+assert(youtubeRoute.includes("channelUrl.search||channelUrl.hash")&&youtubeRoute.includes("channelUrl.username||channelUrl.password")&&youtubeRoute.includes("validChannelPath"),"Public YouTube channel lookup must accept only canonical YouTube channel URL paths without credentials, query strings or fragments.");
+assert(youtubeRoute.includes("html.length>3000000"),"Public YouTube channel lookup must reject oversized channel pages.");
 console.log("AIR SNATCHER integrated release checks passed: zero-cost connections, bio-code verification, safe creator rewards, eligibility gates, onboarding and existing account/campaign controls.");
