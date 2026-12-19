@@ -1,0 +1,102 @@
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+const id=()=>crypto.randomUUID(),txt=(v,n=1000)=>String(v??"").trim().slice(0,n);
+async function whoFrom(request,env){
+ const h=request.headers.get("Authorization")||"";if(!h.startsWith("Bearer "))throw Error("AUTH_REQUIRED");
+ const token=h.slice(7),key=env.FIREBASE_API_KEY,project=env.FIREBASE_PROJECT_ID;if(!token||!key||!project)throw Error("TOKEN_VERIFY_UNAVAILABLE");
+ const r=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:token})});
+ if(!r.ok)throw Error("INVALID_TOKEN");const a=(await r.json()).users?.[0];if(!a?.localId||a.disabled||a.emailVerified!==true)throw Error("EMAIL_VERIFICATION_REQUIRED");
+ try{const p=JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));if(p.aud!==project||p.iss!=="https://securetoken.google.com/"+project||p.sub!==a.localId)throw 0}catch{throw Error("INVALID_TOKEN")}
+ return {id:a.localId,email:String(a.email||"").toLowerCase()};
+}
+async function schema(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS creator_thumbnail_tests (id TEXT PRIMARY KEY,title TEXT NOT NULL,context TEXT NOT NULL,option_a TEXT NOT NULL,option_b TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS creator_thumbnail_votes (id TEXT PRIMARY KEY,test_id TEXT NOT NULL REFERENCES creator_thumbnail_tests(id),user_id TEXT NOT NULL REFERENCES users(id),choice TEXT NOT NULL CHECK(choice IN ('A','B')),feedback TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(test_id,user_id))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS creator_feedback_submissions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('CONTENT_AUDIT','COLLAB_PROOF')),target_url TEXT NOT NULL DEFAULT '',proof_url TEXT NOT NULL DEFAULT '',feedback TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),coins_awarded INTEGER NOT NULL DEFAULT 0,review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_creator_feedback_review ON creator_feedback_submissions(status,created_at)").run();
+ const seeds=[
+ ["thumb-test-01","Thumbnail test 01 · Creator education","A creator explains a practical skill in a short tutorial.","A · Close-up face, clear result, title: “Fix This in 5 Minutes”","B · Clean workspace, numbered steps, title: “5 Steps to a Better Setup”"],
+ ["thumb-test-02","Thumbnail test 02 · Product review","A creator compares two everyday products for beginners.","A · Product close-up, bold price comparison, title: “Worth the Money?”","B · Side-by-side product view, concise pros/cons, title: “A vs B: The Real Difference”"],
+ ["thumb-test-03","Thumbnail test 03 · Storytelling","A creator shares a personal learning journey.","A · Expressive portrait, curiosity-led title: “I Wish I Knew This Earlier”","B · Before/after visual, outcome-led title: “What Changed in 30 Days”"]
+ ];
+ for(const x of seeds)await db.prepare("INSERT OR IGNORE INTO creator_thumbnail_tests(id,title,context,option_a,option_b,active) VALUES (?,?,?,?,?,1)").bind(...x).run();
+}
+async function owner(db,who,env){
+ if([env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(x=>String(x||"").trim().toLowerCase()).includes(who.email))return true;
+ return !!await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+}
+async function award(db,userId,amount,ref,description){
+ await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(userId).run();
+ const tx=id();
+ await db.batch([
+  db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'CREATOR_FEEDBACK_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE reference_id=?)").bind(tx,userId,amount,amount,ref,description,userId,ref),
+  db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS (SELECT 1 FROM coin_transactions WHERE id=?)").bind(amount,amount,userId,tx)
+ ]);
+}
+export async function onRequest({request,env}){
+ try{
+  if(!env.AIR_SNATCHER_DB)return json({error:"Creator Feedback Hub is unavailable."},503);
+  const db=env.AIR_SNATCHER_DB,who=await whoFrom(request,env);await schema(db);
+  const route=new URL(request.url).pathname.replace(/^\/api\/creator-feedback\/?/,"").replace(/\/$/,"");
+  if(route.startsWith("owner/")){
+   if(!await owner(db,who,env))return json({error:"Primary Owner access is required."},403);
+   if(route==="owner/queue"&&request.method==="GET"){
+    const rows=await db.prepare("SELECT f.id,f.kind,f.target_url,f.proof_url,f.feedback,f.created_at,u.id AS user_id,u.email,u.display_name FROM creator_feedback_submissions f JOIN users u ON u.id=f.user_id WHERE f.status='PENDING' ORDER BY f.created_at LIMIT 300").all();
+    return json({submissions:rows.results||[]});
+   }
+   const match=route.match(/^owner\/review\/([a-f0-9-]{36})$/i);
+   if(match&&request.method==="POST"){
+    const b=await request.json().catch(()=>null),status=txt(b?.status,20).toUpperCase(),note=txt(b?.note,500);
+    if(!["APPROVED","REJECTED"].includes(status))return json({error:"Choose APPROVED or REJECTED."},400);
+    const item=await db.prepare("SELECT * FROM creator_feedback_submissions WHERE id=? AND status='PENDING'").bind(match[1]).first();if(!item)return json({error:"Pending submission not found."},404);
+    if(status==="REJECTED"){await db.prepare("UPDATE creator_feedback_submissions SET status='REJECTED',review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(note,who.id,item.id).run();return json({success:true,status});}
+    const coins=item.kind==="CONTENT_AUDIT"?20:25;
+    await db.prepare("UPDATE creator_feedback_submissions SET status='APPROVED',coins_awarded=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(coins,note,who.id,item.id).run();
+    await award(db,item.user_id,coins,"creator-feedback:"+item.id,item.kind==="CONTENT_AUDIT"?"Approved content audit":"Approved collaboration proof");
+    if(item.kind==="CONTENT_AUDIT"){
+     const p=await db.prepare("SELECT status FROM creator_roadmap_progress WHERE user_id=? AND task_key='first_content_audit'").bind(item.user_id).first();
+     if(p?.status!=="COMPLETED"){await db.prepare("INSERT INTO creator_roadmap_progress(user_id,task_key,status,coins_awarded,verified_by,verified_at) VALUES (?,'first_content_audit','COMPLETED',35,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id,task_key) DO UPDATE SET status='COMPLETED',coins_awarded=35,verified_by=excluded.verified_by,verified_at=CURRENT_TIMESTAMP").bind(item.user_id,who.id).run();await award(db,item.user_id,35,"roadmap:first_content_audit","Creator Roadmap · Complete First Content Audit");}
+    }
+    return json({success:true,status,coins_awarded:coins});
+   }
+   return json({error:"Owner route not found."},404);
+  }
+  const user=await db.prepare("SELECT id,role,status FROM users WHERE id=?").bind(who.id).first();
+  if(!user||user.role!=="USER"||user.status!=="ACTIVE")return json({error:"Creator Feedback tasks are available to standard User accounts only."},403);
+  if(route===""&&request.method==="GET"){
+   const [tests,votes,submissions]=await Promise.all([
+    db.prepare("SELECT id,title,context,option_a,option_b FROM creator_thumbnail_tests WHERE active=1 ORDER BY id").all(),
+    db.prepare("SELECT test_id,choice,feedback FROM creator_thumbnail_votes WHERE user_id=?").bind(user.id).all(),
+    db.prepare("SELECT id,kind,target_url,proof_url,feedback,status,coins_awarded,review_note,created_at FROM creator_feedback_submissions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all()
+   ]);
+   return json({thumbnail_tests:tests.results||[],votes:votes.results||[],submissions:submissions.results||[]});
+  }
+  if(route==="vote"&&request.method==="POST"){
+   const b=await request.json().catch(()=>null),testId=txt(b?.test_id,80),choice=txt(b?.choice,1).toUpperCase(),feedback=txt(b?.feedback,300);
+   if(!["A","B"].includes(choice)||feedback.length<20||feedback.length>300||!/[.!?]/.test(feedback))return json({error:"Choose A or B and leave one useful sentence of at least 20 characters."},400);
+   const test=await db.prepare("SELECT id FROM creator_thumbnail_tests WHERE id=? AND active=1").bind(testId).first();if(!test)return json({error:"This thumbnail test is no longer active."},404);
+   try{await db.prepare("INSERT INTO creator_thumbnail_votes(id,test_id,user_id,choice,feedback) VALUES (?,?,?,?,?)").bind(id(),testId,user.id,choice,feedback).run()}catch(e){if(/UNIQUE/i.test(e.message||""))return json({error:"You have already voted on this thumbnail test."},409);throw e;}
+   await award(db,user.id,5,"thumbnail-vote:"+testId,"Thumbnail A/B feedback reward");
+   const count=await db.prepare("SELECT COUNT(DISTINCT test_id) AS n FROM creator_thumbnail_votes WHERE user_id=?").bind(user.id).first();
+   if(Number(count?.n||0)>=3){
+    const old=await db.prepare("SELECT status FROM creator_roadmap_progress WHERE user_id=? AND task_key='vote_3_thumbnails'").bind(user.id).first();
+    if(old?.status!=="COMPLETED"){await db.prepare("INSERT INTO creator_roadmap_progress(user_id,task_key,status,coins_awarded,verified_by,verified_at) VALUES (?,'vote_3_thumbnails','COMPLETED',30,'SYSTEM',CURRENT_TIMESTAMP) ON CONFLICT(user_id,task_key) DO UPDATE SET status='COMPLETED',coins_awarded=30,verified_by='SYSTEM',verified_at=CURRENT_TIMESTAMP").bind(user.id).run();await award(db,user.id,30,"roadmap:vote_3_thumbnails","Creator Roadmap · Vote on 3 Thumbnails");}
+   }
+   return json({success:true,coins_awarded:5,votes_completed:Number(count?.n||0)},201);
+  }
+  if(route==="audit"&&request.method==="POST"){
+   const b=await request.json().catch(()=>null),target=txt(b?.target_url,500),feedback=txt(b?.feedback,1000),lines=feedback.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+   let u;try{u=new URL(target)}catch{return json({error:"Enter a public HTTPS video or concept URL."},400)}
+   if(u.protocol!=="https:"||u.username||u.password||!u.hostname.includes(".")||lines.length<2||lines.length>3||feedback.length<80)return json({error:"Provide a public HTTPS link and constructive 2–3 line feedback (at least 80 characters)."},400);
+   const pending=await db.prepare("SELECT id FROM creator_feedback_submissions WHERE user_id=? AND kind='CONTENT_AUDIT' AND status='PENDING'").bind(user.id).first();if(pending)return json({error:"One content audit is already awaiting review."},409);
+   const sid=id();await db.prepare("INSERT INTO creator_feedback_submissions(id,user_id,kind,target_url,feedback) VALUES (?,?,'CONTENT_AUDIT',?,?)").bind(sid,user.id,target,feedback).run();
+   return json({success:true,id:sid,status:"PENDING"},201);
+  }
+  if(route==="collab"&&request.method==="POST"){
+   const b=await request.json().catch(()=>null),proof=txt(b?.proof_url,500),feedback=txt(b?.feedback,500);let u;try{u=new URL(proof)}catch{return json({error:"Enter a public HTTPS collaboration or mention URL."},400)}
+   if(u.protocol!=="https:"||u.username||u.password||!u.hostname.includes(".")||feedback.length<20)return json({error:"Submit a public HTTPS post URL and explain the collaboration in at least 20 characters."},400);
+   const sid=id();await db.prepare("INSERT INTO creator_feedback_submissions(id,user_id,kind,proof_url,feedback) VALUES (?,?,'COLLAB_PROOF',?,?)").bind(sid,user.id,proof,feedback).run();
+   return json({success:true,id:sid,status:"PENDING"},201);
+  }
+  return json({error:"Creator Feedback route not found."},404);
+ }catch(e){const m=String(e?.message||"");const status=m==="AUTH_REQUIRED"||m==="INVALID_TOKEN"?401:m==="EMAIL_VERIFICATION_REQUIRED"?403:500;return json({error:status===500?"Creator Feedback request failed.":m},status)}
+}
