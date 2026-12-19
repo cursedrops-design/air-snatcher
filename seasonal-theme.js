@@ -1,7 +1,7 @@
 (()=>{
  const LEGACY={SANTA:"CHRISTMAS_01",KITE:"KITE_FESTIVAL_01",HOLI:"HOLI_01",DIWALI:"DIWALI_01",EID:"EID_01",NEW_YEAR:"NEW_YEAR_01"};
  const VARS=["--user-festival-accent","--user-festival-accent-2","--user-festival-glow","--user-festival-soft","--user-festival-ink"];
- const isValidDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||""))&&Number.isFinite(Date.parse(value+"T00:00:00Z"))&&new Date(value+"T00:00:00Z").toISOString().slice(0,10)===value;
+ const isValidDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||""));
  const apply=async()=>{
   const body=document.body;
   if(!body||!body.classList.contains("user-luxury-silver"))return;
