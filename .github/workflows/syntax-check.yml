@@ -1,4 +1,5 @@
 name: AIR SNATCHER production syntax checks
+# Creator social verification and feedback policy checks
 on:
   push:
     branches: [main]
