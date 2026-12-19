@@ -9,7 +9,8 @@ let marketplaceSchemaReady=false;
 async function ensureSchema(db){
  if(marketplaceSchemaReady)return;
  try{await db.prepare("ALTER TABLE users ADD COLUMN plan_key TEXT NOT NULL DEFAULT 'FREE'").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
- await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_campaigns (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',description TEXT NOT NULL,platforms_json TEXT NOT NULL DEFAULT '[]',deliverables_json TEXT NOT NULL DEFAULT '[]',compensation_type TEXT NOT NULL DEFAULT 'PAID',compensation_amount REAL NOT NULL DEFAULT 0,currency TEXT NOT NULL DEFAULT 'USD',slots INTEGER NOT NULL DEFAULT 1,deadline TEXT,requirements TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','PAUSED','CLOSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_campaigns (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',description TEXT NOT NULL,platforms_json TEXT NOT NULL DEFAULT '[]',deliverables_json TEXT NOT NULL DEFAULT '[]',compensation_type TEXT NOT NULL DEFAULT 'PAID',compensation_amount REAL NOT NULL DEFAULT 0,currency TEXT NOT NULL DEFAULT 'USD',slots INTEGER NOT NULL DEFAULT 1,deadline TEXT,requirements TEXT NOT NULL DEFAULT '',vip_only INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','PAUSED','CLOSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ try{await db.prepare("ALTER TABLE marketplace_campaigns ADD COLUMN vip_only INTEGER NOT NULL DEFAULT 0").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_status_created ON marketplace_campaigns(status,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_owner ON marketplace_campaigns(owner_id,created_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_applications (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES marketplace_campaigns(id) ON DELETE CASCADE,creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,pitch TEXT NOT NULL DEFAULT '',profile_url TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'APPLIED' CHECK(status IN ('APPLIED','SHORTLISTED','ACCEPTED','DECLINED','COMPLETED')),review_note TEXT NOT NULL DEFAULT '',reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(campaign_id,creator_id))").run();
@@ -78,7 +79,7 @@ export async function onRequest({request,env}){
   const user=await standardUser(db,who);
   if(route==="campaigns"&&request.method==="GET"){
    const q=text(new URL(request.url).searchParams.get("q"),100);
-   const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) AND (?='' OR c.title LIKE ? OR c.brand_name LIKE ? OR c.description LIKE ? OR c.requirements LIKE ?) ORDER BY CASE WHEN COALESCE(u.plan_key,'FREE')='FREE' THEN 1 ELSE 0 END ASC,c.created_at DESC LIMIT 100").bind(user.id,q,"%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%").all();
+   const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) AND (COALESCE(c.vip_only,0)=0 OR ?<>'FREE') AND (?='' OR c.title LIKE ? OR c.brand_name LIKE ? OR c.description LIKE ? OR c.requirements LIKE ?) ORDER BY CASE WHEN COALESCE(u.plan_key,'FREE')='FREE' THEN 1 ELSE 0 END ASC,c.created_at DESC LIMIT 100").bind(user.id,String(user.plan_key||"FREE").toUpperCase(),q,"%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%").all();
    const campaigns=(rows.results||[]).map(({owner_id,...row})=>safeCampaign(row));
    return json({campaigns});
   }
@@ -95,15 +96,16 @@ export async function onRequest({request,env}){
    const title=text(b.title,120),brand=text(b.brand_name||user.display_name||user.email.split("@")[0],100),description=text(b.description,5000),requirements=text(b.requirements,3000);
    const ps=Array.isArray(b.platforms)?[...new Set(b.platforms.map(x=>text(x,30)))]:[],ds=Array.isArray(b.deliverables)?[...new Set(b.deliverables.map(x=>text(x,80)))]:[];
    const type=["PAID","GIFTED","COMMISSION","NEGOTIABLE"].includes(b.compensation_type)?b.compensation_type:"PAID";
-   const amount=Number(b.compensation_amount||0),slots=Number(b.slots||1),currency=text(b.currency||"USD",3).toUpperCase(),deadline=b.deadline?text(b.deadline,10):null;
+   const amount=Number(b.compensation_amount||0),slots=Number(b.slots||1),currency=text(b.currency||"USD",3).toUpperCase(),deadline=b.deadline?text(b.deadline,10):null,vipOnly=b.vip_only===true||b.vip_only==="true"?1:0;
    const plan=String(user.plan_key||"FREE").toUpperCase(),limits={FREE:{active:1,slots:2},PREMIUM:{active:3,slots:10},PREMIUM_PLUS:{active:10,slots:25},ULTIMATE_PREMIUM:{active:25,slots:50},ULTRA_ULTIMATE_PREMIUM:{active:50,slots:100},PREMIUM_PLUS_PLUS:{active:10000,slots:10000}},limit=limits[plan]||limits.FREE;
+   if(vipOnly&&plan==="FREE")return json({error:"VIP-exclusive creator campaigns are available to paid Brand members. Upgrade your VIP plan to publish exclusive opportunities.",code:"VIP_EXCLUSIVE_CAMPAIGN_REQUIRED",upgrade_required:true},403);
    if(slots>limit.slots)return json({error:"Your "+plan+" plan allows up to "+limit.slots+" creator slots per campaign. Upgrade your VIP plan to unlock more slots.",code:"VIP_CREATOR_SLOT_LIMIT",upgrade_required:true,limit:limit.slots},403);
    const activeCount=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_campaigns WHERE owner_id=? AND status='OPEN'").bind(user.id).first();
-   if(Number(activeCount?.n||0)>=limit.active)return json({error:"Your Free plan allows only 1 active campaign. Upgrade your VIP plan to launch more campaigns and unlock Featured Brand priority.",code:"VIP_ACTIVE_CAMPAIGN_LIMIT",upgrade_required:true,limit:limit.active},403);
+   if(Number(activeCount?.n||0)>=limit.active)return json({error:"Your "+plan+" plan allows up to "+limit.active+" active campaigns. Upgrade your VIP plan to launch more campaigns and unlock higher marketplace placement.",code:"VIP_ACTIVE_CAMPAIGN_LIMIT",upgrade_required:true,limit:limit.active},403);
    if(title.length<4||description.length<20||!ps.length||ps.some(p=>!platforms.has(p))||!ds.length||ds.some(d=>d.length<2)||!Number.isFinite(amount)||amount<0||amount>10000000||(type==="PAID"&&amount<=0)||!Number.isInteger(slots)||slots<1||slots>10000||!/^[A-Z]{3}$/.test(currency))return json({error:"Please complete the title, description, platforms, deliverables, compensation and creator slots correctly."},400);
    if(deadline&&!validDate(deadline))return json({error:"Choose a real calendar date for the application deadline."},400);
    const cid=id();
-   await db.prepare("INSERT INTO marketplace_campaigns (id,owner_id,title,brand_name,description,platforms_json,deliverables_json,compensation_type,compensation_amount,currency,slots,deadline,requirements,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN')").bind(cid,user.id,title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements).run();
+   await db.prepare("INSERT INTO marketplace_campaigns (id,owner_id,title,brand_name,description,platforms_json,deliverables_json,compensation_type,compensation_amount,currency,slots,deadline,requirements,vip_only,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN')").bind(cid,user.id,title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements,vipOnly).run();
    const row=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first();
    return json({campaign:safeCampaign(row)},201);
   }
@@ -119,19 +121,22 @@ export async function onRequest({request,env}){
    const amount=b.compensation_amount===undefined?Number(current.compensation_amount):Number(b.compensation_amount),slots=b.slots===undefined?Number(current.slots):Number(b.slots),currency=b.currency===undefined?current.currency:text(b.currency,3).toUpperCase(),deadline=b.deadline===undefined?current.deadline:(b.deadline?text(b.deadline,10):null);
    if(title.length<4||description.length<20||!ps.length||ps.some(p=>!platforms.has(p))||!ds.length||ds.some(d=>d.length<2)||!type||!Number.isFinite(amount)||amount<0||amount>10000000||(type==="PAID"&&amount<=0)||!Number.isInteger(slots)||slots<1||slots>10000||!/^[A-Z]{3}$/.test(currency))return json({error:"Please complete the campaign title, brief, platforms, deliverables, compensation and creator slots correctly."},400);
    if(deadline&&!validDate(deadline))return json({error:"Choose a real calendar date for the application deadline."},400);
+   const vipOnly=b.vip_only===undefined?Number(current.vip_only||0):(b.vip_only===true||b.vip_only==="true"?1:0);
+   if(vipOnly&&String(user.plan_key||"FREE").toUpperCase()==="FREE")return json({error:"Upgrade your Brand plan to publish VIP-exclusive creator campaigns.",code:"VIP_EXCLUSIVE_CAMPAIGN_REQUIRED",upgrade_required:true},403);
    const accepted=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=? AND status IN ('ACCEPTED','COMPLETED')").bind(cid).first();
    if(slots<Number(accepted?.n||0))return json({error:"Creator slots cannot be lower than the number of creators already accepted."},409);
    const plan=String(user.plan_key||"FREE").toUpperCase(),slotCaps={FREE:2,PREMIUM:10,PREMIUM_PLUS:25,ULTIMATE_PREMIUM:50,ULTRA_ULTIMATE_PREMIUM:100,PREMIUM_PLUS_PLUS:10000};
    if(slots>(slotCaps[plan]||2))return json({error:"Your "+plan+" plan allows up to "+(slotCaps[plan]||2)+" creator slots per campaign. Upgrade to increase this limit.",code:"VIP_CREATOR_SLOT_LIMIT",upgrade_required:true},403);
-   await db.prepare("UPDATE marketplace_campaigns SET title=?,brand_name=?,description=?,platforms_json=?,deliverables_json=?,compensation_type=?,compensation_amount=?,currency=?,slots=?,deadline=?,requirements=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements,status,cid,user.id).run();
+   await db.prepare("UPDATE marketplace_campaigns SET title=?,brand_name=?,description=?,platforms_json=?,deliverables_json=?,compensation_type=?,compensation_amount=?,currency=?,slots=?,deadline=?,requirements=?,vip_only=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements,vipOnly,status,cid,user.id).run();
    return json({campaign:safeCampaign(await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first())});
   }
   const applyMatch=route.match(/^campaigns\/([a-f0-9-]+)\/apply$/i);
   if(applyMatch&&request.method==="POST"){
    const cid=applyMatch[1],b=await request.json().catch(()=>({}));
-   const campaign=await db.prepare("SELECT id,owner_id,status,slots,deadline FROM marketplace_campaigns WHERE id=?").bind(cid).first();
+   const campaign=await db.prepare("SELECT id,owner_id,status,slots,deadline,vip_only FROM marketplace_campaigns WHERE id=?").bind(cid).first();
    if(!campaign||campaign.status!=="OPEN"||(campaign.deadline&&campaign.deadline<new Date().toISOString().slice(0,10)))return json({error:"This campaign is not accepting applications."},409);
    if(campaign.owner_id===user.id)return json({error:"You cannot apply to your own campaign."},403);
+   if(Number(campaign.vip_only||0)===1&&String(user.plan_key||"FREE").toUpperCase()==="FREE")return json({error:"This campaign is reserved for VIP creators. Upgrade your membership to apply.",code:"VIP_EXCLUSIVE_APPLICATION",upgrade_required:true},403);
    const accepted=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=? AND status IN ('ACCEPTED','COMPLETED')").bind(cid).first();
    if(Number(accepted?.n||0)>=Number(campaign.slots||1))return json({error:"All creator slots for this campaign are filled."},409);
    if(String(user.plan_key||"FREE").toUpperCase()==="FREE"){
