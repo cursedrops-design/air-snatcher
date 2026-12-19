@@ -1290,3 +1290,21 @@ body.user-luxury-silver main>header h1{color:#fff!important}
 body.user-luxury-silver .panel{background:linear-gradient(145deg,#fff 0%,#f8fafc 58%,#edf1f6 100%)!important;border:1px solid #c4ced9!important;box-shadow:0 12px 30px #26384c10,inset 0 1px #fff!important}
 body.user-luxury-silver .primary,body.user-luxury-silver #campaignForm>button,body.user-luxury-silver #taskForm button{background:linear-gradient(110deg,#26384c,#60748c 58%,#c4ced9)!important;color:#fff!important;border:1px solid #aebdcd!important;box-shadow:0 8px 20px #26384c30!important}
 body.user-luxury-silver input:focus,body.user-luxury-silver textarea:focus,body.user-luxury-silver select:focus{outline:2px solid #94a3b8!important;outline-offset:1px!important;border-color:#8294a8!important}
+
+/* Owner-managed User Panel seasonal themes; never apply to Owner/Staff workspaces. */
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold){background:radial-gradient(ellipse at 10% 0%,#fee2e2 0,transparent 38%),linear-gradient(135deg,#fff7f7,#fce8e8 55%,#fff)!important;color:#42252a!important}
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) .workspace-nav-shell{background:linear-gradient(180deg,#fffafa,#f7e6e8)!important;border-color:#e9c5ca!important}
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) main>header{background:linear-gradient(115deg,#7f1d2d,#b4233b 58%,#e7a2a8)!important;border-color:#f0c2c7!important}
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) .panel{border-color:#edc8cc!important}
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold){background:radial-gradient(ellipse at 12% 0%,#fef3c7 0,transparent 36%),linear-gradient(135deg,#fffdf3,#e0f2fe 52%,#fef3c7)!important;color:#26384c!important}
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) .workspace-nav-shell{background:linear-gradient(180deg,#fffdf5,#e0f2fe 58%,#fef3c7)!important;border-color:#f3d58a!important}
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) main>header{background:linear-gradient(115deg,#075985,#0e7490 52%,#f59e0b)!important;border-color:#f5d48b!important}
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) .panel{border-color:#e9d39a!important}
+body.seasonal-holi:not(.primary-owner-emerald):not(.staff-gold){background:linear-gradient(125deg,#fff1f2,#f5e8ff 45%,#e0f2fe)!important}
+body.seasonal-holi:not(.primary-owner-emerald):not(.staff-gold) main>header{background:linear-gradient(110deg,#9d174d,#7c3aed 55%,#0284c7)!important}
+body.seasonal-diwali:not(.primary-owner-emerald):not(.staff-gold){background:radial-gradient(ellipse at 10% 0%,#ffedd5 0,transparent 40%),linear-gradient(130deg,#fffaf0,#fef3c7 55%,#fff7ed)!important}
+body.seasonal-diwali:not(.primary-owner-emerald):not(.staff-gold) main>header{background:linear-gradient(110deg,#7c2d12,#b45309 55%,#d4a64c)!important}
+body.seasonal-eid:not(.primary-owner-emerald):not(.staff-gold){background:radial-gradient(ellipse at 10% 0%,#d1fae5 0,transparent 40%),linear-gradient(130deg,#f0fdf4,#ecfdf5 55%,#fff)!important}
+body.seasonal-eid:not(.primary-owner-emerald):not(.staff-gold) main>header{background:linear-gradient(110deg,#064e3b,#0f766e 55%,#c5a45b)!important}
+body.seasonal-new-year:not(.primary-owner-emerald):not(.staff-gold){background:radial-gradient(ellipse at 10% 0%,#e0e7ff 0,transparent 40%),linear-gradient(130deg,#f8fafc,#e0e7ff 55%,#fff)!important}
+body.seasonal-new-year:not(.primary-owner-emerald):not(.staff-gold) main>header{background:linear-gradient(110deg,#1e293b,#4338ca 55%,#c4b5fd)!important}
