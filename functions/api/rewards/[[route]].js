@@ -112,6 +112,13 @@ function safeDestination(platform,value){
  if(platform==="Mastodon")return true;
  return (hosts[platform]||[]).some(h=>host===h||host.endsWith("."+h));
 }
+async function vipCoinMultiplier(db,userId){
+ const row=await db.prepare("SELECT u.plan_key,e.plan_key AS entitlement_key,e.status,e.expires_at,p.limits_json FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=CASE WHEN e.status='ACTIVE' AND (e.expires_at IS NULL OR e.expires_at>CURRENT_TIMESTAMP) THEN e.plan_key ELSE u.plan_key END WHERE u.id=?").bind(userId).first();
+ if(row?.status==="ACTIVE"&&row.expires_at&&Date.parse(row.expires_at)<=Date.now()){await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(userId).run();await db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(userId).run();}
+ let limits={};try{limits=JSON.parse(row?.limits_json||"{}")}catch{}
+ const key=String(row?.status==="ACTIVE"&&(!row.expires_at||Date.parse(row.expires_at)>Date.now())?row.entitlement_key:row?.plan_key||"FREE").toUpperCase(),fallback={PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5};
+ return Math.max(1,Math.min(10,Number(limits.coin_multiplier??fallback[key]??1)));
+}
 async function wallet(db,userId){
  await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(userId).run();
  const w=await db.prepare("SELECT balance,held_balance,total_earned,total_spent FROM coin_wallets WHERE user_id=?").bind(userId).first();
@@ -138,7 +145,7 @@ const ROADMAP_TASKS=[
 async function awardRoadmap(db,userId,taskKey,verifiedBy="SYSTEM"){
  const task=ROADMAP_TASKS.find(x=>x.key===taskKey);if(!task)return false;
  await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(userId).run();
- const planRow=await db.prepare("SELECT plan_key FROM users WHERE id=?").bind(userId).first(),multipliers={PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5},awardCoins=Math.round(task.coins*Number(multipliers[String(planRow?.plan_key||"FREE").toUpperCase()]||1));
+ const awardCoins=Math.round(task.coins*await vipCoinMultiplier(db,userId));
  const tx=id(),ref="roadmap:"+taskKey;
  const result=await db.batch([
   db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'ROADMAP_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE user_id=? AND reference_id=?)").bind(tx,userId,awardCoins,awardCoins,ref,"Creator Growth Roadmap · "+task.title,userId,userId,ref),
@@ -489,7 +496,7 @@ export async function onRequest({request,env}){
    if(status==="VALID"){
     if(s.session_state==="EXPIRED")return json({error:"This task session expired and its campaign budget was released. The creator must restart the task before submitting."},409);
     if(s.status!=="PENDING")return json({error:"Only pending submissions can be approved."},409);
-    const planRow=await db.prepare("SELECT plan_key FROM users WHERE id=?").bind(s.user_id).first(),multipliers={PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5},awardedCoins=Math.round(Number(s.reward_coins)*Number(multipliers[String(planRow?.plan_key||"FREE").toUpperCase()]||1)),balance=Number(w?.balance||0)+awardedCoins;
+    const awardedCoins=Math.round(Number(s.reward_coins)*await vipCoinMultiplier(db,s.user_id)),balance=Number(w?.balance||0)+awardedCoins;
     await db.batch([
      db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(awardedCoins,awardedCoins,s.user_id),
      db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'TASK_REWARD',?,?,?,?)").bind(id(),s.user_id,awardedCoins,balance,s.id,"Verified task reward · VIP multiplier applied"),
