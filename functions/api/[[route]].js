@@ -546,7 +546,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   const b=await request.json().catch(()=>null);if(!b||typeof b!=="object")return json({error:"Enter valid theme settings."},400);
   const theme=String(b.theme_key||"LUXURY_SILVER"),enabled=b.enabled===true?1:0,start=b.start_date?String(b.start_date):null,end=b.end_date?String(b.end_date):null;
   if(!["LUXURY_SILVER","SANTA","KITE","HOLI","DIWALI","EID","NEW_YEAR"].includes(theme))return json({error:"Choose a supported theme."},400);
-  const validDate=v=>!v||/^\\d{4}-\\d{2}-\\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+"T00:00:00Z"));
+  const validDate=v=>!v||typeof v==="string"&&v.length===10&&v[4]==="-"&&v[7]==="-"&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
   if(!validDate(start)||!validDate(end)||start&&end&&end<start)return json({error:"Choose valid dates. The end date must not be before the start date."},400);
   await db.prepare("INSERT INTO platform_seasonal_theme (id,theme_key,enabled,start_date,end_date,updated_by,updated_at) VALUES (1,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET theme_key=excluded.theme_key,enabled=excluded.enabled,start_date=excluded.start_date,end_date=excluded.end_date,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(theme,enabled,start,end,user.id).run();
   await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SEASONAL_THEME_UPDATED","PLATFORM_SETTING","platform_seasonal_theme",JSON.stringify({theme_key:theme,enabled:!!enabled,start_date:start,end_date:end})).run();
