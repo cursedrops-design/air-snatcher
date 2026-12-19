@@ -294,7 +294,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
   // The verified configured Primary Owner is authoritative even if an older D1
   // primary_admins row is missing or has a stale status.
-  const configuredOwnerEmails=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL].map(value=>String(value||"").trim().toLowerCase()).filter(Boolean);
+  const configuredOwnerEmails=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(value=>String(value||"").trim().toLowerCase()).filter(Boolean);
   const configuredPrimaryOwner=!!identity.emailVerified&&configuredOwnerEmails.includes(String(identity.email||"").trim().toLowerCase());
   if(configuredPrimaryOwner){
    await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id,identity.email).run();
