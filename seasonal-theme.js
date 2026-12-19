@@ -46,5 +46,5 @@
  window.addEventListener("pageshow",()=>{if(document.body?.classList.contains("user-luxury-silver"))apply();});
  window.addEventListener("focus",()=>{if(document.body?.classList.contains("user-luxury-silver"))apply();});
  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&document.body?.classList.contains("user-luxury-silver"))apply();});
- setInterval(()=>{if(!document.hidden&&document.body?.classList.contains("user-luxury-silver"))apply();},60000);
+ window.setInterval?.(()=>{if(!document.hidden&&document.body?.classList.contains("user-luxury-silver"))apply();},60000);
 })();
