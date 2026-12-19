@@ -244,7 +244,7 @@ export async function onRequest({request,env}){
    if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const status=safeText(new URL(request.url).searchParams.get("status"),20).toUpperCase();
    const filter=["PENDING","APPROVED","REJECTED"].includes(status)?" WHERE v.status=?":"";
-   const rows=await db.prepare("SELECT v.id,v.user_id,v.proof_url,v.message,v.status,v.review_note,v.created_at,u.email,u.display_name,COALESCE(u.plan_key,'FREE') AS plan_key FROM creator_verification_requests v JOIN users u ON u.id=v.user_id"+filter+" ORDER BY CASE v.status WHEN 'PENDING' THEN 0 ELSE 1 END,CASE WHEN COALESCE(u.plan_key,'FREE')='FREE' THEN 1 ELSE 0 END,v.created_at DESC LIMIT 200").bind(...(["PENDING","APPROVED","REJECTED"].includes(status)?[status]:[])).all();
+   const rows=await db.prepare("SELECT v.id,v.user_id,v.proof_url,v.message,v.status,v.review_note,v.created_at,u.email,u.display_name,COALESCE(u.plan_key,'FREE') AS plan_key FROM creator_verification_requests v JOIN users u ON u.id=v.user_id"+filter+" ORDER BY CASE v.status WHEN 'PENDING' THEN 0 ELSE 1 END,CASE COALESCE(u.plan_key,'FREE') WHEN 'PREMIUM_PLUS_PLUS' THEN 0 WHEN 'ULTRA_ULTIMATE_PREMIUM' THEN 1 WHEN 'ULTIMATE_PREMIUM' THEN 2 WHEN 'PREMIUM_PLUS' THEN 3 WHEN 'PREMIUM' THEN 4 ELSE 5 END,v.created_at DESC LIMIT 200").bind(...(["PENDING","APPROVED","REJECTED"].includes(status)?[status]:[])).all();
    return json({requests:rows.results||[]});
   }
   if(route==="admin/verifications"&&request.method==="PATCH"){
