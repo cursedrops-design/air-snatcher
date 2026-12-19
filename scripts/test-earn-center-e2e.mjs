@@ -92,10 +92,10 @@ try{
  ok(r.data.notifications.some(n=>n.event_type==="PROOF_SUBMITTED"&&n.actor_email===accounts.creator1.email),"Primary Owner overview identifies the creator who submitted proof");
  r=await call(accounts.primary,"admin/notifications/read","POST",{all:true});
  ok(r.status===200&&r.data.marked_read>=2,"Primary Owner can mark global Earn Center notifications as read");
- r=await call(accounts.creator1,"notifications");
- ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CHANGES_REQUESTED"),"creator receives the change-request notification");
  r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"REJECTED",review_note:"Please add a clearer breakdown of the thumbnail feedback."});
  ok(r.status===200&&r.data.status==="REJECTED","campaign owner can request changes with a review note");
+ r=await call(accounts.creator1,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CHANGES_REQUESTED"),"creator receives the change-request notification");
  r=await call(accounts.creator1,"applications/"+aid1+"/submit","POST",{proof_url:"https://example.com/proof-one-revised",proof_note:"Revised with a detailed thumbnail breakdown."});
  ok(r.status===200,"creator can resubmit after changes are requested");
  r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"APPROVED",review_note:"Approved"});
