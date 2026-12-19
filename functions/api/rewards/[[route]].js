@@ -30,7 +30,7 @@ async function schema(db){
  "CREATE INDEX IF NOT EXISTS idx_reward_tasks_active ON reward_tasks(active,category,created_at DESC)",
  "CREATE TABLE IF NOT EXISTS reward_submissions (id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES reward_tasks(id),user_id TEXT NOT NULL REFERENCES users(id),status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','VALID','INVALID')),started_at TEXT NOT NULL,ready_at TEXT NOT NULL,submitted_at TEXT,reviewed_at TEXT,reviewed_by TEXT,review_reason TEXT NOT NULL DEFAULT '',reward_coins INTEGER NOT NULL,escrow_status TEXT NOT NULL DEFAULT 'HELD' CHECK(escrow_status IN ('HELD','RELEASED','AWARDED','REVERSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(task_id,user_id))",
  "CREATE INDEX IF NOT EXISTS idx_reward_submissions_review ON reward_submissions(status,created_at DESC)",
- "ALTER TABLE reward_submissions ADD COLUMN awarded_coins INTEGER NOT NULL DEFAULT 0",
+
  "CREATE TABLE IF NOT EXISTS coin_escrow (id TEXT PRIMARY KEY,submission_id TEXT NOT NULL UNIQUE REFERENCES reward_submissions(id),user_id TEXT NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'HELD' CHECK(status IN ('HELD','RELEASED','AWARDED','REVERSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS fraud_records (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),submission_id TEXT,reason TEXT NOT NULL,severity TEXT NOT NULL DEFAULT 'REVIEW',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS reward_category_settings (category TEXT PRIMARY KEY,display_name TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
@@ -55,6 +55,7 @@ async function schema(db){
  "CREATE INDEX IF NOT EXISTS idx_creator_feedback_review ON creator_feedback_submissions(status,created_at)"
  ];
  for(const sql of statements)await db.prepare(sql).run();
+ try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN awarded_coins INTEGER NOT NULL DEFAULT 0").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  try{await db.prepare("ALTER TABLE creator_profiles ADD COLUMN show_social_accounts INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN campaign_budget_reserved INTEGER NOT NULL DEFAULT 0").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN session_state TEXT NOT NULL DEFAULT 'ACTIVE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
