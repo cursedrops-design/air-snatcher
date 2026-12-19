@@ -1,7 +1,7 @@
 export function mountAiCreator(api){
  if(document.getElementById("asAiLauncher"))return;
  const style=document.createElement("style");style.textContent=`
- #asAiLauncher{position:fixed;right:22px;bottom:22px;z-index:1200;width:62px;height:62px;border:1px solid #fff;border-radius:50%;background:linear-gradient(145deg,#fff,#cbd5e1);color:#26384c;box-shadow:0 12px 32px #26384c38;font-size:25px;font-weight:900;cursor:pointer}
+ #asAiLauncher{position:fixed!important;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));z-index:1200;width:62px;height:62px;border:1px solid #fff;border-radius:50%;background:linear-gradient(145deg,#fff,#cbd5e1);color:#26384c;box-shadow:0 12px 32px #26384c38;font-size:25px;font-weight:900;cursor:pointer}
  #asAiPanel{position:fixed;right:22px;bottom:96px;z-index:1201;width:min(410px,calc(100vw - 28px));height:min(620px,calc(100dvh - 125px));display:none;flex-direction:column;overflow:hidden;border:1px solid #bdc8d5;border-radius:22px;background:linear-gradient(145deg,#fff,#f1f5f9);box-shadow:0 22px 65px #26384c35;color:#26384c}
  #asAiPanel.as-open{display:flex}
  #asAiPanel header{padding:15px 16px;background:linear-gradient(115deg,#26384c,#60748c 65%,#c4ced9);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -15,7 +15,7 @@ export function mountAiCreator(api){
  #asAiInput{min-width:0;flex:1;resize:none;min-height:44px;max-height:110px;border:1px solid #c5ced8;border-radius:13px;padding:10px 12px;font-size:13px;color:#26384c;background:#f8fafc}
  #asAiSend{border:0;border-radius:12px;padding:0 15px;background:linear-gradient(120deg,#26384c,#718096);color:#fff;font-weight:800}
  #asAiFoot{font-size:10px;color:#64748b;padding:0 12px 9px;background:#fff}
- @media(max-width:520px){#asAiLauncher{right:15px;bottom:15px;width:58px;height:58px}#asAiPanel{right:8px;bottom:82px;width:calc(100vw - 16px);height:calc(100dvh - 100px);max-height:680px}}
+ @media(max-width:520px){#asAiLauncher{right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:58px;height:58px}#asAiPanel{right:8px;bottom:82px;width:calc(100vw - 16px);height:calc(100dvh - 100px);max-height:680px}}
  `;document.head.appendChild(style);
  const panel=document.createElement("section");panel.id="asAiPanel";panel.setAttribute("aria-label","AIR SNATCHER AI Creator chat");panel.innerHTML=`
  <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">AIR SNATCHER</div><div style="font-size:17px;font-weight:900">AI Creator <span style="font-size:10px;font-weight:700;opacity:.8">● READY TO HELP</span></div></div><div style="display:flex;gap:6px"><button id="asAiNew" type="button" aria-label="New chat" title="New chat" style="border:1px solid #ffffff55;border-radius:9px;padding:6px 9px;color:white;background:#ffffff18">↻</button><button id="asAiClose" type="button" aria-label="Close chat" style="border:1px solid #ffffff55;border-radius:9px;padding:6px 10px;color:white;background:#ffffff18">✕</button></div></header>
@@ -30,7 +30,7 @@ export function mountAiCreator(api){
  const welcome=()=>{messages.innerHTML="";add("assistant","Hi! I’m your AIR SNATCHER AI Creator. I can help with captions, video ideas, hooks, scripts, hashtags, SEO, content plans and understanding campaign tasks.\n\nWhat are you creating today?");};
  const open=()=>{panel.classList.add("as-open");launcher.style.display="none";input.focus()};
  const close=()=>{panel.classList.remove("as-open");launcher.style.display="block"};
- launcher.addEventListener("click",open);document.querySelectorAll("[data-open-ai-creator]").forEach(button=>button.addEventListener("click",open));panel.querySelector("#asAiClose").addEventListener("click",close);
+ launcher.addEventListener("click",open);panel.querySelector("#asAiClose").addEventListener("click",close);
  panel.querySelector("#asAiNew").addEventListener("click",()=>{history=[];welcome();input.focus()});
  panel.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.prompt;form.requestSubmit()}));
  async function sendMessage(text){
