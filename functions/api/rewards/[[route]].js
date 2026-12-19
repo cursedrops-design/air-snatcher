@@ -194,8 +194,7 @@ export async function onRequest({request,env}){
    const body=await request.json().catch(()=>null),taskKey=safeText(body?.task_key,60),task=ROADMAP_TASKS.find(x=>x.key===taskKey);
    if(!task||task.mode!=="MANUAL")return json({error:"This roadmap milestone is completed automatically from your account activity."},400);
    const proofUrl=safeText(body?.proof_url,500),proofNote=safeText(body?.proof_note,500);
-   let proof;try{proof=new URL(proofUrl)}catch{return json({error:"Submit a valid public HTTPS proof URL."},400)}
-   if(proof.protocol!=="https:"||proof.username||proof.password||!proof.hostname.includes(".")||proofUrl.length>500)return json({error:"Proof must be a public HTTPS link."},400);
+   if(!safeDestination(task.platform,proofUrl))return json({error:"Submit a public HTTPS proof link from "+task.platform+"."},400);
    const old=await db.prepare("SELECT status FROM creator_roadmap_progress WHERE user_id=? AND task_key=?").bind(user.id,taskKey).first();
    if(old?.status==="COMPLETED")return json({error:"This milestone has already been rewarded."},409);
    if(old?.status==="PENDING")return json({error:"Your proof is already awaiting Primary Super Admin review."},409);
@@ -209,7 +208,7 @@ export async function onRequest({request,env}){
    const rows=await db.prepare("SELECT p.user_id,p.task_key,p.status,p.proof_url,p.proof_note,p.created_at,u.email,u.display_name FROM creator_roadmap_progress p JOIN users u ON u.id=p.user_id WHERE p.status='PENDING' ORDER BY p.created_at ASC LIMIT 300").all();
    return json({submissions:rows.results||[],tasks:ROADMAP_TASKS});
   }
-  const roadmapReview=route.match(/^admin\/roadmap\/([a-f0-9-]{36})\/([a-z0-9_]+)$/i);
+  const roadmapReview=route.match(/^admin\/roadmap\/([A-Za-z0-9_-]{1,128})\/([a-z0-9_]+)$/i);
   if(roadmapReview&&request.method==="PUT"){
    if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
    const body=await request.json().catch(()=>null),status=safeText(body?.status,20).toUpperCase(),targetId=roadmapReview[1],taskKey=roadmapReview[2];
