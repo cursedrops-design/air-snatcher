@@ -6,8 +6,7 @@ const pages=fs.readdirSync(root).filter(name=>name.endsWith(".html"));
 const pageSet=new Set(pages);
 const failures=[];
 let checkedLinks=0;
-const attrValues=(html,attribute)=>[...html.matchAll(new RegExp(attribute+"=(?:\\"([^\\"]*)\\"|'([^']*)')","gi"))].map(m=>m[1]??m[2]);
-const idsFrom=html=>new Set(attrValues(html,"id"));
+const idsFrom=html=>new Set([...html.matchAll(/id=(?:"([^"]*)"|'([^']*)')/gi)].map(m=>m[1]??m[2]));
 
 for(const page of pages){
   const html=fs.readFileSync(path.join(root,page),"utf8");
