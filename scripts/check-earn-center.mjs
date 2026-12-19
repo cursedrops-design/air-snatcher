@@ -15,11 +15,17 @@ must(api.includes("EARN_TASK_REWARD")&&api.includes("earn_payouts"),"Idempotent 
 must(api.includes("held_balance=held_balance+?")&&api.includes("EARN_CAMPAIGN_ESCROW"),"Campaign coin escrow is missing");
 must(api.includes("SIGNUP_BONUS")&&api.includes("idx_coin_signup_bonus_once"),"Earn Center does not share the one-time signup bonus ledger");
 must(api.includes("EARN_CAMPAIGN_REFUND")&&api.includes("budget_spent"),"Unused budget refund / spent tracking is missing");
+must(api.includes("CREATE TABLE IF NOT EXISTS earn_notifications")&&api.includes("idx_earn_notifications_user_created"),"Earn Center event notification storage is missing");
+must(api.includes('route==="notifications"&&request.method==="GET"')&&api.includes('route==="notifications/read"&&request.method==="POST"'),"Earn Center notification fetch/read routes are missing");
+must(api.includes("CREATOR_ACCEPTED")&&api.includes("PROOF_SUBMITTED")&&api.includes("CHANGES_REQUESTED")&&api.includes("REWARD_APPROVED"),"Earn Center lifecycle notification events are incomplete");
 must(api.includes("const manipulation=")&&api.includes("Tasks that reward watch time"),"Server-side paid engagement / watch-time rejection is missing");
 must(api.includes("Review submitted work and resolve all accepted creator tasks"),"Campaign closure must protect active accepted creator work");
 must(api.includes('route==="admin/overview"')&&api.includes("Primary Super Admin access required"),"Primary Owner oversight route is missing");
 must(page.includes("Find tasks")&&page.includes("My Tasks")&&page.includes("Create a task")&&page.includes("My campaigns"),"Earn Center UI sections are incomplete");
 must(page.includes("Approve & pay")&&page.includes("Submit for review"),"Creator submit / advertiser review UI is missing");
+must(page.includes("notificationToggle")&&page.includes("notificationPanel")&&page.includes("markAllRead"),"Earn Center notification controls are missing");
+must(page.includes("Request timed out")&&page.includes("cache:\"no-store\"")&&page.includes("setInterval"),"Earn Center reliable fetch and auto-refresh safeguards are missing");
+must(!page.includes('try{s=await api("campaigns/"+c.id+"/submissions")}catch{}'),"Campaign submission fetch errors must not be silently hidden");
 must(dashboard.includes('href="/earn-center.html"')&&hub.includes('href="/earn-center.html"'),"User Panel navigation does not expose Earn Center");
 must(owner.includes('href="/earn-center-admin.html"')&&admin.includes("/api/earn/admin/overview"),"Primary Owner oversight page is not connected");
 must(!/WATCH_TIME|PAID_VIEW|PAID_LIKE|PAID_FOLLOW|SUBSCRIBE_REWARD/i.test(api),"Disallowed paid metric manipulation task types found");
