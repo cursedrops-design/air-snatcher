@@ -24,6 +24,7 @@ must(api.includes('route==="admin/overview"')&&api.includes("Primary Super Admin
 must(page.includes("Find tasks")&&page.includes("My Tasks")&&page.includes("Create a task")&&page.includes("My campaigns"),"Earn Center UI sections are incomplete");
 must(page.includes("Approve & pay")&&page.includes("Submit for review"),"Creator submit / advertiser review UI is missing");
 must(page.includes("notificationToggle")&&page.includes("notificationPanel")&&page.includes("markAllRead"),"Earn Center notification controls are missing");
+must(page.includes('if(name==="campaigns")loadCampaigns().catch')&&page.includes("loadCampaigns(),loadNotifications()"),"My campaigns tab and manual refresh must fetch current submissions and wallet data");
 must(page.includes("Request timed out")&&page.includes("cache:\"no-store\"")&&page.includes("setInterval"),"Earn Center reliable fetch and auto-refresh safeguards are missing");
 must(!page.includes('try{s=await api("campaigns/"+c.id+"/submissions")}catch{}'),"Campaign submission fetch errors must not be silently hidden");
 must(dashboard.includes('href="/earn-center.html"')&&hub.includes('href="/earn-center.html"'),"User Panel navigation does not expose Earn Center");
