@@ -92,6 +92,10 @@ try{
  ok(r.data.notifications.some(n=>n.event_type==="PROOF_SUBMITTED"&&n.actor_email===accounts.creator1.email),"Primary Owner overview identifies the creator who submitted proof");
  r=await call(accounts.primary,"admin/notifications/read","POST",{all:true});
  ok(r.status===200&&r.data.marked_read>=2,"Primary Owner can mark global Earn Center notifications as read");
+ r=await call(accounts.advertiser,"notifications");
+ ok(r.status===200&&r.data.unread_count>=2,"Primary Owner reading global notifications does not mark the campaign owner's private inbox as read");
+ r=await call(accounts.primary,"admin/overview");
+ ok(r.data.notifications.filter(n=>n.event_type==="CREATOR_ACCEPTED"||n.event_type==="PROOF_SUBMITTED").every(n=>!!n.admin_read_at),"Owner inbox read state is tracked separately from each user's notification read state");
  r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"REJECTED",review_note:"Please add a clearer breakdown of the thumbnail feedback."});
  ok(r.status===200&&r.data.status==="REJECTED","campaign owner can request changes with a review note");
  r=await call(accounts.creator1,"notifications");
