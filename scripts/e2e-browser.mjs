@@ -4,29 +4,24 @@ const failures=[],results=[];
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const check=(ok,label)=>{(ok?results:failures).push((ok?"PASS ":"FAIL ")+label)};
 async function visit(page,path){const r=await page.goto(base+path,{waitUntil:"domcontentloaded",timeout:45000});await page.waitForLoadState("networkidle",{timeout:10000}).catch(()=>{});return r}
+
 async function login(browser,email,password,role){
  const ctx=await browser.newContext({viewport:{width:1440,height:900}}),p=await ctx.newPage(),errors=[];
  p.on("pageerror",e=>errors.push(e.message));
  if(role==="owner"){
   await visit(p,"/primary-admin.html");
-  await p.waitForFunction(()=>{const el=document.querySelector("#loginPanel");return !!el&&!el.classList.contains("hidden")}, {timeout:20000}).catch(()=>{});
+  await p.waitForFunction(()=>{const el=document.querySelector("#loginPanel");return !!el&&!el.classList.contains("hidden")},{timeout:20000}).catch(()=>{});
   const form=p.locator("#loginForm");
   await form.locator('[name="email"]').fill(email);
   await form.locator('[name="password"]').fill(password);
   await form.locator('button[type="submit"],button:not([type])').first().click();
-  await p.waitForFunction(()=>{const el=document.querySelector("#adminPanel");return !!el&&!el.classList.contains("hidden")}, {timeout:60000}).catch(()=>{});
+  await p.waitForFunction(()=>{const el=document.querySelector("#adminPanel");return !!el&&!el.classList.contains("hidden")},{timeout:60000}).catch(()=>{});
   const visible=await p.locator("#adminPanel").isVisible().catch(()=>false);
   check(visible,"Primary Owner credentials open the authenticated owner workspace");
   if(visible){
-   const links=p.locator(".owner-nav-wrap a.owner-nav[href^='#']"),n=await links.count();
+   const links=p.locator(".owner-nav-wrap a.owner-nav[href^='#']"),n=await links.count(),hrefs=new Set();
    check(n>=15,"Primary Owner sidebar has 15+ workspace routes");
-   const hrefs=new Set();
-   for(let i=0;i<n;i++){
-    const a=links.nth(i),h=await a.getAttribute("href"),target=h?p.locator(h):p.locator("__missing__");
-    check(!hrefs.has(h),"Owner route is unique: "+h);hrefs.add(h);
-    await a.click();await wait(180);
-    check(await target.count()>0&&await target.isVisible(),"Owner route "+h+" opens its dedicated workspace");
-   }
+   for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),target=h?p.locator(h):p.locator("__missing__");check(!hrefs.has(h),"Owner route is unique: "+h);hrefs.add(h);await a.click();await wait(180);check(await target.count()>0&&await target.isVisible(),"Owner route "+h+" opens its dedicated workspace");}
    await p.setViewportSize({width:390,height:844});await wait(250);
    check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Primary Owner workspace fits 390px viewport");
   }
@@ -35,14 +30,14 @@ async function login(browser,email,password,role){
   await p.locator("#email").fill(email);await p.locator("#password").fill(password);
   if(await p.locator("#policyAccept").count())await p.locator("#policyAccept").check();
   await p.locator("#submitBtn").click();
-  await p.waitForURL(/(dashboard|primary-admin|admin|connect-accounts|creator-onboarding)(\.html)?/, {timeout:60000}).catch(()=>{});
+  await p.waitForURL(/(dashboard|primary-admin|admin|connect-accounts|creator-onboarding)(\.html)?/,{timeout:60000}).catch(()=>{});
   await wait(2500);
   const path=new URL(p.url()).pathname;
   check(path.endsWith("/dashboard.html"),"User credentials reach expected dashboard (got "+path+")");
   if(path.endsWith("/dashboard.html")){
-   const links=p.locator('aside nav a.navlink[href^="#"]'),n=await links.count();check(n>=10,"User sidebar has 10+ workspace routes");
-   const hrefs=new Set(),titles={overview:"Overview",campaigns:"Campaign management",contentPlanner:"Content planner",publishing:"Publishing studio",schedule:"Publishing schedule",analytics:"Analytics",reports:"Reports",publishingHistory:"Publishing history",plans:"VIP Plans",account:"Account settings",supportCentre:"Support / Help Centre"};
-   for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),key=(h||"").slice(1);check(!hrefs.has(h),"User route is unique: "+h);hrefs.add(h);await a.click();await wait(180);const active=await a.getAttribute("aria-current");const heading=(await p.locator("main>header h1").textContent().catch(()=>"")).trim();check(active==="page"&&heading===titles[key],"User route "+h+" opens its dedicated workspace (heading: "+heading+")");}
+   const links=p.locator('aside nav a.navlink[href^="#"]'),n=await links.count(),hrefs=new Set(),titles={overview:"Overview",campaigns:"Campaign management",contentPlanner:"Content planner",publishing:"Publishing studio",schedule:"Publishing schedule",analytics:"Analytics",reports:"Reports",publishingHistory:"Publishing history",plans:"VIP Plans",account:"Account settings",supportCentre:"Support / Help Centre"};
+   check(n>=10,"User sidebar has 10+ workspace routes");
+   for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),key=(h||"").slice(1);check(!hrefs.has(h),"User route is unique: "+h);hrefs.add(h);await a.click();await wait(160);const active=await a.getAttribute("aria-current"),heading=(await p.locator("main>header h1").textContent().catch(()=>"")).trim();check(active==="page"&&heading===titles[key],"User route "+h+" opens its dedicated workspace (heading: "+heading+")");}
    await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"User workspace fits 390px viewport");
   }
  }
@@ -50,12 +45,64 @@ async function login(browser,email,password,role){
  await ctx.close();
 }
 
-
 async function mockedWorkspace(browser,role){
  const ctx=await browser.newContext({viewport:{width:1440,height:900}});
  await ctx.addInitScript(r=>localStorage.setItem("e2eNextRole",r),role);
  await ctx.route("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js",route=>route.fulfill({contentType:"application/javascript",body:"export function initializeApp(config){return {config}}"}));
- const authModule=
+ const authModule=[
+  "const listeners=[];",
+  'const makeUser=role=>({uid:"e2e-"+role,email:role==="owner"?"qa-owner@example.test":"qa-user@example.test",emailVerified:true,displayName:"QA "+role,async getIdToken(){return "e2e-token"},async reload(){}});',
+  "const auth={currentUser:null};",
+  'export function getAuth(){const role=localStorage.getItem("e2eRole");auth.currentUser=role?makeUser(role):null;return auth}',
+  "export function onAuthStateChanged(a,cb){listeners.push(cb);queueMicrotask(()=>cb(a.currentUser));return ()=>{}}",
+  'export async function signInWithEmailAndPassword(a){const role=localStorage.getItem("e2eNextRole")||"user";localStorage.setItem("e2eRole",role);a.currentUser=makeUser(role);for(const cb of listeners)cb(a.currentUser);return {user:a.currentUser}}',
+  'export async function signOut(a){a.currentUser=null;localStorage.removeItem("e2eRole")}',
+  "export async function sendPasswordResetEmail(){}",
+  "export async function sendEmailVerification(){}",
+  "export async function verifyBeforeUpdateEmail(){}",
+  "export async function reauthenticateWithCredential(){}",
+  "export async function reauthenticateWithPopup(){}",
+  "export async function updatePassword(){}",
+  "export async function linkWithCredential(){}",
+  "export const EmailAuthProvider={credential(){return {}}};",
+  "export class GoogleAuthProvider{}"
+ ].join("\n");
+ await ctx.route("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js",route=>route.fulfill({contentType:"application/javascript",body:authModule}));
+ await ctx.route("**/api/**",async route=>{
+  const url=new URL(route.request().url()),path=url.pathname;
+  const user=role==="owner"?{id:"e2e-owner",email:"qa-owner@example.test",display_name:"QA Owner",username:"qa_owner",role:"PRIMARY_SUPER_ADMIN",status:"ACTIVE",is_primary_super_admin:true,staff_permissions:[]}:{id:"e2e-user",email:"qa-user@example.test",display_name:"QA User",username:"qa_user",role:"USER",status:"ACTIVE",plan_key:"FREE",plan_tier:"FREE",is_primary_super_admin:false};
+  let data={success:true,campaigns:[],tasks:[],applications:[],submissions:[],notifications:[],tickets:[],team:[],users:[],policies:[],plans:[],reports:[],announcements:[],requests:[],enquiries:[],scheduled_posts:[],posts:[],activity:[],accounts:[],providers:[],events:[],data:[],account_plan:{used:0,limit:2,plan_key:"FREE"},metrics:{},summary:{},settings:{}};
+  if(path==="/api/config")data={firebase:{apiKey:"e2e-key",authDomain:"e2e.invalid",projectId:"e2e-project",appId:"e2e-app"}};
+  else if(path==="/api/me")data={user};
+  else if(path==="/api/social-auth/status")data={policy_accepted:true,connected_count:1,onboarding_skipped:true};
+  else if(path==="/api/rewards/onboarding")data={completed:true};
+  await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(data)});
+ });
+ const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.message));
+ if(role==="user"){
+  await visit(p,"/login.html");await p.locator("#email").fill("qa-user@example.test");await p.locator("#password").fill("qa-password-123");
+  await p.locator("#policyAccept").check();await p.locator("#submitBtn").click();
+  await p.waitForURL(/dashboard\.html/,{timeout:60000});
+  await p.waitForFunction(()=>{const el=document.querySelector("#workspace");return !!el&&!el.classList.contains("hidden")},{timeout:60000});
+  const links=p.locator('aside nav a.navlink[href^="#"]'),n=await links.count(),titles={overview:"Overview",campaigns:"Campaign management",contentPlanner:"Content planner",publishing:"Publishing studio",schedule:"Publishing schedule",analytics:"Analytics",reports:"Reports",publishingHistory:"Publishing history",plans:"VIP Plans",account:"Account settings",supportCentre:"Support / Help Centre"};
+  check(n>=11,"Simulated User workspace renders 11+ internal routes");
+  for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),key=(h||"").slice(1);if(!titles[key])continue;await a.click();await wait(160);const active=await a.getAttribute("aria-current"),heading=(await p.locator("main>header h1").textContent().catch(()=>"")).trim();check(active==="page"&&heading===titles[key],"Simulated User section "+h+" opens independently (heading: "+heading+")");}
+  await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Simulated User workspace fits 390px viewport");
+ }else{
+  await visit(p,"/primary-admin.html");
+  await p.waitForFunction(()=>{const el=document.querySelector("#loginPanel");return !!el&&!el.classList.contains("hidden")},{timeout:30000});
+  await p.locator('#loginForm [name="email"]').fill("qa-owner@example.test");await p.locator('#loginForm [name="password"]').fill("qa-password-123");
+  await p.locator('#loginForm button').click();
+  await p.waitForFunction(()=>{const el=document.querySelector("#adminPanel");return !!el&&!el.classList.contains("hidden")},{timeout:60000});
+  const links=p.locator(".owner-nav-wrap a.owner-nav[href^='#']"),n=await links.count(),hrefs=new Set();
+  check(n>=17,"Simulated Primary Owner workspace renders 17+ internal routes");
+  for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),target=h?p.locator(h):p.locator("__missing__");check(!hrefs.has(h),"Simulated Owner route is unique: "+h);hrefs.add(h);await a.click();await wait(160);check(await target.count()>0&&await target.isVisible(),"Simulated Owner section "+h+" opens independently");}
+  await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Simulated Primary Owner workspace fits 390px viewport");
+ }
+ check(!errors.length,"Simulated "+(role==="owner"?"Primary Owner":"User")+" workspace has no uncaught JS errors"+(errors.length?": "+errors.join(" | "):""));
+ await ctx.close();
+}
+
 const browser=await chromium.launch({headless:true});
 try{
  await mockedWorkspace(browser,"user");
@@ -70,7 +117,7 @@ try{
  for(const path of ["/dashboard.html","/primary-admin.html"]){const ctx=await browser.newContext(),p=await ctx.newPage();await visit(p,path);await wait(2200);const got=new URL(p.url()).pathname;if(path==="/dashboard.html")check(got==="/login"||got==="/login.html","User dashboard redirects anonymous visitor to login (got "+got+")");
   else {const gate=await p.locator("#loginPanel").isVisible().catch(()=>false);check(got==="/login"||got==="/login.html"||gate,"Primary Owner route displays its secure sign-in gate (got "+got+", gate="+gate+")");if(gate){const theme=await p.evaluate(()=>({active:document.body.classList.contains("staff-gold"),header:getComputedStyle(document.querySelector(".owner-content>header")).backgroundImage,sidebar:getComputedStyle(document.querySelector(".owner-sidebar")).backgroundImage}));check(theme.active&&theme.header.includes("48, 43, 35")&&theme.sidebar.includes("36, 33, 28"),"Primary Owner sign-in uses charcoal-gold header and sidebar (header="+theme.header+"; sidebar="+theme.sidebar+")");}}
   await ctx.close()}
- if(process.env.E2E_USER_EMAIL&&process.env.E2E_USER_PASSWORD)await login(browser,process.env.E2E_USER_EMAIL,process.env.E2E_USER_PASSWORD,"user");else results.push("SKIP authenticated User journeys: configure E2E_USER_EMAIL and E2E_USER_PASSWORD GitHub Actions secrets");
- if(process.env.E2E_OWNER_EMAIL&&process.env.E2E_OWNER_PASSWORD)await login(browser,process.env.E2E_OWNER_EMAIL,process.env.E2E_OWNER_PASSWORD,"owner");else results.push("SKIP authenticated Primary Owner journeys: configure E2E_OWNER_EMAIL and E2E_OWNER_PASSWORD GitHub Actions secrets");
+ if(process.env.E2E_USER_EMAIL&&process.env.E2E_USER_PASSWORD)await login(browser,process.env.E2E_USER_EMAIL,process.env.E2E_USER_PASSWORD,"user");else results.push("SKIP live authenticated User journeys: E2E_USER_EMAIL and E2E_USER_PASSWORD secrets are not configured");
+ if(process.env.E2E_OWNER_EMAIL&&process.env.E2E_OWNER_PASSWORD)await login(browser,process.env.E2E_OWNER_EMAIL,process.env.E2E_OWNER_PASSWORD,"owner");else results.push("SKIP live authenticated Primary Owner journeys: E2E_OWNER_EMAIL and E2E_OWNER_PASSWORD secrets are not configured");
 }finally{await browser.close()}
 for(const x of results)console.log(x);for(const x of failures)console.error(x);if(failures.length)process.exit(1);console.log("AIR SNATCHER browser E2E completed.");
