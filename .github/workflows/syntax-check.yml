@@ -100,6 +100,18 @@ jobs:
         run: node scripts/check-marketplace.mjs
       - name: Audit user navigation and local assets
         run: node scripts/check-user-experience.mjs
+      - name: Install Chromium for browser QA
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - name: Run desktop and mobile browser QA
+        env:
+          E2E_BASE_URL: https://air-snatcher.pages.dev
+          E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
+          E2E_OWNER_EMAIL: ${{ secrets.E2E_OWNER_EMAIL }}
+          E2E_OWNER_PASSWORD: ${{ secrets.E2E_OWNER_PASSWORD }}
+        run: node scripts/e2e-browser.mjs
       - name: Smoke-test deployed Pages, Firebase and D1
         if: github.event_name != 'pull_request'
         env:
