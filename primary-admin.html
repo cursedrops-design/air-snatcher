@@ -206,12 +206,12 @@ function renderSeasonalSchedules(rows){
  const box=$("seasonalScheduleRows");
  if(!rows.length){box.innerHTML='<div class="rounded-xl border p-4 text-sm muted">No festival schedules yet. User Panel will use Luxury Silver until you add a schedule.</div>';return;}
  const catalog=window.AIR_SNATCHER_SEASONAL_THEMES||[];
- const families=[...new Map(catalog.map(x=>[x.key.replace(/_\\d{2}$/,""),x.family])).entries()];
+ const families=[...new Map(catalog.map(x=>[x.key.replace(/_\d{2}$/,""),x.family])).entries()];
  const legacyMap={SANTA:"CHRISTMAS_01",KITE:"KITE_FESTIVAL_01",HOLI:"HOLI_01",DIWALI:"DIWALI_01",EID:"EID_01",NEW_YEAR:"NEW_YEAR_01"};
  box.innerHTML=rows.map((x,i)=>{
   const key=legacyMap[x.theme_key]||x.theme_key||"CHRISTMAS_01";
   const selected=catalog.find(v=>v.key===key)||catalog[0];
-  const familyKey=selected.key.replace(/_\\d{2}$/,"");
+  const familyKey=selected.key.replace(/_\d{2}$/,"");
   const familyOptions=families.map(([k,label])=>'<option value="'+k+'" '+(familyKey===k?'selected':'')+'>'+label+'</option>').join("");
   const styleNumber=selected.number||1;
   const styleOptions=Array.from({length:10},(_,n)=>'<option value="'+String(n+1).padStart(2,"0")+'" '+(styleNumber===n+1?'selected':'')+'>Style '+String(n+1).padStart(2,"0")+'</option>').join("");
