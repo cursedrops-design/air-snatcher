@@ -549,7 +549,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  if(request.method==="PUT"){
   const b=await request.json().catch(()=>null);if(!b||typeof b!=="object"||!Array.isArray(b.schedules))return json({error:"Send a seasonal schedule list."},400);
   if(b.schedules.length>24)return json({error:"A maximum of 24 seasonal schedules is allowed."},400);
-  const allowedThemes=["SANTA","KITE","HOLI","DIWALI","EID","NEW_YEAR"];
+  const allowedThemes=["SANTA","KITE","HOLI","DIWALI","EID","NEW_YEAR",...["CHRISTMAS","KITE_FESTIVAL","HOLI","DIWALI","EID","NEW_YEAR","NAVRATRI","GANESH","ONAM","PONGAL","RAKSHA_BANDHAN","VALENTINE"].flatMap(prefix=>Array.from({length:10},(_,i)=>prefix+"_"+String(i+1).padStart(2,"0")))];
   const validDate=v=>typeof v==="string"&&v.length===10&&v[4]==="-"&&v[7]==="-"&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
   const rows=[];
   for(const item of b.schedules){
