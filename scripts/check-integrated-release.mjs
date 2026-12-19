@@ -108,6 +108,7 @@ assert(onboarding.includes("You cannot skip this step")&&onboarding.includes("Su
 assert(onboarding.includes("public YouTube, TikTok, X, Reddit, Bluesky, Twitch or Mastodon profile URL")&&onboarding.includes("Primary Super Admin")&&onboarding.includes("reasonably match"),"Creator verification must explain accepted proof, identity checks and reviewer.");
 assert(rewards.includes('const verificationGateRoutes=["onboarding","verification"]')&&rewards.includes('code:"CREATOR_VERIFICATION_REQUIRED"')&&rewards.includes('status==="VERIFIED"'),"Rewards API must block all creator features until Primary Super Admin approval.");
 assert(rewardsPage.includes("/api/rewards/onboarding")&&rewardsPage.includes('location.replace("/creator-onboarding.html")'),"Direct Creator Hub visits must redirect unverified users to mandatory creator verification.");
+assert(rewardsPage.includes("fetchPublicLinkPreview")&&rewardsPage.includes("attachPublicLinkPreview")&&rewardsPage.includes("taskProofPreview")&&rewardsPage.includes("verificationProofPreview"),"Creator Hub must fetch public social profile, portfolio, verification and task proof link previews with imagery.");
 
 assert(!login.includes("<span>Facebook</span>")&&!login.includes("<span>Instagram</span>"),"Retired Meta networks must not be presented as supported sign-in or connection options.");
 assert(privacy.includes("youtube.readonly")&&!privacy.includes("youtube.upload")&&privacy.includes("zero-API bio-code"),"Privacy policy must match readonly YouTube and zero-API profile verification.");
