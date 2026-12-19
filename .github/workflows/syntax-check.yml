@@ -34,6 +34,21 @@ jobs:
           node --check 'functions/api/social-auth/[[route]].js'
           node --check 'functions/api/rewards/[[route]].js'
           node --check 'functions/api/creator-profile/[[route]].js'
+          node --check 'functions/api/marketplace/[[route]].js'
+      - name: Check dashboard and marketplace module syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for page in ('dashboard.html', 'marketplace.html'):
+              html = Path(page).read_text()
+              scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
+              if not scripts:
+                  raise SystemExit(f'No module script found in {page}')
+              Path('/tmp/' + page.replace('.html', '.mjs')).write_text('\n'.join(scripts))
+          PY
+          node --check /tmp/dashboard.mjs
+          node --check /tmp/marketplace.mjs
       - name: Check social account page module syntax
         run: |
           python3 - <<'PY'
