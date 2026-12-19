@@ -123,6 +123,8 @@ try{
  ok(r.status===200,"second creator can submit proof");
  r=await call(accounts.advertiser,"applications/"+aid2+"/review","PATCH",{status:"REJECTED",review_note:"Please add more sources."});
  ok(r.status===200,"owner can finally reject the second submission and release its slot");
+ r=await call(accounts.creator2,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="SUBMISSION_REJECTED"),"creator receives a distinct final-rejection notification");
  r=await call(accounts.creator2,"applications/"+aid2+"/submit","POST",{proof_url:"https://example.com/late-resubmit"});
  ok(r.status===409,"a finally rejected creator cannot resubmit into an already released campaign slot");
  r=await call(accounts.advertiser,"campaigns/"+id1+"/close","POST",{});
