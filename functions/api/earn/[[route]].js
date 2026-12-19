@@ -133,7 +133,7 @@ async function handleRequest({request,env}){
   const submissions=route.match(/^campaigns\/([a-f0-9-]{36})\/submissions$/i);
   if(submissions&&request.method==="GET"){
    const campaign=await db.prepare("SELECT id FROM earn_campaigns WHERE id=? AND owner_id=?").bind(submissions[1],who.id).first();if(!campaign)return json({error:"Campaign not found in your workspace."},404);
-   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name,u.email AS creator_email,c.title,c.platform,c.category,c.reward_coins FROM earn_applications a JOIN users u ON u.id=a.creator_id JOIN earn_campaigns c ON c.id=a.campaign_id WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 WHEN 'ACCEPTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(submissions[1]).all();
+   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name,c.title,c.platform,c.category,c.reward_coins FROM earn_applications a JOIN users u ON u.id=a.creator_id JOIN earn_campaigns c ON c.id=a.campaign_id WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 WHEN 'ACCEPTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(submissions[1]).all();
    return json({submissions:rows.results||[]});
   }
   if(route==="admin/overview"&&request.method==="GET"){
