@@ -102,7 +102,7 @@ async function handleRequest({request,env}){
     await db.prepare("UPDATE earn_applications SET status='REJECTED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED'").bind(note||"Please review the task brief and submit an updated deliverable.",app.id).run();
     return json({success:true,status:"REJECTED"});
    }
-   const txId=id(),creatorWallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(app.creator_id).first();
+   const txId=id();
    const batch=await db.batch([
     db.prepare("UPDATE earn_applications SET status='APPROVED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED'").bind(note,app.id),
     db.prepare("INSERT OR IGNORE INTO earn_payouts(application_id,campaign_id,creator_id,owner_id,amount) SELECT ?,?,?,?,? WHERE changes()=1").bind(app.id,app.campaign_id,app.creator_id,who.id,app.reward_coins||0),
