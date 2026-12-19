@@ -430,11 +430,11 @@ export async function onRequest({request,env}){
   if(!who.emailVerified && action!=="policy")return json({error:"Please verify your email address before connecting social accounts or accessing this service.",code:"EMAIL_VERIFICATION_REQUIRED"},403);
   await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(who.id,who.email,who.name).run();
   const user=await db.prepare("SELECT id,role,status FROM users WHERE id=?").bind(who.id).first();if(!user||user.status!=="ACTIVE")return json({error:"Account is unavailable."},403);
-  const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+  const configuredOwnerEmails=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(value=>String(value||"").trim().toLowerCase()).filter(Boolean);const configuredOwner=!!who.emailVerified&&configuredOwnerEmails.includes(String(who.email||"").trim().toLowerCase());if(configuredOwner)await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,? ,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(who.id,who.email).run();const owner=configuredOwner?{user_id:who.id}:await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
   const staff=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
 
   if(action==="campaign"&&parts[1]==="library"){
-   if(owner||staff||user.role!=="USER")return json({error:"Post drafts and templates are available only to standard User accounts."},403);
+   if((owner||staff||user.role!=="USER")&&!(owner&&request.method==="GET"))return json({error:"Post drafts and templates are available only to standard User accounts."},403);
    await db.prepare("CREATE TABLE IF NOT EXISTS social_post_library (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('DRAFT','TEMPLATE')),title TEXT NOT NULL,content_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
    await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_post_library_user_kind_updated ON social_post_library(user_id,kind,updated_at DESC)").run();
    if(request.method==="GET"){
@@ -483,7 +483,7 @@ export async function onRequest({request,env}){
    return json({error:"Method not allowed."},405);
   }
   if(action==="campaign"&&parts[1]==="approvals"){
-   if(owner||staff||user.role!=="USER")return json({error:"Publishing approvals are available only to standard User accounts."},403);
+   if((owner||staff||user.role!=="USER")&&!(owner&&request.method==="GET"))return json({error:"Publishing approvals are available only to standard User accounts."},403);
    await db.prepare("CREATE TABLE IF NOT EXISTS social_post_approvals (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,library_id TEXT NOT NULL,title TEXT NOT NULL,content_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),reviewer_id TEXT,review_note TEXT NOT NULL DEFAULT '',submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,reviewed_at TEXT)").run();
    await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_post_approvals_user_submitted ON social_post_approvals(user_id,submitted_at DESC)").run();
    if(request.method==="GET"){
@@ -508,7 +508,7 @@ export async function onRequest({request,env}){
   // Every target is sent through its existing provider endpoint so ownership,
   // campaign status, accepted policy, scopes, and free-quota guards remain authoritative.
   if(action==="campaign"&&parts[1]==="history"&&request.method==="GET"){
-    if(owner||staff||user.role!=="USER")return json({error:"Publishing history is available only to standard User accounts."},403);
+    if((owner||staff||user.role!=="USER")&&!(owner&&request.method==="GET"))return json({error:"Publishing history is available only to standard User accounts."},403);
     const rows=await db.prepare("SELECT h.id,h.campaign_id,COALESCE(c.name,'') AS campaign_name,h.provider,h.account_id,h.account_name,h.published,h.post_url,h.error,h.http_status,h.created_at,CASE WHEN h.published=1 THEN 'PUBLISHED' ELSE 'FAILED' END AS status,h.message FROM social_publish_history h LEFT JOIN campaigns c ON c.id=h.campaign_id AND c.owner_id=h.user_id WHERE h.user_id=? ORDER BY h.created_at DESC,h.rowid DESC LIMIT 100").bind(who.id).all();
     await db.prepare("CREATE TABLE IF NOT EXISTS campaign_social_posts (id TEXT PRIMARY KEY,campaign_id TEXT,owner_id TEXT NOT NULL,platform TEXT NOT NULL,account_id TEXT NOT NULL,remote_post_id TEXT NOT NULL,post_url TEXT NOT NULL DEFAULT '',message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     const direct=await db.prepare("SELECT p.id,p.campaign_id,COALESCE(c.name,'') AS campaign_name,p.platform AS provider,p.account_id,COALESCE(a.display_name,a.username,'Connected account') AS account_name,CASE WHEN p.status='PUBLISHED' THEN 1 ELSE 0 END AS published,p.post_url,NULL AS error,NULL AS http_status,p.created_at,p.status,p.message FROM campaign_social_posts p LEFT JOIN campaigns c ON c.id=p.campaign_id AND c.owner_id=p.owner_id LEFT JOIN social_accounts a ON a.id=p.account_id AND a.user_id=p.owner_id WHERE p.owner_id=? ORDER BY p.created_at DESC LIMIT 100").bind(who.id).all();
@@ -546,7 +546,7 @@ export async function onRequest({request,env}){
     return json({summary:{total_posts:items.length,published,failed,success_rate:completed.length?Math.round(published/completed.length*100):0,last_30_days:{total:recent.length,published:recentPublished,failed:recentFailed}},by_platform:[...platformMap.values()].sort((a,b)=>b.total-a.total),by_account:[...accountMap.values()].sort((a,b)=>b.total-a.total).slice(0,50),by_campaign:[...campaignMap.values()].map(row=>({...row,success_rate:(row.published+row.failed)?Math.round(row.published/(row.published+row.failed)*100):0,platforms:Object.entries(row.platforms).map(([provider,total])=>({provider,total})).sort((a,b)=>b.total-a.total)})).sort((a,b)=>b.total-a.total).slice(0,50),daily:[...dayMap.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-30),schedules:scheduleSummary});
    }
    if(action==="campaign"&&parts[1]==="schedules"&&request.method==="GET"){
-    if(owner||staff||user.role!=="USER")return json({error:"Scheduled publishing is available only to standard User accounts."},403);
+    if((owner||staff||user.role!=="USER")&&!(owner&&request.method==="GET"))return json({error:"Scheduled publishing is available only to standard User accounts."},403);
     const rows=await db.prepare("SELECT s.id,s.campaign_id,c.name AS campaign_name,c.start_date AS campaign_start_date,c.end_date AS campaign_end_date,s.targets_json,s.payload_json,s.scheduled_at,s.status,s.attempts,s.last_error,s.finished_at,s.created_at,s.updated_at FROM social_publish_schedules s LEFT JOIN campaigns c ON c.id=s.campaign_id AND c.owner_id=s.user_id WHERE s.user_id=? ORDER BY s.scheduled_at DESC LIMIT 500").bind(who.id).all();
     const history=await db.prepare("SELECT schedule_id,provider,account_id,account_name,published,post_url,error,http_status,created_at FROM social_publish_history WHERE user_id=? AND schedule_id IS NOT NULL ORDER BY created_at DESC LIMIT 500").bind(who.id).all();
     const scheduleIds=new Set((rows.results||[]).map(row=>String(row.id))),bySchedule=new Map();
