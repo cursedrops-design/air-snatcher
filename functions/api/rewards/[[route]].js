@@ -288,6 +288,8 @@ export async function onRequest({request,env}){
   }
   if(route==="collaborations"&&request.method==="POST"){
    const body=await request.json().catch(()=>null),recipientId=safeText(body?.recipient_user_id,80),title=safeText(body?.title,120),message=safeText(body?.message,1000);
+   const connected=await db.prepare("SELECT (SELECT COUNT(*) FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','bluesky','mastodon'))+(SELECT COUNT(*) FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED') AS total").bind(user.id,user.id).first();
+   if(Number(connected?.total||0)<1)return json({error:"Connect and verify at least one social account before sending a Shoutout or Collaboration request.",code:"SOCIAL_ACCOUNT_REQUIRED"},403);
    if(!recipientId||recipientId===user.id||title.length<3||message.length<10)return json({error:"Choose another public creator and provide a title plus at least 10 characters of context."},400);
    const target=await db.prepare("SELECT u.id FROM users u JOIN creator_profiles p ON p.user_id=u.id WHERE u.id=? AND u.role='USER' AND u.status='ACTIVE' AND p.public_enabled=1 AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(recipientId).first();
    if(!target)return json({error:"That creator is not accepting public collaboration requests."},404);
