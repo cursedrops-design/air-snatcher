@@ -96,6 +96,8 @@ jobs:
           node --check /tmp/social-api-usage.mjs
       - name: Run integrated production checks
         run: node scripts/check-integrated-release.mjs
+      - name: Test YouTube endpoint security
+        run: node scripts/test-youtube-endpoint.mjs
       - name: Check creator marketplace workflows
         run: node scripts/check-marketplace.mjs
       - name: Audit user navigation and local assets
