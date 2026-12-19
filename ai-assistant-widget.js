@@ -1,14 +1,16 @@
-import{getApps,initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import{getApps}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 
 export async function mountAiCreatorForCurrentUser(){
  if(window.__airSnatcherAiAutoMount)return;
  window.__airSnatcherAiAutoMount=true;
  try{
-  const configResponse=await fetch("/api/config",{cache:"no-store"});
-  const config=await configResponse.json();
-  if(!configResponse.ok||!config.firebase?.apiKey)return;
-  const app=getApps().length?getApps()[0]:initializeApp(config.firebase);
+  let app=null;
+  for(let attempt=0;attempt<100&&!app;attempt++){
+   app=getApps()[0]||null;
+   if(!app)await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  if(!app)return;
   const auth=getAuth(app);
   onAuthStateChanged(auth,async user=>{
    if(!user)return;
