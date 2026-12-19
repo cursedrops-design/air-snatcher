@@ -1,4 +1,4 @@
-const ALLOWED_HOSTS=new Set(["youtube.com","www.youtube.com","m.youtube.com","youtu.be","www.youtu.be","twitch.tv","www.twitch.tv","reddit.com","www.reddit.com","old.reddit.com","bsky.app","mastodon.social","fosstodon.org","techhub.social"]);
+const ALLOWED_HOSTS=new Set(["youtube.com","www.youtube.com","m.youtube.com","youtu.be","www.youtu.be","twitch.tv","www.twitch.tv","reddit.com","www.reddit.com","old.reddit.com","tiktok.com","www.tiktok.com","m.tiktok.com","x.com","www.x.com","twitter.com","www.twitter.com","bsky.app","mastodon.social","fosstodon.org","techhub.social"]);
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"public, max-age=300","X-Content-Type-Options":"nosniff"}});
 function safeUrl(value){try{const u=new URL(String(value||""));if(u.protocol!=="https:"||u.username||u.password||u.port&&u.port!=="443"||!ALLOWED_HOSTS.has(u.hostname.toLowerCase()))return null;return u}catch{return null}}
 function attr(tag,name){const m=tag.match(new RegExp("(?:^|\\s)"+name+"\\s*=\\s*([\\"'])(.*?)\\1","i"));return m?.[2]||""}
