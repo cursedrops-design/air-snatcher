@@ -28,7 +28,8 @@ async function schema(db){
  "CREATE TABLE IF NOT EXISTS earn_payouts (application_id TEXT PRIMARY KEY REFERENCES earn_applications(id),campaign_id TEXT NOT NULL REFERENCES earn_campaigns(id),creator_id TEXT NOT NULL REFERENCES users(id),owner_id TEXT NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_earn_payout_transaction ON coin_transactions(reference_id) WHERE transaction_type='EARN_TASK_REWARD'",
  "CREATE TABLE IF NOT EXISTS earn_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,event_type TEXT NOT NULL,title TEXT NOT NULL,message TEXT NOT NULL,reference_id TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT)",
- "CREATE INDEX IF NOT EXISTS idx_earn_notifications_user_created ON earn_notifications(user_id,created_at DESC)"
+ "CREATE INDEX IF NOT EXISTS idx_earn_notifications_user_created ON earn_notifications(user_id,created_at DESC)",
+  "CREATE TABLE IF NOT EXISTS earn_admin_notification_reads (notification_id TEXT PRIMARY KEY REFERENCES earn_notifications(id) ON DELETE CASCADE,read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
  ];
  for(const q of sql)await db.prepare(q).run();
  await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
@@ -52,17 +53,17 @@ async function handleRequest({request,env}){
      db.prepare("SELECT c.*,u.email AS owner_email,u.display_name AS owner_name FROM earn_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all(),
      db.prepare("SELECT a.*,c.title,c.platform,c.reward_coins,c.owner_id,u.display_name AS creator_name,u.email AS creator_email FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=a.creator_id ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 ELSE 1 END,a.created_at DESC LIMIT 500").all()
     ]);
-    const notifications=await db.prepare("SELECT n.*,u.display_name AS user_name,u.email AS user_email,actor.display_name AS actor_name,actor.email AS actor_email,COALESCE(c.title,ca.title) AS campaign_title FROM earn_notifications n JOIN users u ON u.id=n.user_id LEFT JOIN earn_applications a ON a.id=n.reference_id LEFT JOIN users actor ON actor.id=a.creator_id LEFT JOIN earn_campaigns c ON c.id=a.campaign_id LEFT JOIN earn_campaigns ca ON ca.id=n.reference_id ORDER BY n.created_at DESC LIMIT 150").all();
-    const summary=await db.prepare("SELECT COUNT(*) AS campaigns,(SELECT COUNT(*) FROM earn_applications WHERE status='SUBMITTED') AS pending_submissions,(SELECT COUNT(*) FROM earn_applications WHERE status='APPROVED') AS approved_tasks,(SELECT COUNT(*) FROM earn_notifications WHERE read_at IS NULL) AS unread_notifications FROM earn_campaigns").first();
+    const notifications=await db.prepare("SELECT n.*,ar.read_at AS admin_read_at,u.display_name AS user_name,u.email AS user_email,actor.display_name AS actor_name,actor.email AS actor_email,COALESCE(c.title,ca.title) AS campaign_title FROM earn_notifications n JOIN users u ON u.id=n.user_id LEFT JOIN earn_admin_notification_reads ar ON ar.notification_id=n.id LEFT JOIN earn_applications a ON a.id=n.reference_id LEFT JOIN users actor ON actor.id=a.creator_id LEFT JOIN earn_campaigns c ON c.id=a.campaign_id LEFT JOIN earn_campaigns ca ON ca.id=n.reference_id ORDER BY n.created_at DESC LIMIT 150").all();
+    const summary=await db.prepare("SELECT COUNT(*) AS campaigns,(SELECT COUNT(*) FROM earn_applications WHERE status='SUBMITTED') AS pending_submissions,(SELECT COUNT(*) FROM earn_applications WHERE status='APPROVED') AS approved_tasks,(SELECT COUNT(*) FROM earn_notifications n WHERE NOT EXISTS(SELECT 1 FROM earn_admin_notification_reads ar WHERE ar.notification_id=n.id)) AS unread_notifications FROM earn_campaigns").first();
     return json({campaigns:campaigns.results||[],submissions:submissions.results||[],notifications:notifications.results||[],summary:summary||{}});
    }
    if(route==="admin/notifications/read"&&request.method==="POST"){
     const primary=configuredPrimary||!!owner;
     if(!primary)return json({error:"Primary Super Admin access required."},403);
     const b=await request.json().catch(()=>null)||{};
-    if(b.all===true){const r=await db.prepare("UPDATE earn_notifications SET read_at=CURRENT_TIMESTAMP WHERE read_at IS NULL").run();return json({success:true,marked_read:Number(r.meta?.changes||0)})}
+    if(b.all===true){const r=await db.prepare("INSERT OR IGNORE INTO earn_admin_notification_reads(notification_id) SELECT id FROM earn_notifications").run();return json({success:true,marked_read:Number(r.meta?.changes||0)})}
     const nid=txt(b.id,100);if(!nid)return json({error:"Choose a notification."},400);
-    const r=await db.prepare("UPDATE earn_notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND read_at IS NULL").bind(nid).run();
+    const r=await db.prepare("INSERT OR IGNORE INTO earn_admin_notification_reads(notification_id) SELECT id FROM earn_notifications WHERE id=?").bind(nid).run();
     return json({success:true,marked_read:Number(r.meta?.changes||0)});
    }
    if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Management accounts cannot perform User earning actions."},403);
