@@ -22,6 +22,7 @@ must(api.includes("const manipulation=")&&api.includes("Tasks that reward watch 
 must(api.includes("Review submitted work and resolve all accepted creator tasks"),"Campaign closure must protect active accepted creator work");
 must(api.includes('route==="admin/overview"')&&api.includes("Primary Super Admin access required"),"Primary Owner oversight route is missing");
 must(api.includes('route==="admin/notifications/read"')&&api.includes("user_email")&&api.includes("unread_notifications"),"Primary Owner global notification feed and read controls are missing");
+must(api.includes("earn_admin_notification_reads")&&api.includes("admin_read_at"),"Primary Owner notification read state must be isolated from individual user inbox read state");
 must(api.includes('/(pause|resume)$/i')&&api.includes("Campaign status changed"),"Owner pause/resume campaign routes are missing");
 must(api.includes("total_spent=total_spent+?")&&api.includes("c.status IN ('OPEN','PAUSED')"),"Payout spend accounting or accepted-work submission during pause is missing");
 must(api.includes("Choose a real calendar deadline"),"Campaign deadlines must reject impossible calendar dates");
