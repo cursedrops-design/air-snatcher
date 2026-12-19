@@ -1,0 +1,87 @@
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+const id=()=>crypto.randomUUID();
+const text=(v,n=500)=>String(v??"").trim().slice(0,n);
+async function identity(request,env){
+ const h=request.headers.get("Authorization")||"";if(!h.startsWith("Bearer "))throw new Error("AUTH_REQUIRED");
+ const token=h.slice(7),key=env.FIREBASE_API_KEY,project=env.FIREBASE_PROJECT_ID;if(!token||!key||!project)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
+ const r=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:token})});
+ if(!r.ok)throw new Error("INVALID_TOKEN");const account=(await r.json()).users?.[0];if(!account?.localId||account.disabled||account.emailVerified!==true)throw new Error("EMAIL_VERIFICATION_REQUIRED");
+ try{const p=JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));if(p.aud!==project||p.iss!=="https://securetoken.google.com/"+project||p.sub!==account.localId)throw 0}catch{throw new Error("INVALID_TOKEN")}
+ return {id:account.localId,email:String(account.email||"").toLowerCase()};
+}
+async function schema(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS social_bio_verifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_bio_review ON social_bio_verifications(status,created_at)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS reward_social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'MANUAL',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
+}
+function normalizeProfile(platform,value){
+ let u;try{u=new URL(value)}catch{return null}
+ if(u.protocol!=="https:"||u.username||u.password||u.port||u.search.length>200)return null;
+ const host=u.hostname.toLowerCase().replace(/^www\./,"");let path=u.pathname.replace(/\/+$/,"");
+ if(platform==="facebook"&&(host==="facebook.com"||host==="m.facebook.com")&&(/^\/[A-Za-z0-9.]+$/.test(path)||/^\/profile\.php$/.test(path)&&/^\?id=\d+$/.test(u.search)))return "https://www.facebook.com"+path+u.search;
+ if(platform==="instagram"&&host==="instagram.com"&&/^\/[A-Za-z0-9._]+$/.test(path)&&!["p","reel","reels","stories","explore"].includes(path.split("/")[1]))return "https://www.instagram.com"+path+"/";
+ if(platform==="reddit"&&(host==="reddit.com"||host==="old.reddit.com")&&(/^\/(user|u)\/[A-Za-z0-9_-]+$/.test(path)||/^\/r\/[A-Za-z0-9_]+$/.test(path)))return "https://www.reddit.com"+path+"/";
+ return null;
+}
+async function isOwner(db,who,env){
+ const emails=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(x=>String(x||"").trim().toLowerCase()).filter(Boolean);
+ if(emails.includes(who.email))return true;
+ return !!await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+}
+export async function onRequest({request,env}){
+ try{
+  if(!env.AIR_SNATCHER_DB)return json({error:"Social verification is unavailable."},503);
+  const db=env.AIR_SNATCHER_DB,who=await identity(request,env);await schema(db);
+  const route=new URL(request.url).pathname.replace(/^\/api\/social-verification\/?/,"").replace(/\/$/,"");
+  if(route.startsWith("owner/")){
+   if(!await isOwner(db,who,env))return json({error:"Primary Owner access is required."},403);
+   if(route==="owner/queue"&&request.method==="GET"){
+    const rows=await db.prepare("SELECT v.id,v.user_id,v.platform,v.profile_url,v.status,v.created_at,u.email,u.display_name FROM social_bio_verifications v JOIN users u ON u.id=v.user_id WHERE v.status='PENDING' ORDER BY v.created_at ASC LIMIT 200").all();
+    return json({submissions:rows.results||[]});
+   }
+   if(route==="owner/review"&&request.method==="POST"){
+    const b=await request.json().catch(()=>null),recordId=text(b?.id,80),status=text(b?.status,20).toUpperCase(),note=text(b?.note,500);
+    if(!recordId||!["VERIFIED","REJECTED"].includes(status))return json({error:"Choose a valid request and review decision."},400);
+    const row=await db.prepare("SELECT * FROM social_bio_verifications WHERE id=? AND status='PENDING'").bind(recordId).first();if(!row)return json({error:"Pending profile verification was not found."},404);
+    if(status==="VERIFIED"){
+     const path=new URL(row.profile_url).pathname.split("/").filter(Boolean),handle=row.platform==="facebook"?(path[0]||"Facebook Page"):row.platform==="instagram"?(path[0]||"Instagram creator"):(path[path.length-1]||"Reddit user");
+     await db.batch([
+      db.prepare("INSERT INTO reward_social_accounts(id,user_id,platform,handle,profile_url,status) VALUES (?,?,?,?,?,'VERIFIED') ON CONFLICT(user_id,platform) DO UPDATE SET handle=excluded.handle,profile_url=excluded.profile_url,status='VERIFIED',updated_at=CURRENT_TIMESTAMP").bind(id(),row.user_id,row.platform,handle,row.profile_url),
+      db.prepare("UPDATE social_bio_verifications SET status='VERIFIED',review_note=?,reviewed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(note,who.id,recordId)
+     ]);
+    }else await db.prepare("UPDATE social_bio_verifications SET status='REJECTED',review_note=?,reviewed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(note,who.id,recordId).run();
+    return json({success:true,status});
+   }
+   return json({error:"Owner verification route not found."},404);
+  }
+  const user=await db.prepare("SELECT id,role,status FROM users WHERE id=?").bind(who.id).first();
+  if(!user||user.status!=="ACTIVE"||user.role!=="USER")return json({error:"Only standard User accounts can connect social profiles."},403);
+  if(route==="status"&&request.method==="GET"){
+   const rows=await db.prepare("SELECT id,platform,profile_url,status,review_note,created_at FROM social_bio_verifications WHERE user_id=? ORDER BY platform").bind(who.id).all();
+   return json({accounts:rows.results||[]});
+  }
+  if(route==="start"&&request.method==="POST"){
+   const b=await request.json().catch(()=>null),platform=text(b?.platform,20).toLowerCase(),profile=normalizeProfile(platform,text(b?.profile_url,500));
+   if(!["facebook","instagram","reddit"].includes(platform))return json({error:"Choose Facebook, Instagram or Reddit."},400);
+   if(!profile)return json({error:"Enter a valid public "+platform+" profile URL."},400);
+   const random=new Uint8Array(6);crypto.getRandomValues(random);const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const token=Array.from(random,x=>alphabet[x%alphabet.length]).join("");const code="AS-"+token;
+   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code));const hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
+   const existing=await db.prepare("SELECT id,status FROM social_bio_verifications WHERE user_id=? AND platform=?").bind(who.id,platform).first();
+   if(existing?.status==="PENDING"||existing?.status==="VERIFIED")return json({error:existing.status==="PENDING"?"This profile is already awaiting Owner confirmation.":"This platform is already verified. Disconnect it before starting again."},409);
+   const recordId=existing?.id||id();
+   await db.prepare("INSERT INTO social_bio_verifications(id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at) VALUES (?,?,?,?,?,'STARTED','',NULL,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(user_id,platform) DO UPDATE SET profile_url=excluded.profile_url,code_hash=excluded.code_hash,status='STARTED',review_note='',reviewed_by=NULL,created_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP").bind(recordId,who.id,platform,profile,hash).run();
+   return json({id:recordId,platform,profile_url:profile,code,status:"STARTED"});
+  }
+  if(route==="verify"&&request.method==="POST"){
+   const b=await request.json().catch(()=>null),platform=text(b?.platform,20).toLowerCase(),code=text(b?.code,40).toUpperCase(),profile=normalizeProfile(platform,text(b?.profile_url,500));
+   if(!["facebook","instagram","reddit"].includes(platform)||!profile||!/^AS-[A-Z2-9]{6}$/.test(code))return json({error:"Check the platform, public profile URL and six-character code."},400);
+   const row=await db.prepare("SELECT * FROM social_bio_verifications WHERE user_id=? AND platform=?").bind(who.id,platform).first();if(!row||row.status!=="STARTED"||row.profile_url!==profile)return json({error:"Start the verification again with this exact profile URL."},409);
+   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code)),hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
+   if(hash!==row.code_hash)return json({error:"The code does not match. Copy the current Air Snatcher code and try again."},400);
+   await db.prepare("UPDATE social_bio_verifications SET status='PENDING',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='STARTED'").bind(row.id).run();
+   const owners=await db.prepare("SELECT user_id FROM primary_admins WHERE status='ACTIVE'").all();
+   return json({success:true,status:"PENDING",message:"Profile format and code checked. The bio itself cannot be read without a platform API, so this is queued for Primary Owner confirmation."},202);
+  }
+  return json({error:"Social verification route not found."},404);
+ }catch(e){const m=String(e?.message||"");const status=m==="AUTH_REQUIRED"||m==="INVALID_TOKEN"?401:m==="EMAIL_VERIFICATION_REQUIRED"?403:500;return json({error:status===500?"Social verification request failed.":m},status)}
+}
