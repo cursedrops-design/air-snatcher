@@ -15,7 +15,7 @@ for(const page of pages){
   const seenIds=new Set(),duplicateIds=new Set();
   for(const id of allIds){if(seenIds.has(id))duplicateIds.add(id);seenIds.add(id);}
   for(const id of duplicateIds)failures.push(page+" -> duplicate id "+id);
-  for(const image of staticHtml.matchAll(/<img\b([^>]*)>/gi))if(!/\balt\\s*=/.test(image[1]))failures.push(page+" -> image is missing alternative text");
+  for(const image of staticHtml.matchAll(/<img\b([^>]*)>/gi))if(!/\balt\s*=/.test(image[1]))failures.push(page+" -> image is missing alternative text");
   const refs=[...html.matchAll(/(href|src)=(?:"([^"]*)"|'([^']*)')/gi)];
   for(const match of refs){
     const kind=match[1].toLowerCase(),raw=(match[2]??match[3]??"").trim();
