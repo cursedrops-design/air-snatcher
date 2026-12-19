@@ -24,6 +24,7 @@ must(api.includes('route==="admin/overview"')&&api.includes("Primary Super Admin
 must(api.includes('route==="admin/notifications/read"')&&api.includes("user_email")&&api.includes("unread_notifications"),"Primary Owner global notification feed and read controls are missing");
 must(api.includes("earn_admin_notification_reads")&&api.includes("admin_read_at"),"Primary Owner notification read state must be isolated from individual user inbox read state");
 must(api.includes('/(pause|resume)$/i')&&api.includes("Campaign status changed"),"Owner pause/resume campaign routes are missing");
+must(api.includes("AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND status IN (\'ACCEPTED\',\'SUBMITTED\'))")&&api.includes("AND EXISTS(SELECT 1 FROM earn_campaigns WHERE id=? AND status=\'OPEN\' AND owner_id<>?)"),"Campaign accept/close transitions must be guarded against concurrent state changes");
 must(api.includes("total_spent=total_spent+?")&&api.includes("c.status IN ('OPEN','PAUSED')"),"Payout spend accounting or accepted-work submission during pause is missing");
 must(api.includes("Choose a real calendar deadline"),"Campaign deadlines must reject impossible calendar dates");
 must(page.includes("Find tasks")&&page.includes("My Tasks")&&page.includes("Create a task")&&page.includes("My campaigns"),"Earn Center UI sections are incomplete");
