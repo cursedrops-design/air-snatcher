@@ -74,8 +74,8 @@ export async function onRequest({request,env}){
    }
    return json({error:"Primary marketplace route not found."},404);
   }
-  const user=await standardUser(db,who);
   await ensureSchema(db);
+  const user=await standardUser(db,who);
   if(route==="campaigns"&&request.method==="GET"){
    const q=text(new URL(request.url).searchParams.get("q"),100);
    const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) AND (?='' OR c.title LIKE ? OR c.brand_name LIKE ? OR c.description LIKE ? OR c.requirements LIKE ?) ORDER BY CASE WHEN COALESCE(u.plan_key,'FREE')='FREE' THEN 1 ELSE 0 END ASC,c.created_at DESC LIMIT 100").bind(user.id,q,"%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%").all();
