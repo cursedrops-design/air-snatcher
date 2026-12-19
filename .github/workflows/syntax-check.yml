@@ -98,6 +98,8 @@ jobs:
           Path('/tmp/social-api-usage.mjs').write_text('\n'.join(scripts))
           PY
           node --check /tmp/social-api-usage.mjs
+      - name: Test 120 seasonal festival themes and Luxury Silver fallback
+        run: node scripts/check-seasonal-themes.mjs
       - name: Run integrated production checks
         run: node scripts/check-integrated-release.mjs
       - name: Test YouTube endpoint security
