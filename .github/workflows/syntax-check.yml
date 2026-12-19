@@ -32,6 +32,8 @@ jobs:
       - name: Check Cloudflare Pages function syntax
         run: |
           node --check 'ai-assistant-widget.js'
+          node --check 'seasonal-theme.js'
+          node --check 'seasonal-theme-catalog.js'
           node --check 'functions/api/[[route]].js'
           node --check 'functions/api/social-auth/[[route]].js'
           node --check 'functions/api/social-verification/[[route]].js'
