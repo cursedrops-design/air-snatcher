@@ -779,13 +779,20 @@ if(route==="primary-admin/support-tickets"){
      if(["pending","approved","rejected"].includes(status)){where.push("r.status=?");values.push(status);}
      if(search){where.push("(r.user_email LIKE ? OR r.plan_name LIKE ? OR r.plan_key LIKE ? OR r.id LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term);}
      const clause=where.length?" WHERE "+where.join(" AND "):"";
-     const rows=await db.prepare("SELECT r.id,r.user_id,r.user_email,r.plan_key,r.plan_name,r.amount,r.currency,r.payment_method,r.utr_number,r.status,r.created_at,r.reviewed_at,u.display_name FROM membership_requests r JOIN users u ON u.id=r.user_id"+clause+" ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 200").bind(...values).all();
+     const rows=await db.prepare("SELECT r.id,r.user_id,r.user_email,r.plan_key,r.plan_name,r.amount,r.currency,r.payment_method,r.utr_number,r.status,r.created_at,r.reviewed_at,u.display_name,0 AS legacy FROM membership_requests r JOIN users u ON u.id=r.user_id"+clause+" ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 200").bind(...values).all();
+     const legacyWhere=[],legacyValues=[];
+     if(["pending","approved","rejected"].includes(status)){legacyWhere.push("CASE m.status WHEN 'NEW' THEN 'pending' WHEN 'CONTACTED' THEN 'pending' WHEN 'APPROVED' THEN 'approved' ELSE 'rejected' END=?");legacyValues.push(status);}
+     if(search){legacyWhere.push("(u.email LIKE ? OR m.plan_key LIKE ? OR m.id LIKE ?)");const term="%"+search+"%";legacyValues.push(term,term,term);}
+     const legacyClause=legacyWhere.length?" WHERE "+legacyWhere.join(" AND "):"";
+     const legacyRows=await db.prepare("SELECT 'legacy:'||m.id AS id,m.user_id,u.email AS user_email,m.plan_key,COALESCE(p.display_name,m.plan_key) AS plan_name,0 AS amount,'INR' AS currency,'LEGACY_ENQUIRY' AS payment_method,'' AS utr_number,CASE m.status WHEN 'NEW' THEN 'pending' WHEN 'CONTACTED' THEN 'pending' WHEN 'APPROVED' THEN 'approved' ELSE 'rejected' END AS status,m.created_at,m.updated_at AS reviewed_at,u.display_name,1 AS legacy FROM membership_enquiries m JOIN users u ON u.id=m.user_id LEFT JOIN plan_catalog p ON p.plan_key=m.plan_key"+legacyClause+" ORDER BY m.created_at DESC LIMIT 200").bind(...legacyValues).all();
+     const enquiries=[...(rows.results||[]),...(legacyRows.results||[])].sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||""))).slice(0,300);
      const counts=await db.prepare("SELECT status,COUNT(*) AS total FROM membership_requests GROUP BY status").all();
-     const summary={total:0,pending:0,approved:0,rejected:0};for(const row of counts.results||[]){summary[row.status]=Number(row.total||0);summary.total+=Number(row.total||0);}
+     const legacyCounts=await db.prepare("SELECT CASE status WHEN 'NEW' THEN 'pending' WHEN 'CONTACTED' THEN 'pending' WHEN 'APPROVED' THEN 'approved' ELSE 'rejected' END AS status,COUNT(*) AS total FROM membership_enquiries GROUP BY status").all();
+     const summary={total:0,pending:0,approved:0,rejected:0};for(const row of [...(counts.results||[]),...(legacyCounts.results||[])]){summary[row.status]=Number(summary[row.status]||0)+Number(row.total||0);summary.total+=Number(row.total||0);}
      const applicantCount=await db.prepare("SELECT COUNT(*) AS total FROM membership_enquiry_user_locks").first();
      const readiness=await db.prepare("SELECT request_threshold,triggered_at,acknowledged_at,payment_setup_status,methods_json FROM membership_payment_readiness WHERE id=1").first();
      let methods=[];try{methods=JSON.parse(readiness?.methods_json||"[]")}catch{}
-     return json({enquiries:rows.results||[],summary,milestone:{unique_applicants:Number(applicantCount?.total||0),threshold:Number(readiness?.request_threshold||300),alert_pending:!!readiness?.triggered_at&&!readiness?.acknowledged_at,payment_methods:methods}});
+     return json({enquiries,summary,milestone:{unique_applicants:Number(applicantCount?.total||0),threshold:Number(readiness?.request_threshold||300),alert_pending:!!readiness?.triggered_at&&!readiness?.acknowledged_at,payment_methods:methods}});
     }
     if(request.method==="PATCH"){
      const b=await request.json().catch(()=>null),id=String(b?.id||"").trim(),action=String(b?.action||"").toLowerCase();
