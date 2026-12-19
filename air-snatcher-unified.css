@@ -1089,3 +1089,156 @@ body .workspace-skip-link:focus{transform:translateY(0)}
   html{scroll-behavior:auto}
   body .workspace-nav-list .navlink,body .owner-nav,body .panel{transition:none!important}
 }
+
+
+/* =========================================================
+   AIR SNATCHER FINAL VISUAL SYSTEM
+   Creator/business workspace: platinum + warm white + orange.
+   Primary owner/staff: champagne + charcoal + restrained gold.
+   Scoped overrides intentionally supersede legacy theme layers.
+   ========================================================= */
+:root{
+  --as-ink:#24272b;--as-muted:#68717b;--as-paper:#f4f6f8;--as-surface:#fff;
+  --as-line:#e3e7eb;--as-orange:#f15b24;--as-orange-dark:#d94b17;
+  --as-gold:#c7a568;--as-radius:18px;--as-shadow:0 12px 30px rgba(30,39,49,.065);
+}
+
+/* Creator / business workspaces */
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold),
+body:has(.silverbar){
+  background:radial-gradient(ellipse at 8% 0%,#fff 0,transparent 36%),linear-gradient(135deg,#f7f8fa 0%,#edf1f5 52%,#f8f9fb 100%)!important;
+  color:#252b32!important;
+}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold) main.flex-1,
+body:has(.silverbar) .main{background:transparent!important;color:#252b32}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold)>div>aside,
+body:has(.silverbar) .silverbar{
+  background:linear-gradient(180deg,#fff 0%,#f5f7f9 100%)!important;
+  border-color:#dfe4e9!important;box-shadow:7px 0 26px rgba(34,43,54,.045)!important;
+}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold) .brand .accent,
+body:has(.silverbar) .silverbar .text-slate-500{color:#ef6428!important}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold) .navlink,
+body:has(.silverbar) .navbtn{
+  color:#56616d!important;border:1px solid transparent!important;border-radius:11px!important;
+}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold) .navlink.active,
+body:has(.silverbar) .navbtn.active{
+  color:#c94e1b!important;background:linear-gradient(110deg,#fff1e9,#fff8f3)!important;
+  border-color:#f4d6c5!important;box-shadow:inset 3px 0 0 #f15b24!important;
+}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold) main>header{
+  color:#24272b!important;background:rgba(255,255,255,.94)!important;
+  border:1px solid #e3e7eb!important;border-radius:18px!important;
+  box-shadow:0 8px 24px rgba(30,39,49,.045)!important;
+}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold) main>header h1{color:#24272b!important}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold) .panel,
+body:has(.silverbar) .stat,body:has(.silverbar) .taskcard{
+  background:#fff!important;border:1px solid #e2e7ec!important;
+  border-radius:17px!important;box-shadow:0 9px 26px rgba(30,39,49,.055)!important;
+}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold) #campaignList article{
+  background:#fff!important;border:1px solid #e3e7eb!important;border-radius:16px!important;
+}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold) #campaignList article img,
+body:has(.silverbar) .taskcard img,
+body:has(.silverbar) .app img[data-campaign-image]{
+  display:block;max-width:100%;object-fit:cover;border-radius:12px;
+}
+body:has(.navlink):not(.primary-owner-emerald):not(.staff-gold) button.primary,
+body:has(.silverbar) button.primary,body:has(.silverbar) .primary{
+  background:linear-gradient(120deg,#f47737,#e9511b)!important;color:#fff!important;
+  border:1px solid #e95a22!important;box-shadow:0 6px 16px rgba(233,81,27,.18)!important;
+}
+
+/* Primary Super Admin: champagne, ivory, charcoal and brushed gold */
+body.primary-owner-emerald,
+body.staff-gold{
+  background:radial-gradient(ellipse at 88% 0%,#f5ead0 0,transparent 35%),linear-gradient(135deg,#faf8f2 0%,#f3efe5 55%,#fbfaf6 100%)!important;
+  color:#302b23!important;
+}
+body.primary-owner-emerald .owner-sidebar,
+body.staff-gold .owner-sidebar{
+  background:linear-gradient(180deg,#24211c 0%,#302b23 58%,#1d1a16 100%)!important;
+  border-right:1px solid #c8aa70!important;box-shadow:8px 0 28px rgba(37,29,17,.10)!important;
+}
+body.primary-owner-emerald .owner-brand,
+body.staff-gold .owner-brand{color:#fff!important}
+body.primary-owner-emerald .owner-brand small,
+body.staff-gold .owner-brand small,
+body.primary-owner-emerald .owner-nav-label,
+body.staff-gold .owner-nav-label{color:#d8c397!important}
+body.primary-owner-emerald .owner-nav,
+body.staff-gold .owner-nav{color:#eee6d6!important;border-radius:11px!important}
+body.primary-owner-emerald .owner-nav:hover,
+body.primary-owner-emerald .owner-nav:focus,
+body.staff-gold .owner-nav:hover,
+body.staff-gold .owner-nav:focus,
+body.primary-owner-emerald .owner-nav[aria-current="page"],
+body.staff-gold .owner-nav[aria-current="page"]{
+  color:#49391d!important;background:linear-gradient(110deg,#f7e9c8,#fff8e9)!important;
+  border:1px solid #d2b77e!important;box-shadow:0 5px 16px rgba(0,0,0,.16)!important;
+}
+body.primary-owner-emerald .owner-content,
+body.staff-gold .owner-content{
+  background:transparent!important;color:#302b23!important;
+}
+body.primary-owner-emerald .owner-content>header,
+body.staff-gold .owner-content>header{
+  background:linear-gradient(115deg,#302b23 0%,#494033 62%,#655437 100%)!important;
+  color:#fff!important;border:1px solid #c8aa70!important;border-radius:21px!important;
+  box-shadow:0 15px 34px rgba(55,42,21,.13)!important;
+}
+body.primary-owner-emerald .owner-content>header h1,
+body.staff-gold .owner-content>header h1{color:#fff!important}
+body.primary-owner-emerald .owner-content>header .muted,
+body.primary-owner-emerald .owner-content>header .text-xs,
+body.staff-gold .owner-content>header .muted,
+body.staff-gold .owner-content>header .text-xs{color:#eee3ca!important}
+body.primary-owner-emerald .owner-hero,
+body.staff-gold .owner-hero{
+  background:linear-gradient(115deg,#332d23 0%,#5a4930 58%,#76613b 100%)!important;
+  border:1px solid #d2b77e!important;box-shadow:0 17px 38px rgba(55,42,21,.14)!important;
+}
+body.primary-owner-emerald .owner-content .panel,
+body.staff-gold .owner-content .panel{
+  background:linear-gradient(145deg,#fffefa 0%,#fff 65%,#f8f4e9 100%)!important;
+  border:1px solid #e5dac2!important;border-radius:18px!important;
+  box-shadow:0 10px 28px rgba(55,42,21,.055)!important;
+}
+body.primary-owner-emerald .owner-content h1,
+body.primary-owner-emerald .owner-content h2,
+body.primary-owner-emerald .owner-content h3,
+body.staff-gold .owner-content h1,
+body.staff-gold .owner-content h2,
+body.staff-gold .owner-content h3{color:#342d22}
+body.primary-owner-emerald .owner-content .primary,
+body.staff-gold .owner-content .primary,
+body.primary-owner-emerald .owner-content button.primary,
+body.staff-gold .owner-content button.primary{
+  background:linear-gradient(115deg,#a77d35,#c7a568 55%,#e3cf9e)!important;
+  color:#241c10!important;border:1px solid #b18b4c!important;
+  box-shadow:0 6px 16px rgba(133,98,38,.18)!important;
+}
+body.primary-owner-emerald .owner-content input:not([type=checkbox]):not([type=radio]),
+body.primary-owner-emerald .owner-content select,
+body.primary-owner-emerald .owner-content textarea,
+body.staff-gold .owner-content input:not([type=checkbox]):not([type=radio]),
+body.staff-gold .owner-content select,
+body.staff-gold .owner-content textarea{
+  background:#fffefa!important;border:1px solid #ded2b8!important;color:#302b23!important;
+  border-radius:12px!important;
+}
+body.primary-owner-emerald .owner-content input:focus,
+body.primary-owner-emerald .owner-content select:focus,
+body.primary-owner-emerald .owner-content textarea:focus,
+body.staff-gold .owner-content input:focus,
+body.staff-gold .owner-content select:focus,
+body.staff-gold .owner-content textarea:focus{
+  outline:0!important;border-color:#b18b4c!important;box-shadow:0 0 0 3px rgba(193,157,91,.20)!important;
+}
+@media(max-width:760px){
+  body.primary-owner-emerald .owner-sidebar,
+  body.staff-gold .owner-sidebar{background:linear-gradient(110deg,#302b23,#1d1a16)!important}
+}
