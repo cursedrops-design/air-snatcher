@@ -1087,9 +1087,10 @@ export async function onRequest({request,env}){
   }
   if(action==="owner-quotas"&&(request.method==="GET"||request.method==="POST")){
    if(!owner)return json({error:"Primary Super Admin access required."},403);
+   if(request.method==="POST"){const requested=String((await request.clone().json().catch(()=>null))?.provider||"").toLowerCase();if(requested==="bluesky"||requested==="twitch")return json({error:"This provider is disabled until a supported free OAuth integration is configured. No API requests can be enabled."},409);}
    if(request.method==="POST"){
     const body=await request.json().catch(()=>null),provider=String(body?.provider||"").toLowerCase(),daily=Math.floor(Number(body?.daily_limit)),monthly=Math.floor(Number(body?.monthly_limit)),enabled=body?.enabled===true?1:0;
-    if(!["youtube","twitch","bluesky","mastodon"].includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0)return json({error:"Enter valid free-quota settings."},400);
+    if(!["youtube","mastodon"].includes(provider)||!Number.isSafeInteger(daily)||!Number.isSafeInteger(monthly)||daily<0||monthly<0)return json({error:"Enter valid free-quota settings."},400);
     if(provider==="youtube"){
      if(daily>10000||monthly!==0)return json({error:"YouTube is limited to its official 10,000-unit daily allocation; a monthly cap is not applicable."},400);
      if(enabled&&daily===0)return json({error:"Set a positive daily safety cap before enabling YouTube requests."},400);
