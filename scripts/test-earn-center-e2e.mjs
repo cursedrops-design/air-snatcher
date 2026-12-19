@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {DatabaseSync} from "node:sqlite";
+
+const source=fs.readFileSync("functions/api/earn/[[route]].js","utf8");
+const moduleUrl="data:text/javascript;base64,"+Buffer.from(source).toString("base64");
+const {onRequest}=await import(moduleUrl);
+
+class D1Statement{
+ constructor(db,sql,args=[]){this.db=db;this.sql=sql;this.args=args}
+ bind(...args){return new D1Statement(this.db,this.sql,args)}
+ run(){const r=this.db.prepare(this.sql).run(...this.args);return {meta:{changes:Number(r.changes||0),last_row_id:r.lastInsertRowid===undefined?null:Number(r.lastInsertRowid)}}}
+ first(){return this.db.prepare(this.sql).get(...this.args)||null}
+ all(){return {results:this.db.prepare(this.sql).all(...this.args)}}
+}
+class D1Mock{
+ constructor(){this.sqlite=new DatabaseSync(":memory:");this.sqlite.exec("PRAGMA foreign_keys=ON")}
+ prepare(sql){return new D1Statement(this.sqlite,sql)}
+ async batch(statements){
+  this.sqlite.exec("BEGIN");
+  try{const out=statements.map(s=>s.run());this.sqlite.exec("COMMIT");return out}
+  catch(e){this.sqlite.exec("ROLLBACK");throw e}
+ }
+}
+const db=new D1Mock();
+db.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT NOT NULL,display_name TEXT NOT NULL,status TEXT NOT NULL,role TEXT NOT NULL)");
+db.sqlite.exec("CREATE TABLE staff_role_assignments(user_id TEXT PRIMARY KEY)");
+db.sqlite.exec("CREATE TABLE primary_admins(user_id TEXT PRIMARY KEY,status TEXT NOT NULL)");
+const accounts={
+ advertiser:{id:"advertiser",email:"advertiser@example.test",name:"Advertiser"},
+ creator1:{id:"creator1",email:"creator1@example.test",name:"Creator One"},
+ creator2:{id:"creator2",email:"creator2@example.test",name:"Creator Two"},
+ creator3:{id:"creator3",email:"creator3@example.test",name:"Creator Three"},
+ staff:{id:"staff",email:"staff@example.test",name:"Staff Member"}
+};
+for(const a of Object.values(accounts))db.sqlite.prepare("INSERT INTO users(id,email,display_name,status,role) VALUES (?,?,?,'ACTIVE','USER')").run(a.id,a.email,a.name);
+db.sqlite.prepare("INSERT INTO staff_role_assignments(user_id) VALUES (?)").run(accounts.staff.id);
+const project="earn-center-test";
+const tokenFor=a=>{
+ const payload=Buffer.from(JSON.stringify({aud:project,iss:"https://securetoken.google.com/"+project,sub:a.id})).toString("base64url");
+ return "header."+payload+".signature";
+};
+const tokenMap=new Map(Object.values(accounts).map(a=>[tokenFor(a),a]));
+const originalFetch=globalThis.fetch;
+globalThis.fetch=async (url,options={})=>{
+ if(String(url).includes("identitytoolkit.googleapis.com")){
+  const body=JSON.parse(options.body||"{}"),account=tokenMap.get(body.idToken);
+  return new Response(JSON.stringify({users:account?[{localId:account.id,email:account.email,emailVerified:true}]:[]}),{status:account?200:400,headers:{"Content-Type":"application/json"}});
+ }
+ return originalFetch(url,options);
+};
+const env={AIR_SNATCHER_DB:db,FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"test-key",OWNER_EMAIL:accounts.advertiser.email};
+async function call(account,path,method="GET",body){
+ const request=new Request("https://air-snatcher.test/api/earn/"+path,{method,headers:{Authorization:"Bearer "+tokenFor(account),"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const response=await onRequest({request,env});
+ const data=await response.json();
+ return {status:response.status,data};
+}
+const campaignId="11111111-1111-4111-8111-111111111111";
+const app1="22222222-2222-4222-8222-222222222222";
+const app2="33333333-3333-4333-8333-333333333333";
+const app3="44444444-4444-4444-8444-444444444444";
+let checks=0;
+const ok=(condition,message)=>{assert.ok(condition,message);checks++;console.log("PASS "+message)};
+
+try{
+ let r=await call(accounts.advertiser,"mine");
+ ok(r.status===200&&r.data.wallet.balance===10,"first Earn Center access grants the configured one-time 10-coin signup bonus");
+ r=await call(accounts.advertiser,"campaigns","POST",{title:"Review our creator video",brand_name:"Test Brand",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Review the video structure, clarity, pacing and thumbnail. Submit a detailed written review with actionable improvements.",target_url:"https://example.com/video",reward_coins:2,slots:2});
+ ok(r.status===201&&r.data.budget_held===4,"campaign creation atomically holds the full creator budget");
+ ok(db.sqlite.prepare("SELECT balance,held_balance FROM coin_wallets WHERE user_id='advertiser'").get().balance===6&&db.sqlite.prepare("SELECT held_balance FROM coin_wallets WHERE user_id='advertiser'").get().held_balance===4,"escrow updates available and held wallet balances");
+ const id1=r.data.campaign_id;
+ r=await call(accounts.creator1,"campaigns");
+ ok(r.status===200&&r.data.campaigns.length===1,"another user can discover the published earning task");
+ r=await call(accounts.creator1,"campaigns/"+id1+"/accept","POST",{});
+ ok(r.status===201&&r.data.status==="ACCEPTED","creator can accept an open campaign");
+ const accepted=db.sqlite.prepare("SELECT id FROM earn_applications WHERE campaign_id=? AND creator_id='creator1'").get(id1);
+ const aid1=accepted.id;
+ r=await call(accounts.advertiser,"campaigns/"+id1+"/pause","POST",{});
+ ok(r.status===200&&r.data.status==="PAUSED","campaign owner can pause new applications");
+ r=await call(accounts.creator2,"campaigns/"+id1+"/accept","POST",{});
+ ok(r.status===409,"paused campaign rejects new creator acceptances");
+ r=await call(accounts.creator1,"applications/"+aid1+"/submit","POST",{proof_url:"https://example.com/proof-one",proof_note:"Completed the review and listed actionable improvements."});
+ ok(r.status===200&&r.data.status==="SUBMITTED","already accepted creator can submit proof while campaign is paused");
+ r=await call(accounts.advertiser,"admin/overview");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CREATOR_ACCEPTED"&&n.actor_email===accounts.creator1.email),"Primary Owner overview identifies the creator who accepted a campaign");
+ ok(r.data.notifications.some(n=>n.event_type==="PROOF_SUBMITTED"&&n.actor_email===accounts.creator1.email),"Primary Owner overview identifies the creator who submitted proof");
+ r=await call(accounts.advertiser,"admin/notifications/read","POST",{all:true});
+ ok(r.status===200&&r.data.marked_read>=2,"Primary Owner can mark global Earn Center notifications as read");
+ r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"REJECTED",review_note:"Please add a clearer breakdown of the thumbnail feedback."});
+ ok(r.status===200&&r.data.status==="REJECTED","campaign owner can request changes with a review note");
+ r=await call(accounts.creator1,"applications/"+aid1+"/submit","POST",{proof_url:"https://example.com/proof-one-revised",proof_note:"Revised with a detailed thumbnail breakdown."});
+ ok(r.status===200,"creator can resubmit after changes are requested");
+ r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"APPROVED",review_note:"Approved"});
+ ok(r.status===200&&r.data.reward_coins===2,"campaign owner can approve submitted work and release the promised reward");
+ const creatorWallet=db.sqlite.prepare("SELECT balance,total_earned FROM coin_wallets WHERE user_id='creator1'").get();
+ const advertiserWallet=db.sqlite.prepare("SELECT balance,held_balance,total_spent FROM coin_wallets WHERE user_id='advertiser'").get();
+ ok(creatorWallet.balance===12&&creatorWallet.total_earned===12,"approved reward credits creator wallet and total earned exactly once");
+ ok(advertiserWallet.held_balance===2&&advertiserWallet.total_spent===2,"approval reduces escrow and records advertiser spend");
+ r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"APPROVED"});
+ ok(r.status===409&&db.sqlite.prepare("SELECT COUNT(*) AS n FROM earn_payouts WHERE application_id=?").get(aid1).n===1,"repeat approval is rejected and cannot duplicate a payout");
+ r=await call(accounts.advertiser,"campaigns/"+id1+"/resume","POST",{});
+ ok(r.status===200&&r.data.status==="OPEN","campaign owner can resume a paused campaign");
+ r=await call(accounts.creator2,"campaigns/"+id1+"/accept","POST",{});
+ ok(r.status===201,"another creator can accept an available slot after resume");
+ const aid2=db.sqlite.prepare("SELECT id FROM earn_applications WHERE campaign_id=? AND creator_id='creator2'").get(id1).id;
+ r=await call(accounts.advertiser,"campaigns/"+id1+"/close","POST",{});
+ ok(r.status===409,"campaign cannot close while a creator has accepted unresolved work");
+ r=await call(accounts.creator2,"applications/"+aid2+"/submit","POST",{proof_url:"https://example.com/proof-two",proof_note:"Completed the creator research task."});
+ ok(r.status===200,"second creator can submit proof");
+ r=await call(accounts.advertiser,"applications/"+aid2+"/review","PATCH",{status:"REJECTED",review_note:"Please add more sources."});
+ ok(r.status===200,"owner can reject second submission and release the slot");
+ r=await call(accounts.advertiser,"campaigns/"+id1+"/close","POST",{});
+ ok(r.status===200&&r.data.refunded_coins===2,"closing resolved campaign refunds unused escrow");
+ const finalWallet=db.sqlite.prepare("SELECT balance,held_balance,total_spent FROM coin_wallets WHERE user_id='advertiser'").get();
+ ok(finalWallet.balance===8&&finalWallet.held_balance===0&&finalWallet.total_spent===2,"refund restores available balance without erasing the actual paid spend");
+ r=await call(accounts.advertiser,"campaigns","POST",{title:"Buy watch time",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Pay creators to watch this video for two hours and increase channel watch time artificially.",reward_coins:1,slots:1});
+ ok(r.status===400,"server blocks paid watch-time and artificial engagement campaigns");
+ r=await call(accounts.advertiser,"campaigns","POST",{title:"Impossible date test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2026-02-30"});
+ ok(r.status===400,"server rejects impossible calendar dates");
+ r=await call(accounts.staff,"campaigns");
+ ok(r.status===403,"staff and management accounts cannot use User earning actions");
+ r=await call(accounts.creator1,"admin/overview");
+ ok(r.status===403,"ordinary users cannot access Primary Owner global oversight");
+ r=await call(accounts.advertiser,"campaigns","POST",{title:"Insufficient budget test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with specific, actionable recommendations.",reward_coins:100,slots:2});
+ ok(r.status===409,"campaign creation refuses insufficient available wallet balance");
+ r=await call(accounts.creator3,"notifications");
+ ok(r.status===200&&r.data.notifications.length===0,"notification inbox is private to each user account");
+ console.log("Earn Center isolated D1 integration tests passed: "+checks+" assertions.");
+}catch(e){console.error(e);process.exitCode=1}
+finally{globalThis.fetch=originalFetch;db.sqlite.close()}
