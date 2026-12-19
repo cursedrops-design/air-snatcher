@@ -120,7 +120,6 @@ try{
  r=await call(accounts.advertiser,"applications/"+aid2+"/review","PATCH",{status:"REJECTED",review_note:"Please add more sources."});
  ok(r.status===200,"owner can reject second submission and release the slot");
  r=await call(accounts.advertiser,"campaigns/"+id1+"/close","POST",{});
- console.log("CLOSE REFUND DEBUG",r,db.sqlite.prepare("SELECT budget_total,budget_spent,status FROM earn_campaigns WHERE id=?").get(id1),db.sqlite.prepare("SELECT balance,held_balance,total_spent FROM coin_wallets WHERE user_id='advertiser'").get());
  ok(r.status===200&&r.data.refunded_coins===2,"closing resolved campaign refunds unused escrow");
  r=await call(accounts.advertiser,"notifications");
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CAMPAIGN_CLOSED"),"campaign owner receives the refund and closure notification");
