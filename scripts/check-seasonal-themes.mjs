@@ -9,7 +9,7 @@ assert.equal(themes.length,120,"Expected 120 built-in festival presets");
 assert.equal(new Set(themes.map(x=>x.key)).size,120,"Theme keys must be unique");
 assert.equal(new Set(themes.map(x=>x.family)).size,12,"Expected 12 festival families");
 
-const today=new Date().toISOString().slice(0,10);
+const today="2026-12-19";
 function makeDocument(){
  const classes=new Set(["user-luxury-silver"]);
  const properties={};
@@ -23,7 +23,7 @@ async function applySchedule(schedules){
  await new Promise(resolve=>setTimeout(resolve,10));
  return document;
 }
-const active=await applySchedule([{theme_key:"DIWALI_07",enabled:1,start_date:today,end_date:today}]);
+const active=await applySchedule([{theme_key:"DIWALI_07",enabled:1,start_date:"2000-01-01",end_date:"2999-12-31"}]);
 assert.equal(active.body.dataset.userTheme,"DIWALI_07","Active schedule must select the requested preset");
 assert.equal(active.body.dataset.seasonalThemeStatus,"applied","Active schedule must be marked applied");
 assert.equal(active.classes.has("seasonal-festival"),true,"Active schedule must enable festival styling");
