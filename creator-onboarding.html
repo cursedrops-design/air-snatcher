@@ -11,4 +11,6 @@ async function load(){const state=await api("onboarding");const v=await api("ver
 $("verificationForm").addEventListener("submit",async e=>{e.preventDefault();if(busy)return;busy=true;const b=$("complete");b.disabled=true;b.textContent="Submitting…";try{const body=Object.fromEntries(new FormData(e.currentTarget));await api("verification",{method:"POST",body:JSON.stringify(body)});setNotice("Submitted successfully. Your Creator Hub will unlock after Primary Super Admin approval.");$("verificationForm").classList.add("hidden");await load()}catch(error){setNotice(error.message);busy=false;b.disabled=false;b.textContent="Complete Verification"}});
 
 try{const c=await fetch("/api/config").then(r=>r.json());if(!c.firebase?.apiKey)throw Error("Sign-in is unavailable.");auth=getAuth(initializeApp(c.firebase));onAuthStateChanged(auth,u=>{if(!u){location.replace("/login.html");return}load().catch(e=>setNotice(e.message))})}catch(e){setNotice(e.message)}
-</script></body></html>
+</script>
+<script type="module">import{mountAiCreatorForCurrentUser}from"/ai-assistant-widget.js";mountAiCreatorForCurrentUser();</script>
+</body></html>
