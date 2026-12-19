@@ -47,6 +47,7 @@ async function login(browser,email,password,role){
 
 async function mockedWorkspace(browser,role){
  const ctx=await browser.newContext({viewport:{width:1440,height:900}});
+ await ctx.route("https://invalid.example/**",route=>route.abort());
  await ctx.addInitScript(r=>localStorage.setItem("e2eNextRole",r),role);
  await ctx.route("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js",route=>route.fulfill({status:200,headers:{"access-control-allow-origin":"*"},contentType:"application/javascript",body:"export function initializeApp(config){return {config}}"}));
  const authModule=[
