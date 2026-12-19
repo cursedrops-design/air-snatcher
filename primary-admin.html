@@ -206,22 +206,30 @@ function renderSeasonalSchedules(rows){
  const box=$("seasonalScheduleRows");
  if(!rows.length){box.innerHTML='<div class="rounded-xl border p-4 text-sm muted">No festival schedules yet. User Panel will use Luxury Silver until you add a schedule.</div>';return;}
  const catalog=window.AIR_SNATCHER_SEASONAL_THEMES||[];
- const legacy=[["SANTA","Santa Festival"],["KITE","Kite Festival"],["HOLI","Holi Festival"],["DIWALI","Diwali Festival"],["EID","Eid Celebration"],["NEW_YEAR","New Year Celebration"]].map(x=>({key:x[0],label:x[1],family:"Classic"}));
- const grouped=[...legacy,...catalog];
- const selected=grouped.some(x=>x.key===rows[0]?.theme_key);
- box.innerHTML=rows.map((x,i)=>{const options=grouped.map(v=>'<option value="'+v.key+'" '+(x.theme_key===v.key?'selected':'')+'>'+v.label+'</option>').join("");const theme=catalog.find(v=>v.key===x.theme_key);return '<div class="rounded-xl border p-4 grid md:grid-cols-4 gap-3 items-end" data-season-row="'+i+'"><label>Festival style <select data-season-theme>'+options+'</select><span class="block text-xs muted mt-1">120 built-in looks · grouped by festival</span></label><label>Start date<input type="date" data-season-start value="'+(x.start_date||'')+'"></label><label>End date<input type="date" data-season-end value="'+(x.end_date||'')+'"></label><div class="flex items-center justify-between gap-3"><label class="flex items-center gap-2"><input type="checkbox" data-season-enabled '+(Number(x.enabled)===0?'':'checked')+' style="width:18px;height:18px">Enabled</label><button type="button" class="border" data-season-remove="'+i+'">Remove</button></div><div class="md:col-span-4 flex items-center gap-3 rounded-xl p-3" style="background:'+(theme?.soft||'#f1f5f9')+';border:1px solid '+(theme?.glow||'#cbd5e1')+'"><span class="w-8 h-8 rounded-full" style="background:linear-gradient(135deg,'+(theme?.accent||'#94a3b8')+','+(theme?.accent2||'#64748b')+')"></span><span class="text-xs font-semibold">'+(theme?.label||"Classic festival palette")+'</span><span class="text-xs muted">Luxury Silver surfaces stay unchanged</span></div></div>'}).join("");
+ const families=[...new Map(catalog.map(x=>[x.key.replace(/_\\d{2}$/,""),x.family])).entries()];
+ const legacyMap={SANTA:"CHRISTMAS_01",KITE:"KITE_FESTIVAL_01",HOLI:"HOLI_01",DIWALI:"DIWALI_01",EID:"EID_01",NEW_YEAR:"NEW_YEAR_01"};
+ box.innerHTML=rows.map((x,i)=>{
+  const key=legacyMap[x.theme_key]||x.theme_key||"CHRISTMAS_01";
+  const selected=catalog.find(v=>v.key===key)||catalog[0];
+  const familyKey=selected.key.replace(/_\\d{2}$/,"");
+  const familyOptions=families.map(([k,label])=>'<option value="'+k+'" '+(familyKey===k?'selected':'')+'>'+label+'</option>').join("");
+  const styleNumber=selected.number||1;
+  const styleOptions=Array.from({length:10},(_,n)=>'<option value="'+String(n+1).padStart(2,"0")+'" '+(styleNumber===n+1?'selected':'')+'>Style '+String(n+1).padStart(2,"0")+'</option>').join("");
+  return '<div class="rounded-xl border p-4 grid md:grid-cols-4 gap-3 items-end" data-season-row="'+i+'"><label>Festival <select data-season-family>'+familyOptions+'</select></label><label>Design variation <select data-season-style>'+styleOptions+'</select><span class="block text-xs muted mt-1">10 styles in each festival · 120 total</span></label><label>Start date<input type="date" data-season-start value="'+(x.start_date||'')+'"></label><label>End date<input type="date" data-season-end value="'+(x.end_date||'')+'"></label><div class="md:col-span-4 flex flex-wrap items-center justify-between gap-3"><div class="flex items-center gap-3 rounded-xl p-3" style="background:'+selected.soft+';border:1px solid '+selected.glow+'"><span class="w-8 h-8 rounded-full" style="background:linear-gradient(135deg,'+selected.accent+','+selected.accent2+')"></span><span class="text-xs font-semibold">'+selected.label+'</span><span class="text-xs muted">Luxury Silver base preserved</span></div><div class="flex items-center gap-3"><label class="flex items-center gap-2"><input type="checkbox" data-season-enabled '+(Number(x.enabled)===0?'':'checked')+' style="width:18px;height:18px">Enabled</label><button type="button" class="border" data-season-remove="'+i+'">Remove</button></div></div></div>';
+ }).join("");
 }
 async function loadSeasonalThemeSettings(){
  try{const d=await api("primary-admin/seasonal-theme");renderSeasonalSchedules(d.schedules||[]);$("seasonalThemeNotice").textContent="Saved seasonal schedule loaded."}
  catch(e){$("seasonalThemeNotice").textContent=e.message}
 }
-function readSeasonalSchedulesFromUI(){return [...$("seasonalScheduleRows").querySelectorAll("[data-season-row]")].map(row=>({theme_key:row.querySelector("[data-season-theme]").value,start_date:row.querySelector("[data-season-start]").value,end_date:row.querySelector("[data-season-end]").value,enabled:row.querySelector("[data-season-enabled]").checked}))}
-$("seasonalScheduleAdd")?.addEventListener("click",()=>{renderSeasonalSchedules([...readSeasonalSchedulesFromUI(),{theme_key:"SANTA",enabled:true,start_date:"",end_date:""}])});
+function readSeasonalSchedulesFromUI(){return [...$("seasonalScheduleRows").querySelectorAll("[data-season-row]")].map(row=>({theme_key:row.querySelector("[data-season-family]").value+"_"+row.querySelector("[data-season-style]").value,start_date:row.querySelector("[data-season-start]").value,end_date:row.querySelector("[data-season-end]").value,enabled:row.querySelector("[data-season-enabled]").checked}))}
+$("seasonalScheduleAdd")?.addEventListener("click",()=>{renderSeasonalSchedules([...readSeasonalSchedulesFromUI(),{theme_key:"CHRISTMAS_01",enabled:true,start_date:"",end_date:""}])});
 $("seasonalScheduleRows")?.addEventListener("click",e=>{const b=e.target.closest("[data-season-remove]");if(!b)return;const i=Number(b.dataset.seasonRemove);renderSeasonalSchedules(readSeasonalSchedulesFromUI().filter((_,n)=>n!==i))});
+$("seasonalScheduleRows")?.addEventListener("change",e=>{if(e.target.matches("[data-season-family],[data-season-style]"))renderSeasonalSchedules(readSeasonalSchedulesFromUI())});
 $("seasonalThemeSave")?.addEventListener("click",async()=>{
  const b=$("seasonalThemeSave"),n=$("seasonalThemeNotice");b.disabled=true;n.textContent="Saving schedule…";
  try{
-  const schedules=[...$("seasonalScheduleRows").querySelectorAll("[data-season-row]")].map(row=>({theme_key:row.querySelector("[data-season-theme]").value,start_date:row.querySelector("[data-season-start]").value,end_date:row.querySelector("[data-season-end]").value,enabled:row.querySelector("[data-season-enabled]").checked}));
+  const schedules=readSeasonalSchedulesFromUI();
   const d=await api("primary-admin/seasonal-theme",{method:"PUT",body:JSON.stringify({schedules})});renderSeasonalSchedules(d.schedules||[]);n.textContent="Saved. User Panel will switch festivals automatically by the dates you set.";
  }catch(x){n.textContent=x.message}finally{b.disabled=false}
 });
