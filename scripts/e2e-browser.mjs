@@ -1,0 +1,41 @@
+import { chromium } from "playwright";
+const base=(process.env.E2E_BASE_URL||"https://air-snatcher.pages.dev").replace(/\/+$/,"");
+const failures=[],results=[];
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const check=(ok,label)=>{(ok?results:failures).push((ok?"PASS ":"FAIL ")+label)};
+async function visit(page,path){const r=await page.goto(base+path,{waitUntil:"domcontentloaded",timeout:45000});await page.waitForLoadState("networkidle",{timeout:10000}).catch(()=>{});return r}
+async function login(browser,email,password,role){
+ const ctx=await browser.newContext({viewport:{width:1440,height:900}}),p=await ctx.newPage(),errors=[];
+ p.on("pageerror",e=>errors.push(e.message));await visit(p,"/login.html");
+ await p.locator("#email").fill(email);await p.locator("#password").fill(password);
+ if(await p.locator("#policyAccept").count())await p.locator("#policyAccept").check();
+ await p.locator("#submitBtn").click();await p.waitForURL(/(dashboard|primary-admin|admin|connect-accounts|creator-onboarding)\.html/,{timeout:60000}).catch(()=>{});await wait(2500);
+ const path=new URL(p.url()).pathname;
+ check(role==="user"?path.endsWith("/dashboard.html"):path.endsWith("/primary-admin.html"),role+" test login reaches expected workspace (got "+path+")");
+ check(!errors.length,role+" workspace has no uncaught JS errors"+(errors.length?": "+errors.join(" | "):""));
+ if(role==="user"&&path.endsWith("/dashboard.html")){
+  const links=p.locator('aside nav a.navlink[href^="#"]'),n=await links.count();check(n>=10,"User sidebar has 10+ workspace routes");
+  for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href");await a.click();await wait(120);check(new URL(p.url()).hash===h,"User route "+h+" responds");}
+  await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"User workspace fits 390px viewport");
+ }
+ if(role==="owner"&&path.endsWith("/primary-admin.html")){
+  const links=p.locator(".owner-nav-wrap a.owner-nav[href^='#']"),n=await links.count();check(n>=15,"Primary Owner sidebar has 15+ workspace routes");
+  for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href");await a.click();await wait(120);const t=p.locator(h);check(await t.count()>0&&await t.isVisible(),"Owner route "+h+" opens its dedicated workspace");}
+  await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Primary Owner workspace fits 390px viewport");
+ }
+ await ctx.close();
+}
+const browser=await chromium.launch({headless:true});
+try{
+ for(const v of [{name:"desktop",width:1440,height:900},{name:"mobile",width:390,height:844}]){
+  const ctx=await browser.newContext({viewport:{width:v.width,height:v.height}}),p=await ctx.newPage(),errors=[],server=[];
+  p.on("pageerror",e=>errors.push(e.message));p.on("response",r=>{if(r.url().startsWith(base)&&r.status()>=500)server.push(r.status()+" "+r.url())});
+  for(const path of ["/","/login.html","/terms.html","/privacy-policy.html","/about.html","/contact.html","/marketplace.html","/creator.html"]){try{const r=await visit(p,path);check(r&&r.status()<400,v.name+" "+path+" HTTP success")}catch(e){check(false,v.name+" "+path+" navigation: "+e.message)}}
+  await visit(p,"/login.html");check(await p.locator("#authForm").count()===1,v.name+" sign-in form renders");check(await p.locator("#email").isVisible()&&await p.locator("#password").isVisible(),v.name+" sign-in fields visible");check(await p.locator("#forgotBtn").isVisible(),v.name+" forgot-password control visible");
+  check(!errors.length,v.name+" public pages have no uncaught JS errors"+(errors.length?": "+errors.join(" | "):""));check(!server.length,v.name+" public pages have no same-origin 5xx"+(server.length?": "+server.join(" | "):""));await ctx.close();
+ }
+ for(const path of ["/dashboard.html","/primary-admin.html"]){const ctx=await browser.newContext(),p=await ctx.newPage();await visit(p,path);await wait(2200);const got=new URL(p.url()).pathname;check(got.endsWith("/login.html")||got===path,"Protected route "+path+" handles anonymous session (got "+got+")");await ctx.close()}
+ if(process.env.E2E_USER_EMAIL&&process.env.E2E_USER_PASSWORD)await login(browser,process.env.E2E_USER_EMAIL,process.env.E2E_USER_PASSWORD,"user");else results.push("SKIP authenticated User journeys: configure E2E_USER_EMAIL and E2E_USER_PASSWORD GitHub Actions secrets");
+ if(process.env.E2E_OWNER_EMAIL&&process.env.E2E_OWNER_PASSWORD)await login(browser,process.env.E2E_OWNER_EMAIL,process.env.E2E_OWNER_PASSWORD,"owner");else results.push("SKIP authenticated Primary Owner journeys: configure E2E_OWNER_EMAIL and E2E_OWNER_PASSWORD GitHub Actions secrets");
+}finally{await browser.close()}
+for(const x of results)console.log(x);for(const x of failures)console.error(x);if(failures.length)process.exit(1);console.log("AIR SNATCHER browser E2E completed.");
