@@ -11,7 +11,7 @@
    const payload=await response.json();
    const schedules=Array.isArray(payload.schedules)?payload.schedules:[];
    const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
-   const active=schedules.filter(item=>(item.enabled===1||item.enabled==="1"||item.enabled===true||item.enabled==="true")&&isValidDate(item.start_date)&&isValidDate(item.end_date)&&today>=item.start_date&&today<=item.end_date).sort((a,b)=>String(a.start_date).localeCompare(String(b.start_date)))[0];
+   const active=schedules.filter(item=>Number(item.enabled)===1&&String(item.start_date||"")<=today&&String(item.end_date||"")>=today).sort((a,b)=>String(a.start_date).localeCompare(String(b.start_date)))[0];
    const key=active?(LEGACY[String(active.theme_key||"")]||String(active.theme_key||"")):"LUXURY_SILVER";
    const catalog=window.AIR_SNATCHER_SEASONAL_THEMES||[];
    const theme=catalog.find(item=>item.key===key);
