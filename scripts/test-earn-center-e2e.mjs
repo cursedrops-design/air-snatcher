@@ -127,6 +127,13 @@ try{
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="SUBMISSION_REJECTED"),"creator receives a distinct final-rejection notification");
  r=await call(accounts.creator2,"applications/"+aid2+"/submit","POST",{proof_url:"https://example.com/late-resubmit"});
  ok(r.status===409,"a finally rejected creator cannot resubmit into an already released campaign slot");
+ r=await call(accounts.creator3,"campaigns/"+id1+"/accept","POST",{});
+ ok(r.status===201,"a released creator slot becomes available to another user");
+ const aid3=db.sqlite.prepare("SELECT id FROM earn_applications WHERE campaign_id=? AND creator_id='creator3'").get(id1).id;
+ r=await call(accounts.creator3,"applications/"+aid3+"/withdraw","POST",{});
+ ok(r.status===200&&r.data.slot_released===true,"creator can withdraw an unsubmitted assignment and release its slot");
+ r=await call(accounts.advertiser,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CREATOR_WITHDREW"),"campaign owner receives a creator-withdrew notification");
  r=await call(accounts.advertiser,"campaigns/"+id1+"/close","POST",{});
  ok(r.status===200&&r.data.refunded_coins===2,"closing resolved campaign refunds unused escrow");
  r=await call(accounts.creator3,"campaigns/"+id1+"/accept","POST",{});
