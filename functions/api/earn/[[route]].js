@@ -39,10 +39,11 @@ async function handleRequest({request,env}){
    if(!u||u.status!=="ACTIVE")return json({error:"Active account required."},403);
    const staff=await db.prepare("SELECT 1 FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();
    const owner=await db.prepare("SELECT 1 FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+   const configuredPrimary=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(x=>String(x||"").toLowerCase().trim()).includes(who.email);
    const url=new URL(request.url),route=url.pathname.replace(/^\/api\/earn\/?/,"").replace(/\/$/,"");
    if(route==="admin/overview"&&request.method==="GET"){
     const configured=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(x=>String(x||"").toLowerCase().trim());
-    const primary=configured.includes(who.email)||!!owner;
+    const primary=configuredPrimary||!!owner;
     if(!primary)return json({error:"Primary Super Admin access required."},403);
     const [campaigns,submissions]=await Promise.all([
      db.prepare("SELECT c.*,u.email AS owner_email,u.display_name AS owner_name FROM earn_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all(),
@@ -50,7 +51,7 @@ async function handleRequest({request,env}){
     ]);
     return json({campaigns:campaigns.results||[],submissions:submissions.results||[]});
    }
-   if(u.role!=="USER"||staff||owner)return json({error:"Management accounts cannot perform User earning actions."},403);
+   if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Management accounts cannot perform User earning actions."},403);
    await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(who.id).run();
    const bonusRow=await db.prepare("SELECT signup_bonus FROM reward_settings WHERE id=1").first(),bonus=Math.max(0,Math.min(100000,Number(bonusRow?.signup_bonus??10)));
    if(bonus>0){const prior=await db.prepare("SELECT id FROM coin_transactions WHERE user_id=? AND transaction_type='SIGNUP_BONUS'").bind(who.id).first();if(!prior){const bonusId=id();await db.batch([
