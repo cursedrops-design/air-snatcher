@@ -100,6 +100,8 @@ try{
  ok(r.status===200&&r.data.status==="ACCEPTED"&&db.sqlite.prepare("SELECT status FROM earn_applications WHERE id=?").get(aid1).status==="ACCEPTED","change requests keep the creator assignment and budget slot reserved");
  r=await call(accounts.creator1,"notifications");
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CHANGES_REQUESTED"),"creator receives the change-request notification");
+ r=await call(accounts.primary,"admin/overview");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CHANGES_REQUESTED"&&n.actor_email===accounts.advertiser.email),"Owner audit feed identifies the campaign owner as the actor for change requests");
  r=await call(accounts.creator1,"applications/"+aid1+"/submit","POST",{proof_url:"https://example.com/proof-one-revised",proof_note:"Revised with a detailed thumbnail breakdown."});
  ok(r.status===200,"creator can resubmit after changes are requested");
  r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"APPROVED",review_note:"Approved"});
@@ -134,6 +136,8 @@ try{
  ok(r.status===200&&r.data.slot_released===true,"creator can withdraw an unsubmitted assignment and release its slot");
  r=await call(accounts.advertiser,"notifications");
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CREATOR_WITHDREW"),"campaign owner receives a creator-withdrew notification");
+ r=await call(accounts.primary,"admin/overview");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CREATOR_WITHDREW"&&n.actor_email===accounts.creator3.email),"Owner audit feed identifies the creator as the actor for withdrawals");
  r=await call(accounts.advertiser,"campaigns/"+id1+"/close","POST",{});
  ok(r.status===200&&r.data.refunded_coins===2,"closing resolved campaign refunds unused escrow");
  r=await call(accounts.creator3,"campaigns/"+id1+"/accept","POST",{});
