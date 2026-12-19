@@ -91,6 +91,7 @@ async function mockedWorkspace(browser,role){
   check(n>=11,"Simulated User workspace renders 11+ internal routes");
   for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),key=(h||"").slice(1);if(!titles[key])continue;await a.click();await wait(160);const active=await a.getAttribute("aria-current"),heading=(await p.locator("main>header h1").textContent().catch(()=>"")).trim();check(active==="page"&&heading===titles[key],"Simulated User section "+h+" opens independently (heading: "+heading+")");}
   await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Simulated User workspace fits 390px viewport");
+  await p.setViewportSize({width:1440,height:900});await visit(p,"/primary-admin.html");await wait(900);const ownerGate=await p.locator("#loginPanel").isVisible().catch(()=>false),ownerPanel=await p.locator("#adminPanel").isVisible().catch(()=>false);check(ownerGate&&!ownerPanel,"User role is denied entry to the Primary Owner workspace");
  }else{
   await visit(p,"/primary-admin.html");
   await p.waitForFunction(()=>{const el=document.querySelector("#loginPanel");return !!el&&!el.classList.contains("hidden")},{timeout:30000});
@@ -101,6 +102,7 @@ async function mockedWorkspace(browser,role){
   check(n>=17,"Simulated Primary Owner workspace renders 17+ internal routes");
   for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),target=h?p.locator(h):p.locator("__missing__");check(!hrefs.has(h),"Simulated Owner route is unique: "+h);hrefs.add(h);await a.click();await wait(160);check(await target.count()>0&&await target.isVisible(),"Simulated Owner section "+h+" opens independently");}
   await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Simulated Primary Owner workspace fits 390px viewport");
+  await p.setViewportSize({width:1440,height:900});await visit(p,"/dashboard.html");await p.waitForURL(/primary-admin(?:\.html)?(?:$|[?#])/, {timeout:30000});check(new URL(p.url()).pathname.endsWith("/primary-admin")||new URL(p.url()).pathname.endsWith("/primary-admin.html"),"Primary Owner role is routed away from the ordinary User dashboard");
  }
  check(!errors.length,"Simulated "+(role==="owner"?"Primary Owner":"User")+" workspace has no uncaught JS errors"+(errors.length?": "+errors.join(" | "):""));
  await ctx.close();
