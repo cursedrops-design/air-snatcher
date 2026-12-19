@@ -77,7 +77,7 @@ function render(data){
  $("count").textContent=data.connected_count+" connected account"+(Number(data.connected_count)===1?"":"s")+" across "+PROVIDERS.length+" platforms";
  const continueButton=$("continue");
  continueButton.disabled=false;
- async function proceedToWorkspace(button){const skipButton=$("skip"),continueBtn=$("continue");skipButton.disabled=true;continueBtn.disabled=true;const original=button.textContent;button.textContent="Saving…";try{await api("/api/social-auth/skip",{method:"POST",body:JSON.stringify({})});button.textContent="Opening workspace…";location.assign("/dashboard.html")}catch(e){button.textContent=original;skipButton.disabled=false;continueBtn.disabled=false;notice("Could not save your setup choice: "+e.message+". Please try again.")}}
+ async function proceedToWorkspace(button){const skipButton=$("skip"),continueBtn=$("continue");skipButton.disabled=true;continueBtn.disabled=true;const original=button.textContent;button.textContent="Saving…";try{await api("/api/social-auth/skip",{method:"POST",body:JSON.stringify({})});button.textContent="Opening verification step…";location.assign("/creator-onboarding.html")}catch(e){button.textContent=original;skipButton.disabled=false;continueBtn.disabled=false;notice("Could not save your setup choice: "+e.message+". Please try again.")}}
  continueButton.onclick=()=>proceedToWorkspace(continueButton);$("skip").onclick=()=>proceedToWorkspace($("skip"));
 }
 function showBlueskyForm(group,p){
@@ -128,7 +128,7 @@ async function refresh(){
  if(d.privileged){location.replace("/primary-admin.html");return}
  if(!d.policy_accepted){location.replace("/login.html");return}
  const manage=new URLSearchParams(location.search).get("manage")==="1";
- if((Number(d.connected_count)>0||d.onboarding_skipped)&&!manage){location.replace("/dashboard.html");return}
+ if((Number(d.connected_count)>0||d.onboarding_skipped)&&!manage){const onboarding=await api("/api/rewards/onboarding");location.replace(onboarding.completed?"/dashboard.html":"/creator-onboarding.html");return}
  render(d);
 }
 try{const c=await fetch("/api/config").then(r=>r.json());if(!c.firebase?.apiKey)throw Error("Sign-in is unavailable.");auth=getAuth(initializeApp(c.firebase));onAuthStateChanged(auth,u=>{if(!u){location.replace("/login.html");return}refresh().catch(e=>notice(e.message))});}catch(e){notice(e.message)}
