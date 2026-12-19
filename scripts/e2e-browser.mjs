@@ -48,7 +48,7 @@ async function login(browser,email,password,role){
 async function mockedWorkspace(browser,role){
  const ctx=await browser.newContext({viewport:{width:1440,height:900}});
  await ctx.addInitScript(r=>localStorage.setItem("e2eNextRole",r),role);
- await ctx.route("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js",route=>route.fulfill({contentType:"application/javascript",body:"export function initializeApp(config){return {config}}"}));
+ await ctx.route("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js",route=>route.fulfill({status:200,headers:{"access-control-allow-origin":"*"},contentType:"application/javascript",body:"export function initializeApp(config){return {config}}"}));
  const authModule=[
   "const listeners=[];",
   'const makeUser=role=>({uid:"e2e-"+role,email:role==="owner"?"qa-owner@example.test":"qa-user@example.test",emailVerified:true,displayName:"QA "+role,async getIdToken(){return "e2e-token"},async reload(){}});',
@@ -70,7 +70,7 @@ async function mockedWorkspace(browser,role){
   "export const EmailAuthProvider={credential(){return {}}};",
   "export class GoogleAuthProvider{}"
  ].join("\n");
- await ctx.route("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js",route=>route.fulfill({contentType:"application/javascript",body:authModule}));
+ await ctx.route("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js",route=>route.fulfill({status:200,headers:{"access-control-allow-origin":"*"},contentType:"application/javascript",body:authModule}));
  await ctx.route("**/api/**",async route=>{
   const url=new URL(route.request().url()),path=url.pathname;
   const user=role==="owner"?{id:"e2e-owner",email:"qa-owner@example.test",display_name:"QA Owner",username:"qa_owner",role:"PRIMARY_SUPER_ADMIN",status:"ACTIVE",is_primary_super_admin:true,staff_permissions:[]}:{id:"e2e-user",email:"qa-user@example.test",display_name:"QA User",username:"qa_user",role:"USER",status:"ACTIVE",plan_key:"FREE",plan_tier:"FREE",is_primary_super_admin:false};
