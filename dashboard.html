@@ -237,13 +237,13 @@ function showWorkspacePage(page,keepCampaignWorkspace=false){
  const pagePanels={
   campaigns:[$("campaignManagementPanel"),document.querySelector(".workspace-flow")],
   contentPlanner:[$("campaignContentPlannerPanel")],
-  publishing:[$("multiAccountPublishPanel"),$("postLibraryPanel"),$("facebookPublishPanel"),$("blueskyPublishPanel"),$("youtubePublishPanel"),$("mastodonPublishPanel"),$("instagramPublishPanel"),$("twitchInsightsPanel")],
+  publishing:[$("multiAccountPublishPanel"),$("postLibraryPanel"),$("blueskyPublishPanel"),$("youtubePublishPanel"),$("mastodonPublishPanel")],
   schedule:[$("scheduledPublishingPanel")],
   analytics:[$("campaignAnalyticsPanel"),$("socialPublishingAnalyticsPanel"),$("advancedAnalytics")],
   reports:[$("campaignReportPanel")],
   publishingHistory:[$("socialPublishingHistoryPanel"),$("socialAccountStatusPanel")]
  };
- Object.values(pagePanels).flat().filter(Boolean).forEach(el=>el.classList.add("hidden"));
+ Object.values(pagePanels).flat().concat(["facebookPublishPanel","instagramPublishPanel","twitchInsightsPanel"].map(id=>$(id))).filter(Boolean).forEach(el=>el.classList.add("hidden"));
  [campaignShell,$("taskPanel"),$("campaignCreatePanel"),...overviewParts,...accountParts,...planParts,...supportParts].filter(Boolean).forEach(el=>el.classList.add("hidden"));
  const navLinks=[...document.querySelectorAll("aside nav .navlink[href^='#']")];
  navLinks.forEach(link=>{const active=link.getAttribute("href")==="#"+page;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current")});
