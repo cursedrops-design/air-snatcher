@@ -204,13 +204,17 @@ export async function onRequest(context){
  if(request.method==="GET"&&route==="youtube/latest"){
   const raw=url.searchParams.get("url")||"";
   let channelUrl;try{channelUrl=new URL(raw)}catch{return json({error:"Enter a valid YouTube channel URL."},400)}
-  const host=channelUrl.hostname.toLowerCase().replace(/^www\./,"");
-  if(!["youtube.com","m.youtube.com"].includes(host)||channelUrl.protocol!=="https:")return json({error:"Only HTTPS YouTube channel URLs are supported."},400);
-  let channelId=channelUrl.pathname.match(/^\/channel\/(UC[a-zA-Z0-9_-]{20,})/)?.[1]||null;
+  const host=channelUrl.hostname.toLowerCase();
+  const channelPath=channelUrl.pathname.replace(/\/+$/,"");
+  const validChannelPath=/^\/channel\/UC[a-zA-Z0-9_-]{20,}$/.test(channelPath)||/^\/@[A-Za-z0-9._-]{3,30}$/.test(channelPath)||/^\/(?:c|user)\/[A-Za-z0-9._-]{1,100}$/.test(channelPath);
+  if(!["youtube.com","www.youtube.com","m.youtube.com"].includes(host)||channelUrl.protocol!=="https:"||channelUrl.port||channelUrl.username||channelUrl.password||channelUrl.search||channelUrl.hash||!validChannelPath)return json({error:"Enter a valid HTTPS YouTube channel URL (channel ID, @handle, /c/ or /user/ URL)."},400);
+  let channelId=channelPath.match(/^\/channel\/(UC[a-zA-Z0-9_-]{20,})$/)?.[1]||null;
   if(!channelId){
-   const page=await fetch(channelUrl.href,{headers:{"User-Agent":"Mozilla/5.0 (compatible; AirSnatcher/1.0)","Accept":"text/html"},redirect:"follow"});
-   if(!page.ok)return json({error:"YouTube channel page could not be opened. Try its /channel/UC… URL."},502);
+   let page;
+   try{page=await fetch(channelUrl.href,{headers:{"User-Agent":"Mozilla/5.0 (compatible; AirSnatcher/1.0)","Accept":"text/html"},redirect:"manual",signal:AbortSignal.timeout(10000)});}catch{return json({error:"YouTube channel lookup timed out. Please try again."},504);}
+   if(!page.ok||page.status>=300&&page.status<400)return json({error:"YouTube could not open this channel URL without redirecting. Paste its /channel/UC… URL instead."},502);
    const html=await page.text();
+   if(html.length>3000000)return json({error:"YouTube returned an unexpectedly large channel page. Paste its /channel/UC… URL instead."},502);
    channelId=html.match(/"channelId"\s*:\s*"(UC[a-zA-Z0-9_-]{20,})"/)?.[1]||html.match(/"externalId"\s*:\s*"(UC[a-zA-Z0-9_-]{20,})"/)?.[1]||html.match(/<meta itemprop="channelId" content="(UC[a-zA-Z0-9_-]{20,})"/)?.[1]||null;
   }
   if(!channelId)return json({error:"Could not identify this channel. Paste its full YouTube channel URL (/channel/UC…)."},422);
