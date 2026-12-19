@@ -6,25 +6,50 @@ const check=(ok,label)=>{(ok?results:failures).push((ok?"PASS ":"FAIL ")+label)}
 async function visit(page,path){const r=await page.goto(base+path,{waitUntil:"domcontentloaded",timeout:45000});await page.waitForLoadState("networkidle",{timeout:10000}).catch(()=>{});return r}
 async function login(browser,email,password,role){
  const ctx=await browser.newContext({viewport:{width:1440,height:900}}),p=await ctx.newPage(),errors=[];
- p.on("pageerror",e=>errors.push(e.message));await visit(p,"/login.html");
- await p.locator("#email").fill(email);await p.locator("#password").fill(password);
- if(await p.locator("#policyAccept").count())await p.locator("#policyAccept").check();
- await p.locator("#submitBtn").click();await p.waitForURL(/(dashboard|primary-admin|admin|connect-accounts|creator-onboarding)\.html/,{timeout:60000}).catch(()=>{});await wait(2500);
- const path=new URL(p.url()).pathname;
- check(role==="user"?path.endsWith("/dashboard.html"):path.endsWith("/primary-admin.html"),role+" test login reaches expected workspace (got "+path+")");
+ p.on("pageerror",e=>errors.push(e.message));
+ if(role==="owner"){
+  await visit(p,"/primary-admin.html");
+  await p.waitForFunction(()=>{const el=document.querySelector("#loginPanel");return !!el&&!el.classList.contains("hidden")}, {timeout:20000}).catch(()=>{});
+  const form=p.locator("#loginForm");
+  await form.locator('[name="email"]').fill(email);
+  await form.locator('[name="password"]').fill(password);
+  await form.locator('button[type="submit"],button:not([type])').first().click();
+  await p.waitForFunction(()=>{const el=document.querySelector("#adminPanel");return !!el&&!el.classList.contains("hidden")}, {timeout:60000}).catch(()=>{});
+  const visible=await p.locator("#adminPanel").isVisible().catch(()=>false);
+  check(visible,"Primary Owner credentials open the authenticated owner workspace");
+  if(visible){
+   const links=p.locator(".owner-nav-wrap a.owner-nav[href^='#']"),n=await links.count();
+   check(n>=15,"Primary Owner sidebar has 15+ workspace routes");
+   const hrefs=new Set();
+   for(let i=0;i<n;i++){
+    const a=links.nth(i),h=await a.getAttribute("href"),target=h?p.locator(h):p.locator("__missing__");
+    check(!hrefs.has(h),"Owner route is unique: "+h);hrefs.add(h);
+    await a.click();await wait(180);
+    check(await target.count()>0&&await target.isVisible(),"Owner route "+h+" opens its dedicated workspace");
+   }
+   await p.setViewportSize({width:390,height:844});await wait(250);
+   check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Primary Owner workspace fits 390px viewport");
+  }
+ }else{
+  await visit(p,"/login.html");
+  await p.locator("#email").fill(email);await p.locator("#password").fill(password);
+  if(await p.locator("#policyAccept").count())await p.locator("#policyAccept").check();
+  await p.locator("#submitBtn").click();
+  await p.waitForURL(/(dashboard|primary-admin|admin|connect-accounts|creator-onboarding)(\.html)?/, {timeout:60000}).catch(()=>{});
+  await wait(2500);
+  const path=new URL(p.url()).pathname;
+  check(path.endsWith("/dashboard.html"),"User credentials reach expected dashboard (got "+path+")");
+  if(path.endsWith("/dashboard.html")){
+   const links=p.locator('aside nav a.navlink[href^="#"]'),n=await links.count();check(n>=10,"User sidebar has 10+ workspace routes");
+   const hrefs=new Set();
+   for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),target=h?p.locator(h):p.locator("__missing__");check(!hrefs.has(h),"User route is unique: "+h);hrefs.add(h);await a.click();await wait(150);check(await target.count()>0&&await target.isVisible(),"User route "+h+" opens its dedicated workspace");}
+   await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"User workspace fits 390px viewport");
+  }
+ }
  check(!errors.length,role+" workspace has no uncaught JS errors"+(errors.length?": "+errors.join(" | "):""));
- if(role==="user"&&path.endsWith("/dashboard.html")){
-  const links=p.locator('aside nav a.navlink[href^="#"]'),n=await links.count();check(n>=10,"User sidebar has 10+ workspace routes");
-  for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href");await a.click();await wait(120);check(new URL(p.url()).hash===h,"User route "+h+" responds");}
-  await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"User workspace fits 390px viewport");
- }
- if(role==="owner"&&path.endsWith("/primary-admin.html")){
-  const links=p.locator(".owner-nav-wrap a.owner-nav[href^='#']"),n=await links.count();check(n>=15,"Primary Owner sidebar has 15+ workspace routes");
-  for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href");await a.click();await wait(120);const t=p.locator(h);check(await t.count()>0&&await t.isVisible(),"Owner route "+h+" opens its dedicated workspace");}
-  await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Primary Owner workspace fits 390px viewport");
- }
  await ctx.close();
 }
+
 const browser=await chromium.launch({headless:true});
 try{
  for(const v of [{name:"desktop",width:1440,height:900},{name:"mobile",width:390,height:844}]){
