@@ -44,7 +44,10 @@ async function schema(db){
  "CREATE INDEX IF NOT EXISTS idx_creator_collaboration_recipient ON creator_collaboration_requests(recipient_id,status,created_at DESC)",
  "CREATE INDEX IF NOT EXISTS idx_creator_collaboration_sender ON creator_collaboration_requests(sender_id,status,created_at DESC)",
  "CREATE TABLE IF NOT EXISTS creator_collaboration_messages (id TEXT PRIMARY KEY,collaboration_id TEXT NOT NULL REFERENCES creator_collaboration_requests(id) ON DELETE CASCADE,sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,message TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
- "CREATE INDEX IF NOT EXISTS idx_creator_collaboration_messages_thread ON creator_collaboration_messages(collaboration_id,created_at ASC)"
+ "CREATE INDEX IF NOT EXISTS idx_creator_collaboration_messages_thread ON creator_collaboration_messages(collaboration_id,created_at ASC)",
+ "CREATE TABLE IF NOT EXISTS creator_roadmap_progress (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,task_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','COMPLETED','REJECTED')),proof_url TEXT NOT NULL DEFAULT '',proof_note TEXT NOT NULL DEFAULT '',coins_awarded INTEGER NOT NULL DEFAULT 0,verified_by TEXT,verified_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,task_key))",
+ "CREATE INDEX IF NOT EXISTS idx_creator_roadmap_review ON creator_roadmap_progress(status,created_at DESC)",
+ "CREATE TABLE IF NOT EXISTS creator_onboarding_status (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,completed_at TEXT,skipped INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
  ];
  for(const sql of statements)await db.prepare(sql).run();
  try{await db.prepare("ALTER TABLE creator_profiles ADD COLUMN show_social_accounts INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
@@ -116,6 +119,45 @@ async function notifyCreator(db,userId,title,message,category="UPDATE"){
  ]);
 }
 
+
+const ROADMAP_TASKS=[
+ {key:"portfolio_complete",level:1,level_name:"Starter",title:"Complete your Creator Portfolio",description:"Add a headline, bio and public portfolio URL so brands can understand your creator identity.",coins:20,mode:"AUTO"},
+ {key:"social_links_2",level:1,level_name:"Starter",title:"Add at least 2 public social profile links",description:"Save two different public social profile links in My accounts.",coins:15,mode:"AUTO"},
+ {key:"verification_request",level:1,level_name:"Starter",title:"Submit Creator Verification request",description:"Send a public profile or portfolio link for Primary Super Admin review.",coins:25,mode:"AUTO"},
+ {key:"follow_youtube",level:2,level_name:"Community Engagement",title:"Follow Air Snatcher on YouTube",description:"Follow the official Air Snatcher YouTube channel and submit a public proof link.",coins:15,mode:"MANUAL",platform:"YouTube"},
+ {key:"follow_x",level:2,level_name:"Community Engagement",title:"Follow Air Snatcher on X",description:"Follow the official Air Snatcher X account and submit a public proof link.",coins:15,mode:"MANUAL",platform:"X"},
+ {key:"follow_instagram",level:2,level_name:"Community Engagement",title:"Follow Air Snatcher on Instagram",description:"Follow the official Air Snatcher Instagram account and submit a public proof link.",coins:15,mode:"MANUAL",platform:"Instagram"},
+ {key:"follow_facebook",level:2,level_name:"Community Engagement",title:"Follow Air Snatcher on Facebook",description:"Follow the official Air Snatcher Facebook page and submit a public proof link.",coins:15,mode:"MANUAL",platform:"Facebook"},
+ {key:"share_x",level:2,level_name:"Community Engagement",title:"Share your portfolio on X",description:"Publish your public Air Snatcher portfolio link on X and submit the public post URL.",coins:30,mode:"MANUAL",platform:"X"},
+ {key:"share_instagram",level:2,level_name:"Community Engagement",title:"Share your portfolio on Instagram",description:"Share your public Air Snatcher portfolio link on Instagram and submit proof.",coins:30,mode:"MANUAL",platform:"Instagram"},
+ {key:"share_facebook",level:2,level_name:"Community Engagement",title:"Share your portfolio on Facebook",description:"Share your public Air Snatcher portfolio link on Facebook and submit the public post URL.",coins:30,mode:"MANUAL",platform:"Facebook"},
+ {key:"first_collaboration",level:3,level_name:"Network & Collab",title:"Send your first Creator Collaboration invite",description:"Send your first invitation from Creator Hub → Collaborations.",coins:20,mode:"AUTO"},
+ {key:"five_community_tasks",level:3,level_name:"Network & Collab",title:"Complete 5 community promotion tasks",description:"Earn five approved task submissions. Your bonus is added automatically.",coins:50,mode:"AUTO"}
+];
+async function awardRoadmap(db,userId,taskKey,verifiedBy="SYSTEM"){
+ const task=ROADMAP_TASKS.find(x=>x.key===taskKey);if(!task)return false;
+ await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(userId).run();
+ const tx=id(),ref="roadmap:"+taskKey;
+ const result=await db.batch([
+  db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'ROADMAP_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE user_id=? AND reference_id=?)").bind(tx,userId,task.coins,task.coins,ref,"Creator Growth Roadmap · "+task.title,userId,userId,ref),
+  db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS (SELECT 1 FROM coin_transactions WHERE id=?)").bind(task.coins,task.coins,userId,tx),
+  db.prepare("INSERT INTO creator_roadmap_progress(user_id,task_key,status,coins_awarded,verified_by,verified_at,updated_at) VALUES (?,?,'COMPLETED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(user_id,task_key) DO UPDATE SET status='COMPLETED',coins_awarded=excluded.coins_awarded,verified_by=excluded.verified_by,verified_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE creator_roadmap_progress.status<>'COMPLETED'").bind(userId,taskKey,task.coins,verifiedBy)
+ ]);
+ return true;
+}
+async function syncRoadmapAuto(db,userId){
+ const p=await db.prepare("SELECT headline,bio,portfolio_url FROM creator_profiles WHERE user_id=?").bind(userId).first();
+ if(p&&String(p.headline||"").trim().length>=3&&String(p.bio||"").trim().length>=20&&String(p.portfolio_url||"").startsWith("https://"))await awardRoadmap(db,userId,"portfolio_complete");
+ const links=await db.prepare("SELECT COUNT(DISTINCT lower(platform)) AS total FROM (SELECT platform FROM reward_social_accounts WHERE user_id=? UNION ALL SELECT provider AS platform FROM social_accounts WHERE user_id=?)").bind(userId,userId).first();
+ if(Number(links?.total||0)>=2)await awardRoadmap(db,userId,"social_links_2");
+ const ver=await db.prepare("SELECT id FROM creator_verification_requests WHERE user_id=? LIMIT 1").bind(userId).first();
+ if(ver)await awardRoadmap(db,userId,"verification_request");
+ const collab=await db.prepare("SELECT id FROM creator_collaboration_requests WHERE sender_id=? LIMIT 1").bind(userId).first();
+ if(collab)await awardRoadmap(db,userId,"first_collaboration");
+ const tasks=await db.prepare("SELECT COUNT(*) AS total FROM reward_submissions WHERE user_id=? AND status='VALID'").bind(userId).first();
+ if(Number(tasks?.total||0)>=5)await awardRoadmap(db,userId,"five_community_tasks");
+}
+
 export async function onRequest({request,env}){
  const url=new URL(request.url),rawRoute=url.pathname.replace(/^\/api\/rewards\/?/,"").replace(/\/$/,""),ownerRoute=rawRoute.startsWith("owner/"),route=ownerRoute?rawRoute.replace(/^owner\//,"admin/"):rawRoute;
  try{
@@ -130,6 +172,54 @@ export async function onRequest({request,env}){
   if(isManagementRoute&&!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
   if(!isManagementRoute&&(isPrimaryOwner||staffRecord))return json({error:"Owner and staff accounts cannot use the creator rewards workspace."},403);
   const user=await ensureUser(db,who);
+  if(route==="onboarding"&&request.method==="GET"){
+   await db.prepare("INSERT OR IGNORE INTO creator_onboarding_status(user_id) VALUES (?)").bind(user.id).run();
+   const row=await db.prepare("SELECT completed_at,skipped FROM creator_onboarding_status WHERE user_id=?").bind(user.id).first();
+   const profile=await db.prepare("SELECT verification_status FROM creator_profiles WHERE user_id=?").bind(user.id).first();
+   return json({completed:!!row?.completed_at,skipped:Number(row?.skipped||0)===1,verification_status:profile?.verification_status||"UNVERIFIED"});
+  }
+  if(route==="onboarding"&&request.method==="POST"){
+   const body=await request.json().catch(()=>null);
+   await db.prepare("INSERT INTO creator_onboarding_status(user_id,completed_at,skipped,updated_at) VALUES (?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET completed_at=CURRENT_TIMESTAMP,skipped=excluded.skipped,updated_at=CURRENT_TIMESTAMP").bind(user.id,body?.skipped===true?1:0).run();
+   return json({success:true,completed:true,skipped:body?.skipped===true});
+  }
+  if(route==="roadmap"&&request.method==="GET"){
+   await syncRoadmapAuto(db,user.id);
+   const rows=await db.prepare("SELECT task_key,status,proof_url,proof_note,coins_awarded,created_at,verified_at FROM creator_roadmap_progress WHERE user_id=?").bind(user.id).all();
+   const progress=new Map((rows.results||[]).map(x=>[x.task_key,x]));
+   const tasks=ROADMAP_TASKS.map(t=>({...t,progress:progress.get(t.key)||null,status:progress.get(t.key)?.status||"AVAILABLE"}));
+   return json({tasks,completed:tasks.filter(t=>t.status==="COMPLETED").length,total:tasks.length,earned:tasks.filter(t=>t.status==="COMPLETED").reduce((n,t)=>n+t.coins,0)});
+  }
+  if(route==="roadmap"&&request.method==="POST"){
+   const body=await request.json().catch(()=>null),taskKey=safeText(body?.task_key,60),task=ROADMAP_TASKS.find(x=>x.key===taskKey);
+   if(!task||task.mode!=="MANUAL")return json({error:"This roadmap milestone is completed automatically from your account activity."},400);
+   const proofUrl=safeText(body?.proof_url,500),proofNote=safeText(body?.proof_note,500);
+   let proof;try{proof=new URL(proofUrl)}catch{return json({error:"Submit a valid public HTTPS proof URL."},400)}
+   if(proof.protocol!=="https:"||proof.username||proof.password||!proof.hostname.includes(".")||proofUrl.length>500)return json({error:"Proof must be a public HTTPS link."},400);
+   const old=await db.prepare("SELECT status FROM creator_roadmap_progress WHERE user_id=? AND task_key=?").bind(user.id,taskKey).first();
+   if(old?.status==="COMPLETED")return json({error:"This milestone has already been rewarded."},409);
+   if(old?.status==="PENDING")return json({error:"Your proof is already awaiting Primary Super Admin review."},409);
+   await db.prepare("INSERT INTO creator_roadmap_progress(user_id,task_key,status,proof_url,proof_note) VALUES (?,?,'PENDING',?,?) ON CONFLICT(user_id,task_key) DO UPDATE SET status='PENDING',proof_url=excluded.proof_url,proof_note=excluded.proof_note,updated_at=CURRENT_TIMESTAMP").bind(user.id,taskKey,proofUrl,proofNote).run();
+   const owners=await db.prepare("SELECT user_id FROM primary_admins WHERE status='ACTIVE'").all();
+   for(const owner of owners.results||[])await notifyCreator(db,owner.user_id,"Creator Roadmap proof needs review",(user.display_name||"A creator")+" submitted proof for "+task.title+".","IMPORTANT");
+   return json({success:true,status:"PENDING"});
+  }
+  if(route==="admin/roadmap"&&request.method==="GET"){
+   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   const rows=await db.prepare("SELECT p.user_id,p.task_key,p.status,p.proof_url,p.proof_note,p.created_at,u.email,u.display_name FROM creator_roadmap_progress p JOIN users u ON u.id=p.user_id WHERE p.status='PENDING' ORDER BY p.created_at ASC LIMIT 300").all();
+   return json({submissions:rows.results||[],tasks:ROADMAP_TASKS});
+  }
+  const roadmapReview=route.match(/^admin\/roadmap\/([a-f0-9-]{36})\/([a-z0-9_]+)$/i);
+  if(roadmapReview&&request.method==="PUT"){
+   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   const body=await request.json().catch(()=>null),status=safeText(body?.status,20).toUpperCase(),targetId=roadmapReview[1],taskKey=roadmapReview[2];
+   if(!["COMPLETED","REJECTED"].includes(status))return json({error:"Choose COMPLETED or REJECTED."},400);
+   const row=await db.prepare("SELECT user_id,status FROM creator_roadmap_progress WHERE user_id=? AND task_key=?").bind(targetId,taskKey).first();
+   if(!row||row.status!=="PENDING")return json({error:"Pending roadmap proof was not found."},404);
+   if(status==="COMPLETED")await awardRoadmap(db,targetId,taskKey,who.id);
+   else await db.prepare("UPDATE creator_roadmap_progress SET status='REJECTED',verified_by=?,verified_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND task_key=? AND status='PENDING'").bind(who.id,targetId,taskKey).run();
+   return json({success:true,status});
+  }
   if(route==="portfolio"&&request.method==="GET"){
    await db.prepare("INSERT OR IGNORE INTO creator_profiles(user_id) VALUES (?)").bind(user.id).run();
    const [profile,earned,completed,accounts]=await Promise.all([
@@ -183,6 +273,7 @@ export async function onRequest({request,env}){
     db.prepare("INSERT INTO creator_verification_requests(id,user_id,proof_url,message) VALUES (?,?,?,?)").bind(requestId,user.id,proofUrl,message),
     db.prepare("INSERT INTO creator_profiles(user_id,verification_status) VALUES (?,'PENDING') ON CONFLICT(user_id) DO UPDATE SET verification_status='PENDING',updated_at=CURRENT_TIMESTAMP").bind(user.id)
    ]);
+   await awardRoadmap(db,user.id,"verification_request");
    const owners=await db.prepare("SELECT user_id FROM primary_admins WHERE status='ACTIVE'").all();
    for(const owner of owners.results||[])await notifyCreator(db,owner.user_id,"Creator verification needs review",(user.display_name||"A creator")+" submitted a verification request. Open the Primary Super Admin Creator Verification workspace to review the proof.","IMPORTANT");
    return json({success:true,request_id:requestId,status:"PENDING"},201);
@@ -204,6 +295,7 @@ export async function onRequest({request,env}){
    const duplicate=await db.prepare("SELECT id FROM creator_collaboration_requests WHERE sender_id=? AND recipient_id=? AND status='PENDING' LIMIT 1").bind(user.id,recipientId).first();
    if(duplicate)return json({error:"A collaboration request to this creator is already pending."},409);
    const requestId=id();await db.prepare("INSERT INTO creator_collaboration_requests(id,sender_id,recipient_id,title,message) VALUES (?,?,?,?,?)").bind(requestId,user.id,recipientId,title,message).run();
+   await awardRoadmap(db,user.id,"first_collaboration");
    await notifyCreator(db,recipientId,"New creator collaboration invitation",(user.display_name||"A creator")+" invited you to collaborate: "+title,"UPDATE");
    return json({success:true,id:requestId,status:"PENDING"},201);
   }
