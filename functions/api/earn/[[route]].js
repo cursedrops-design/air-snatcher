@@ -28,6 +28,7 @@ async function schema(db){
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_earn_payout_transaction ON coin_transactions(reference_id) WHERE transaction_type='EARN_TASK_REWARD'"
  ];
  for(const q of sql)await db.prepare(q).run();
+ await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
 }
 function validHttps(v){try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password&&u.hostname.includes(".")&&!u.hostname.endsWith(".local")&&!u.hostname.endsWith(".internal")}catch{return false}}
 async function handleRequest({request,env}){
