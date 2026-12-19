@@ -11,6 +11,7 @@ async function ensureSchema(db){
  try{await db.prepare("ALTER TABLE users ADD COLUMN plan_key TEXT NOT NULL DEFAULT 'FREE'").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_campaigns (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',description TEXT NOT NULL,platforms_json TEXT NOT NULL DEFAULT '[]',deliverables_json TEXT NOT NULL DEFAULT '[]',compensation_type TEXT NOT NULL DEFAULT 'PAID',compensation_amount REAL NOT NULL DEFAULT 0,currency TEXT NOT NULL DEFAULT 'USD',slots INTEGER NOT NULL DEFAULT 1,deadline TEXT,requirements TEXT NOT NULL DEFAULT '',vip_only INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','PAUSED','CLOSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  try{await db.prepare("ALTER TABLE marketplace_campaigns ADD COLUMN vip_only INTEGER NOT NULL DEFAULT 0").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
+ try{await db.prepare("ALTER TABLE marketplace_campaigns ADD COLUMN image_url TEXT NOT NULL DEFAULT ''").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_status_created ON marketplace_campaigns(status,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_owner ON marketplace_campaigns(owner_id,created_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_applications (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES marketplace_campaigns(id) ON DELETE CASCADE,creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,pitch TEXT NOT NULL DEFAULT '',profile_url TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'APPLIED' CHECK(status IN ('APPLIED','SHORTLISTED','ACCEPTED','DECLINED','COMPLETED')),review_note TEXT NOT NULL DEFAULT '',reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(campaign_id,creator_id))").run();
@@ -99,7 +100,8 @@ export async function onRequest({request,env}){
   }
   if(route==="campaigns"&&request.method==="POST"){
    const b=await request.json().catch(()=>null);if(!b||typeof b!=="object")return json({error:"A valid campaign form is required."},400);
-   const title=text(b.title,120),brand=text(b.brand_name||user.display_name||user.email.split("@")[0],100),description=text(b.description,5000),requirements=text(b.requirements,3000);
+   const title=text(b.title,120),brand=text(b.brand_name||user.display_name||user.email.split("@")[0],100),description=text(b.description,5000),requirements=text(b.requirements,3000),imageUrl=text(b.image_url,1000);
+   if(imageUrl&&!validHttps(imageUrl))return json({error:"Campaign image must be a public HTTPS image URL."},400);
    const ps=Array.isArray(b.platforms)?[...new Set(b.platforms.map(x=>text(x,30)))]:[],ds=Array.isArray(b.deliverables)?[...new Set(b.deliverables.map(x=>text(x,80)))]:[];
    const type=["PAID","GIFTED","COMMISSION","NEGOTIABLE"].includes(b.compensation_type)?b.compensation_type:"PAID";
    const amount=Number(b.compensation_amount||0),slots=Number(b.slots||1),currency=text(b.currency||"USD",3).toUpperCase(),deadline=b.deadline?text(b.deadline,10):null,vipOnly=b.vip_only===true||b.vip_only==="true"?1:0;
@@ -111,7 +113,7 @@ export async function onRequest({request,env}){
    if(title.length<4||description.length<20||!ps.length||ps.some(p=>!platforms.has(p))||!ds.length||ds.some(d=>d.length<2)||!Number.isFinite(amount)||amount<0||amount>10000000||(type==="PAID"&&amount<=0)||!Number.isInteger(slots)||slots<1||slots>10000||!/^[A-Z]{3}$/.test(currency))return json({error:"Please complete the title, description, platforms, deliverables, compensation and creator slots correctly."},400);
    if(deadline&&!validDate(deadline))return json({error:"Choose a real calendar date for the application deadline."},400);
    const cid=id();
-   await db.prepare("INSERT INTO marketplace_campaigns (id,owner_id,title,brand_name,description,platforms_json,deliverables_json,compensation_type,compensation_amount,currency,slots,deadline,requirements,vip_only,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN')").bind(cid,user.id,title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements,vipOnly).run();
+   await db.prepare("INSERT INTO marketplace_campaigns (id,owner_id,title,brand_name,description,platforms_json,deliverables_json,compensation_type,compensation_amount,currency,slots,deadline,requirements,vip_only,image_url,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'OPEN')").bind(cid,user.id,title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements,vipOnly,imageUrl).run();
    const row=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first();
    return json({campaign:safeCampaign(row)},201);
   }
@@ -120,7 +122,8 @@ export async function onRequest({request,env}){
    const cid=campaignMatch[1],b=await request.json().catch(()=>({}));
    const current=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=? AND owner_id=?").bind(cid,user.id).first();if(!current)return json({error:"Campaign not found in your workspace."},404);
    const status=statuses.has(b.status)?b.status:current.status;
-   const title=b.title===undefined?current.title:text(b.title,120),brand=b.brand_name===undefined?current.brand_name:text(b.brand_name,100),description=b.description===undefined?current.description:text(b.description,5000),requirements=b.requirements===undefined?current.requirements:text(b.requirements,3000);
+   const title=b.title===undefined?current.title:text(b.title,120),brand=b.brand_name===undefined?current.brand_name:text(b.brand_name,100),description=b.description===undefined?current.description:text(b.description,5000),requirements=b.requirements===undefined?current.requirements:text(b.requirements,3000),imageUrl=b.image_url===undefined?String(current.image_url||""):text(b.image_url,1000);
+   if(imageUrl&&!validHttps(imageUrl))return json({error:"Campaign image must be a public HTTPS image URL."},400);
    const ps=b.platforms===undefined?JSON.parse(current.platforms_json||"[]"):(Array.isArray(b.platforms)?[...new Set(b.platforms.map(x=>text(x,30)))]:[]);
    const ds=b.deliverables===undefined?JSON.parse(current.deliverables_json||"[]"):(Array.isArray(b.deliverables)?[...new Set(b.deliverables.map(x=>text(x,80)))]:[]);
    const type=b.compensation_type===undefined?current.compensation_type:(["PAID","GIFTED","COMMISSION","NEGOTIABLE"].includes(b.compensation_type)?b.compensation_type:"");
@@ -133,7 +136,7 @@ export async function onRequest({request,env}){
    if(slots<Number(accepted?.n||0))return json({error:"Creator slots cannot be lower than the number of creators already accepted."},409);
    const plan=String(user.plan_key||"FREE").toUpperCase(),slotCap=Number(planLimits.creator_slots??2);
    if(slots>slotCap)return json({error:"Your "+plan+" plan allows up to "+slotCap+" creator slots per campaign. Upgrade to increase this limit.",code:"VIP_CREATOR_SLOT_LIMIT",upgrade_required:true,limit:slotCap},403);
-   await db.prepare("UPDATE marketplace_campaigns SET title=?,brand_name=?,description=?,platforms_json=?,deliverables_json=?,compensation_type=?,compensation_amount=?,currency=?,slots=?,deadline=?,requirements=?,vip_only=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements,vipOnly,status,cid,user.id).run();
+   await db.prepare("UPDATE marketplace_campaigns SET title=?,brand_name=?,description=?,platforms_json=?,deliverables_json=?,compensation_type=?,compensation_amount=?,currency=?,slots=?,deadline=?,requirements=?,vip_only=?,image_url=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements,vipOnly,imageUrl,status,cid,user.id).run();
    return json({campaign:safeCampaign(await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first())});
   }
   const applyMatch=route.match(/^campaigns\/([a-f0-9-]+)\/apply$/i);
