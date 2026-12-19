@@ -113,10 +113,12 @@ function safeDestination(platform,value){
  return (hosts[platform]||[]).some(h=>host===h||host.endsWith("."+h));
 }
 async function vipCoinMultiplier(db,userId){
- const row=await db.prepare("SELECT u.plan_key,e.plan_key AS entitlement_key,e.status,e.expires_at,p.limits_json FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=CASE WHEN e.status='ACTIVE' AND (e.expires_at IS NULL OR e.expires_at>CURRENT_TIMESTAMP) THEN e.plan_key ELSE u.plan_key END WHERE u.id=?").bind(userId).first();
- if(row?.status==="ACTIVE"&&row.expires_at&&Date.parse(row.expires_at)<=Date.now()){await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(userId).run();await db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(userId).run();}
- let limits={};try{limits=JSON.parse(row?.limits_json||"{}")}catch{}
- const key=String(row?.status==="ACTIVE"&&(!row.expires_at||Date.parse(row.expires_at)>Date.now())?row.entitlement_key:row?.plan_key||"FREE").toUpperCase(),fallback={PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5};
+ const row=await db.prepare("SELECT u.plan_key,e.plan_key AS entitlement_key,e.status,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id WHERE u.id=?").bind(userId).first();
+ const active=!!row&&row.status==="ACTIVE"&&(!row.expires_at||Date.parse(row.expires_at)>Date.now());
+ let key=String(active?row.entitlement_key:row?.plan_key||"FREE").toUpperCase();
+ if(row?.status==="ACTIVE"&&!active){await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(userId).run();await db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(userId).run();key="FREE";}
+ let limits={};try{const catalog=await db.prepare("SELECT limits_json FROM plan_catalog WHERE plan_key=?").bind(key).first();limits=JSON.parse(catalog?.limits_json||"{}")}catch{}
+ const fallback={PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5};
  return Math.max(1,Math.min(10,Number(limits.coin_multiplier??fallback[key]??1)));
 }
 async function wallet(db,userId){
