@@ -119,6 +119,17 @@ async function handleRequest({request,env}){
    await notify(db,campaign.owner_id,"CREATOR_ACCEPTED","A creator accepted your task","A creator has accepted one of the available campaign slots.",aid);
    return json({success:true,application_id:aid,status:"ACCEPTED"},201);
   }
+  const withdraw=route.match(/^applications\/([a-f0-9-]{36})\/withdraw$/i);
+  if(withdraw&&request.method==="POST"){
+   const app=await db.prepare("SELECT a.id,a.status,a.creator_id,c.owner_id,c.title FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(withdraw[1]).first();
+   if(!app||app.creator_id!==who.id)return json({error:"Task assignment not found in your account."},404);
+   if(app.status!=="ACCEPTED")return json({error:"Only an accepted task that has not been submitted can be withdrawn."},409);
+   const reason="Creator withdrew from this task before submitting work. The campaign slot has been released.";
+   const result=await db.prepare("UPDATE earn_applications SET status='REJECTED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND creator_id=? AND status='ACCEPTED'").bind(reason,app.id,who.id).run();
+   if(!(result.meta?.changes>0))return json({error:"Task status changed. Refresh and try again."},409);
+   await notify(db,app.owner_id,"CREATOR_WITHDREW","Creator withdrew from a task",app.title+": "+reason,app.id);
+   return json({success:true,status:"REJECTED",slot_released:true});
+  }
   const submit=route.match(/^applications\/([a-f0-9-]{36})\/submit$/i);
   if(submit&&request.method==="POST"){
    const b=await request.json().catch(()=>null)||{},proof=txt(b.proof_url,1000),note=txt(b.proof_note,1500);
