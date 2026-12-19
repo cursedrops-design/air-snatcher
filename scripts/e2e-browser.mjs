@@ -85,7 +85,7 @@ async function mockedWorkspace(browser,role){
  if(role==="user"){
   await visit(p,"/login.html");await p.locator("#email").fill("qa-user@example.test");await p.locator("#password").fill("qa-password-123");
   await p.locator("#policyAccept").check();await p.locator("#submitBtn").click();
-  await p.waitForURL(/dashboard(?:\\.html)?(?:$|[?#])/, {timeout:60000});
+  await p.waitForURL(/dashboard(?:\.html)?(?:$|[?#])/, {timeout:60000});
   await p.waitForFunction(()=>{const el=document.querySelector("#workspace");return !!el&&!el.classList.contains("hidden")},{timeout:60000});
   const links=p.locator('aside nav a.navlink[href^="#"]'),n=await links.count(),titles={overview:"Overview",campaigns:"Campaign management",contentPlanner:"Content planner",publishing:"Publishing studio",schedule:"Publishing schedule",analytics:"Analytics",reports:"Reports",publishingHistory:"Publishing history",plans:"VIP Plans",account:"Account settings",supportCentre:"Support / Help Centre"};
   check(n>=11,"Simulated User workspace renders 11+ internal routes");
