@@ -50,7 +50,7 @@ const onboarding=read("creator-onboarding.html");
 const privacy=read("privacy-policy.html");
 const terms=read("terms.html");
 const homepage=read("index.html");
-assert(!/\\bcoins?\\b|\\brewards?\\b|signup bonus|sign up bonus|earn coins/i.test(homepage)&&/campaign/i.test(homepage)&&/brand/i.test(homepage),"Public homepage must present the B2B campaign marketplace without coin or signup-reward marketing.");
+assert(!/\bcoins?\b|\brewards?\b|signup bonus|sign up bonus|earn coins/i.test(homepage)&&/campaign/i.test(homepage)&&/brand/i.test(homepage),"Public homepage must present the B2B campaign marketplace without coin or signup-reward marketing.");
 const userWorkspaceRoutes=[...dashboard.matchAll(/<a class="navlink[^"]*" href="#([^"]+)"/g)].map(m=>m[1]);
 assert(userWorkspaceRoutes.length===11&&new Set(userWorkspaceRoutes).size===11,"User workspace must expose 11 unique section routes.");
 for(const route of userWorkspaceRoutes)assert(dashboard.includes(route+":[")||dashboard.includes('if(page==="'+route+'")'),"User workspace route must have a dedicated page definition: "+route);
