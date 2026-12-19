@@ -1039,7 +1039,6 @@ function renderVipMembershipBadges(){
 async function loadVipMembershipStatus(){
  try{const d=await api("/api/membership-enquiries");vipMembershipState={request:d.request||null,active_plan:d.active_plan||null};renderVipMembershipBadges()}catch(error){console.warn("VIP membership status unavailable:",error.message)}
 }
-async function showVipDetails(key){const p=vipPlanInfo[key];if(!p)return;vipSelectedKey=key;$("vipModalTitle").textContent=p.name;$("vipModalContent").innerHTML="<p><strong>"+esc(p.price)+"</strong></p><p>"+esc(p.intro)+"</p><p><strong>"+esc(p.limits)+"</strong></p><ul>"+p.items.map(x=>"<li>"+esc(x)+"</li>").join("")+"</ul>";$("vipModalSelect").textContent=key==="FREE"?"Close":"Continue to Checkout";$("vipModalSelect").classList.toggle("hidden",key==="FREE");vipModal.classList.remove("hidden")}
 async function selectVipPlan(key){
  const p=vipPlanInfo[key];if(!p)return;if(key==="FREE"){vipModal?.classList.add("hidden");return;}vipSelectedKey=key;
  try{const d=await api("/api/membership-payment-settings");vipPaymentSettings=d.settings||{}}catch(error){vipPaymentSettings={};}
