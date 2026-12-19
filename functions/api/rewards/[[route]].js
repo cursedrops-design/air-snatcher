@@ -146,7 +146,7 @@ async function awardRoadmap(db,userId,taskKey,verifiedBy="SYSTEM"){
 async function syncRoadmapAuto(db,userId){
  const p=await db.prepare("SELECT headline,bio,portfolio_url FROM creator_profiles WHERE user_id=?").bind(userId).first();
  if(p&&String(p.headline||"").trim().length>=3&&String(p.bio||"").trim().length>=20&&String(p.portfolio_url||"").startsWith("https://"))await awardRoadmap(db,userId,"portfolio_complete");
- const links=await db.prepare("SELECT (SELECT COUNT(DISTINCT lower(provider)) FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','bluesky','mastodon'))+(SELECT COUNT(DISTINCT lower(platform)) FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED') AS total").bind(userId,userId).first();
+ const links=await db.prepare("SELECT (SELECT COUNT(DISTINCT lower(provider)) FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','mastodon'))+(SELECT COUNT(DISTINCT lower(platform)) FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED') AS total").bind(userId,userId).first();
  if(Number(links?.total||0)>=2)await awardRoadmap(db,userId,"social_accounts_2");
  const votes=await db.prepare("SELECT COUNT(DISTINCT test_id) AS total FROM creator_thumbnail_votes WHERE user_id=?").bind(userId).first();
  if(Number(votes?.total||0)>=3)await awardRoadmap(db,userId,"vote_3_thumbnails");
