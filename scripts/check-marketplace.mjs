@@ -51,4 +51,19 @@ const connect=read("connect-accounts.html"),social=read("functions/api/social-au
 if(!connect.includes('const PROVIDERS=["youtube","bluesky","mastodon"]')||!connect.includes('BIO_PROVIDERS=[{id:"facebook"'))throw new Error("OAuth providers and zero-API bio-code providers must be separated.");
 if(!social.includes('if(action==="facebook"||action==="instagram"||action==="twitch"||action==="bluesky")'))throw new Error("Retired Meta, Twitch and legacy Bluesky API routes must fail closed before provider API requests.");
 if(social.includes("META_APP_ID")||social.includes("META_CLIENT_SECRET"))throw new Error("Meta app credentials must not be referenced by the social API.");
+
+const navStart=page.indexOf('<nav class="tabs" aria-label="Marketplace sections">');
+if(navStart<0||page.includes('<nav class="tabs" aria-label="Marketplace sections"><nav'))throw new Error("Marketplace tabs must use one valid, non-nested navigation element.");
+for(const token of ['class="workspace-nav-shell"','class="workspace-nav-list"','id="mainContent"','id="marketCoinBalance"','id="marketSignOut"','id="userEmail"','id="marketVipBadge"']){
+ if(!page.includes(token))throw new Error("Marketplace must use the unified dashboard shell/header: missing "+token);
+}
+if(page.includes("Find your next collaboration.")||page.includes('class="hero"')||page.includes('← Dashboard</a>'))throw new Error("Marketplace must not render the disconnected marketing hero or isolated dashboard bar.");
+for(const token of ['grid-template-columns:repeat(3,minmax(0,1fr))','@media(max-width:1050px)','@media(max-width:767px)','minmax(0,1.8fr) minmax(260px,1fr)','class="create-aside"','id="liveCampaignTitle"','id="livePlanLimits"','id="livePlatforms"']){
+ if(!page.includes(token))throw new Error("Marketplace responsive workspace layout is missing: "+token);
+}
+for(const platform of ["YouTube","TikTok","Instagram","Facebook","Twitch","X","Reddit","Bluesky","Mastodon"]){
+ if(!page.includes(platform+':"')&&!page.includes(platform+":'"))throw new Error("Marketplace platform chip icon is missing for "+platform+".");
+}
+if(!page.includes('data-tab="discover"')||!page.includes('data-tab="applications"')||!page.includes('data-tab="brand"')||!page.includes('data-tab="create"'))throw new Error("Marketplace must expose all four workspace tabs.");
+
 console.log("Marketplace checks passed: API syntax, page modules, Firebase identity gate, creator application/submission workflow, owner moderation, navigation and separated social verification policy.");
