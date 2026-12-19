@@ -63,6 +63,8 @@ async function handleRequest({request,env}){
   if(route==="campaigns"&&request.method==="POST"){
    const b=await request.json().catch(()=>null)||{},title=txt(b.title,120),brand=txt(b.brand_name,100),category=txt(b.category,40),platform=txt(b.platform,30),brief=txt(b.brief,3000),target=txt(b.target_url,1000),reward=Number(b.reward_coins),slots=Number(b.slots),deadline=txt(b.deadline,10);
    if(title.length<5||!categories.includes(category)||!platforms.includes(platform)||brief.length<30||!Number.isSafeInteger(reward)||reward<1||reward>100000||!Number.isInteger(slots)||slots<1||slots>500||!Number.isSafeInteger(reward*slots)||reward*slots>10000000)return json({error:"Enter a title, supported platform, safe task type, clear brief, reward and valid number of creator slots."},400);
+   const manipulation=/(watch[- ]?time|watch\\s+hours?|paid\\s+views?|buy\\s+views?|view4view|sub4sub|like4like|follow4follow|subscribe4subscribe|engagement\\s+exchange|(?:like|follow|subscribe|share)\\s+(?:my|our|the)\\s+(?:channel|page|account|video|post)|(?:watch|view)\\s+(?:for\\s+)?\\d+\\s*(?:minutes?|hours?))/i;
+   if(manipulation.test(title+" "+brief))return json({error:"Tasks that reward watch time, views, likes, follows, subscriptions or artificial engagement are not allowed. Create a genuine review, research, UGC or collaboration task instead."},400);
    if(target&&!validHttps(target))return json({error:"The reference URL must be a public HTTPS link."},400);
    if(deadline&&!/^\d{4}-\d{2}-\d{2}$/.test(deadline))return json({error:"Choose a valid deadline."},400);
    const budget=reward*slots,cid=id(),wallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(who.id).first();
