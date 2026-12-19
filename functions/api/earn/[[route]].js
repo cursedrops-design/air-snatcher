@@ -120,6 +120,8 @@ async function handleRequest({request,env}){
    const campaign=await db.prepare("SELECT id,title,owner_id,budget_total,budget_spent,status FROM earn_campaigns WHERE id=? AND owner_id=?").bind(close[1],who.id).first();
    if(!campaign)return json({error:"Campaign not found in your workspace."},404);
    if(campaign.status==="CLOSED")return json({error:"This campaign is already closed."},409);
+   const active=await db.prepare("SELECT COUNT(*) AS total FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED')").bind(campaign.id).first();
+   if(Number(active?.total||0)>0)return json({error:"Review submitted work and resolve all accepted creator tasks before closing this campaign. This protects creators who have already accepted the work."},409);
    const refund=Math.max(0,Number(campaign.budget_total)-Number(campaign.budget_spent));
    const tx=id();
    const result=await db.batch([
