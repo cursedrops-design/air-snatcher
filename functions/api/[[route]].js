@@ -122,6 +122,7 @@ let usageProtectionSchemaReady=false;
 async function ensureUsageProtectionSchema(db){
  if(usageProtectionSchemaReady)return;
  try{await db.prepare("ALTER TABLE users ADD COLUMN plan_key TEXT NOT NULL DEFAULT 'FREE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+ try{await db.prepare("ALTER TABLE users ADD COLUMN plan_tier TEXT NOT NULL DEFAULT 'FREE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  await db.prepare("CREATE TABLE IF NOT EXISTS plan_catalog (plan_key TEXT PRIMARY KEY, display_name TEXT NOT NULL, limits_json TEXT NOT NULL DEFAULT '{}', active INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS primary_admins (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS staff_role_assignments (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('PRIMARY_SUPER_ADMIN','SUPER_ADMIN','ADMIN','SUPPORT')), permissions_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED')), created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -299,6 +300,12 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
   const user=await db.prepare("SELECT id,email,display_name,role,status,plan_key,created_at FROM users WHERE id=?").bind(identity.id).first();
   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
+  const activeEntitlement=await db.prepare("SELECT status,expires_at FROM user_entitlements WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
+  if(activeEntitlement?.expires_at&&Date.parse(activeEntitlement.expires_at)<=Date.now()){
+   await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(user.id).run();
+   await db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id).run();
+   user.plan_key="FREE";
+  }
   if(!identity.emailVerified && route!=="bootstrap")return json({error:"Please verify your email address before accessing Air Snatcher. Check your inbox for the verification link.",code:"EMAIL_VERIFICATION_REQUIRED"},403);
   if(identity.emailVerified&&identity.email&&identity.email!==user.email){
    try{
