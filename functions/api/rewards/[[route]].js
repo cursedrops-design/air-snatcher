@@ -181,16 +181,22 @@ export async function onRequest({request,env}){
   if(isManagementRoute&&!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
   const ownerPreviewRead=isPrimaryOwner&&request.method==="GET"&&!isManagementRoute;if(!isManagementRoute&&(staffRecord||(isPrimaryOwner&&!ownerPreviewRead)))return json({error:"Owner and staff accounts can only preview Creator Hub data; User actions require a standard User account."},403);
   const user=await ensureUser(db,who,!isPrimaryOwner);
+  const verificationProfile=await db.prepare("SELECT verification_status FROM creator_profiles WHERE user_id=?").bind(user.id).first();
+  const creatorVerified=String(verificationProfile?.verification_status||"UNVERIFIED").toUpperCase()==="VERIFIED";
+  const verificationGateRoutes=["onboarding","verification"];
+  if(!isPrimaryOwner&&!verificationGateRoutes.includes(route)&&!creatorVerified)return json({error:"Complete Creator Verification and wait for Primary Super Admin approval before using Creator Rewards.",code:"CREATOR_VERIFICATION_REQUIRED",verification_status:verificationProfile?.verification_status||"UNVERIFIED"},403);
   if(route==="onboarding"&&request.method==="GET"){
    await db.prepare("INSERT OR IGNORE INTO creator_onboarding_status(user_id) VALUES (?)").bind(user.id).run();
    const row=await db.prepare("SELECT completed_at,skipped FROM creator_onboarding_status WHERE user_id=?").bind(user.id).first();
    const profile=await db.prepare("SELECT verification_status FROM creator_profiles WHERE user_id=?").bind(user.id).first();
-   return json({completed:!!row?.completed_at,skipped:Number(row?.skipped||0)===1,verification_status:profile?.verification_status||"UNVERIFIED"});
+   const status=String(profile?.verification_status||"UNVERIFIED").toUpperCase();
+   return json({completed:!!row?.completed_at&&status==="VERIFIED",skipped:false,verification_status:status});
   }
   if(route==="onboarding"&&request.method==="POST"){
-   const body=await request.json().catch(()=>null);
-   await db.prepare("INSERT INTO creator_onboarding_status(user_id,completed_at,skipped,updated_at) VALUES (?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET completed_at=CURRENT_TIMESTAMP,skipped=excluded.skipped,updated_at=CURRENT_TIMESTAMP").bind(user.id,body?.skipped===true?1:0).run();
-   return json({success:true,completed:true,skipped:body?.skipped===true});
+   const profile=await db.prepare("SELECT verification_status FROM creator_profiles WHERE user_id=?").bind(user.id).first();
+   if(String(profile?.verification_status||"UNVERIFIED").toUpperCase()!=="VERIFIED")return json({error:"Creator Verification must be approved by the Primary Super Admin before Creator Hub access is unlocked.",code:"CREATOR_VERIFICATION_REQUIRED"},403);
+   await db.prepare("INSERT INTO creator_onboarding_status(user_id,completed_at,skipped,updated_at) VALUES (?,CURRENT_TIMESTAMP,0,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET completed_at=CURRENT_TIMESTAMP,skipped=0,updated_at=CURRENT_TIMESTAMP").bind(user.id).run();
+   return json({success:true,completed:true,skipped:false});
   }
   if(route==="roadmap"&&request.method==="GET"){
    if(!isPrimaryOwner)await syncRoadmapAuto(db,user.id);
