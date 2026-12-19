@@ -18,6 +18,9 @@ for(let attempt=1;attempt<=8;attempt++){
  if(attempt<8)await sleep(5000);
 }
 if(!healthy)throw new Error("Deployed API/D1 smoke test failed after retries: "+lastError);
+const previewGuard=await fetch(base+"/api/link-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:"http://127.0.0.1/"})});
+if(previewGuard.status!==400)throw new Error("Social link preview must reject non-public or non-HTTPS URLs; received HTTP "+previewGuard.status+".");
+const previewGuardBody=await previewGuard.json().catch(()=>({}));if(!previewGuardBody.error)throw new Error("Social link preview rejected an unsafe URL without a safe error response.");
 const {body:configBody}=await get("/api/config");
 const config=JSON.parse(configBody);
 for(const path of ["/api/campaigns","/api/primary-admin/users","/api/marketplace/campaigns","/api/marketplace/admin/campaigns"]){
