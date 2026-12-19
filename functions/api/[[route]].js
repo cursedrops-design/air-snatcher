@@ -330,15 +330,15 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    if(!validPlans.includes(planKey))return json({error:"Choose a valid paid membership plan."},400);
    const plan=await db.prepare("SELECT plan_key,display_name,active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
    if(plan&&Number(plan.active)!==1)return json({error:"This membership plan is not currently available."},409);
-   const existingEnquiry=await db.prepare("SELECT id,plan_key,status FROM membership_enquiries WHERE user_id=? LIMIT 1").bind(user.id).first();
-   if(existingEnquiry)return json({error:"You have already submitted your one-time membership request. One account can submit only one premium enquiry."},409);
-   const lock=await db.prepare("INSERT OR IGNORE INTO membership_enquiry_user_locks (user_id) VALUES (?)").bind(user.id).run();
-   if(Number(lock.meta?.changes||0)!==1)return json({error:"You have already submitted your one-time membership request. One account can submit only one premium enquiry."},409);
    const paymentMethod=String(body?.payment_method||"").trim().toUpperCase(),paymentReference=String(body?.payment_reference||"").trim();
    const allowedMethods=planKey==="PREMIUM"||planKey==="PREMIUM_PLUS"?["UPI_QR","UPI_ID","NEFT_IMPS"]:planKey==="ULTIMATE_PREMIUM"||planKey==="ULTRA_ULTIMATE_PREMIUM"?["BANK_TRANSFER"]:["OFFICIAL_WIRE_OWNER"];
    if(!allowedMethods.includes(paymentMethod))return json({error:"This payment method is not permitted for the selected membership tier."},400);
    if((planKey==="PREMIUM"||planKey==="PREMIUM_PLUS")&&!/^\d{12}$/.test(paymentReference))return json({error:"A 12-digit UTR is required for this tier."},400);
    if((planKey==="ULTIMATE_PREMIUM"||planKey==="ULTRA_ULTIMATE_PREMIUM"||planKey==="PREMIUM_PLUS_PLUS")&&!/^[A-Za-z0-9]{12,22}$/.test(paymentReference))return json({error:"A valid 12–22 character bank / RTGS reference is required."},400);
+   const existingEnquiry=await db.prepare("SELECT id,plan_key,status FROM membership_enquiries WHERE user_id=? LIMIT 1").bind(user.id).first();
+   if(existingEnquiry)return json({error:"You have already submitted your one-time membership request. One account can submit only one premium enquiry."},409);
+   const lock=await db.prepare("INSERT OR IGNORE INTO membership_enquiry_user_locks (user_id) VALUES (?)").bind(user.id).run();
+   if(Number(lock.meta?.changes||0)!==1)return json({error:"You have already submitted your one-time membership request. One account can submit only one premium enquiry."},409);
    const note=String(body?.message||"").trim().slice(0,500),message=("Payment method: "+paymentMethod+"; Payment reference: "+paymentReference+"; Note: "+note).slice(0,1000),id=crypto.randomUUID();
    try{await db.prepare("INSERT INTO membership_enquiries (id,user_id,plan_key,message) VALUES (?,?,?,?)").bind(id,user.id,planKey,message).run();}
    catch(error){await db.prepare("DELETE FROM membership_enquiry_user_locks WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM membership_enquiries WHERE user_id=?)").bind(user.id,user.id).run();throw error;}
