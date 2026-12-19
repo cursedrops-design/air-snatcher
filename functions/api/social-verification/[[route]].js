@@ -64,7 +64,7 @@ export async function onRequest({request,env}){
    const b=await request.json().catch(()=>null),platform=text(b?.platform,20).toLowerCase(),profile=normalizeProfile(platform,text(b?.profile_url,500));
    if(!["facebook","instagram","reddit"].includes(platform))return json({error:"Choose Facebook, Instagram or Reddit."},400);
    if(!profile)return json({error:"Enter a valid public "+platform+" profile URL."},400);
-   const random=new Uint8Array(6);crypto.getRandomValues(random);const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const token=Array.from(random,x=>alphabet[x%alphabet.length]).join("");const code="AS-"+token;
+   const random=new Uint8Array(4);crypto.getRandomValues(random);const token=Array.from(random,x=>String(x%10)).join("");const code="AS-"+token;
    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code));const hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
    const existing=await db.prepare("SELECT id,status FROM social_bio_verifications WHERE user_id=? AND platform=?").bind(who.id,platform).first();
    if(existing?.status==="PENDING"||existing?.status==="VERIFIED")return json({error:existing.status==="PENDING"?"This profile is already awaiting Owner confirmation.":"This platform is already verified. Disconnect it before starting again."},409);
@@ -74,7 +74,7 @@ export async function onRequest({request,env}){
   }
   if(route==="verify"&&request.method==="POST"){
    const b=await request.json().catch(()=>null),platform=text(b?.platform,20).toLowerCase(),code=text(b?.code,40).toUpperCase(),profile=normalizeProfile(platform,text(b?.profile_url,500));
-   if(!["facebook","instagram","reddit"].includes(platform)||!profile||!/^AS-[A-Z2-9]{6}$/.test(code))return json({error:"Check the platform, public profile URL and six-character code."},400);
+   if(!["facebook","instagram","reddit"].includes(platform)||!profile||!/^AS-[0-9]{4}$/.test(code))return json({error:"Check the platform, public profile URL and six-character code."},400);
    const row=await db.prepare("SELECT * FROM social_bio_verifications WHERE user_id=? AND platform=?").bind(who.id,platform).first();if(!row||row.status!=="STARTED"||row.profile_url!==profile)return json({error:"Start the verification again with this exact profile URL."},409);
    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code)),hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
    if(hash!==row.code_hash)return json({error:"The code does not match. Copy the current Air Snatcher code and try again."},400);
