@@ -125,6 +125,8 @@ try{
  ok(r.status===200,"owner can reject second submission and release the slot");
  r=await call(accounts.advertiser,"campaigns/"+id1+"/close","POST",{});
  ok(r.status===200&&r.data.refunded_coins===2,"closing resolved campaign refunds unused escrow");
+ r=await call(accounts.creator3,"campaigns/"+id1+"/accept","POST",{});
+ ok(r.status===409,"closed campaigns cannot accept new creators even after stale discovery data");
  r=await call(accounts.advertiser,"notifications");
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CAMPAIGN_CLOSED"),"campaign owner receives the refund and closure notification");
  const finalWallet=db.sqlite.prepare("SELECT balance,held_balance,total_spent FROM coin_wallets WHERE user_id='advertiser'").get();
