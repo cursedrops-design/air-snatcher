@@ -29,5 +29,5 @@
  };
  const start=()=>{apply();};
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start,{once:true});else start();
- window.addEventListener("pageshow",()=>{if(document.body?.classList.contains("user-luxury-silver"))apply();});
+ window.addEventListener?.("pageshow",()=>{if(document.body?.classList.contains("user-luxury-silver"))apply();});
 })();
