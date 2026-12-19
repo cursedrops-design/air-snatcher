@@ -13,6 +13,7 @@ async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS creator_thumbnail_votes (id TEXT PRIMARY KEY,test_id TEXT NOT NULL REFERENCES creator_thumbnail_tests(id),user_id TEXT NOT NULL REFERENCES users(id),choice TEXT NOT NULL CHECK(choice IN ('A','B')),feedback TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(test_id,user_id))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS creator_feedback_submissions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('CONTENT_AUDIT','COLLAB_PROOF')),target_url TEXT NOT NULL DEFAULT '',proof_url TEXT NOT NULL DEFAULT '',feedback TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),coins_awarded INTEGER NOT NULL DEFAULT 0,review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_creator_feedback_review ON creator_feedback_submissions(status,created_at)").run();
+ await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_creator_feedback_coin_once ON coin_transactions(user_id,reference_id) WHERE transaction_type='CREATOR_FEEDBACK_REWARD'").run();
  const seeds=[
  ["thumb-test-01","Thumbnail test 01 · Creator education","A creator explains a practical skill in a short tutorial.","A · Close-up face, clear result, title: “Fix This in 5 Minutes”","B · Clean workspace, numbered steps, title: “5 Steps to a Better Setup”"],
  ["thumb-test-02","Thumbnail test 02 · Product review","A creator compares two everyday products for beginners.","A · Product close-up, bold price comparison, title: “Worth the Money?”","B · Side-by-side product view, concise pros/cons, title: “A vs B: The Real Difference”"],
@@ -28,7 +29,7 @@ async function award(db,userId,amount,ref,description){
  await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(userId).run();
  const tx=id();
  await db.batch([
-  db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'CREATOR_FEEDBACK_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE reference_id=?)").bind(tx,userId,amount,amount,ref,description,userId,ref),
+  db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'CREATOR_FEEDBACK_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE reference_id=?)").bind(tx,userId,amount,amount,ref,description,userId,ref),
   db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS (SELECT 1 FROM coin_transactions WHERE id=?)").bind(amount,amount,userId,tx)
  ]);
 }
@@ -75,7 +76,7 @@ export async function onRequest({request,env}){
    if(!["A","B"].includes(choice)||feedback.length<20||feedback.length>300||!/[.!?]/.test(feedback))return json({error:"Choose A or B and leave one useful sentence of at least 20 characters."},400);
    const test=await db.prepare("SELECT id FROM creator_thumbnail_tests WHERE id=? AND active=1").bind(testId).first();if(!test)return json({error:"This thumbnail test is no longer active."},404);
    try{await db.prepare("INSERT INTO creator_thumbnail_votes(id,test_id,user_id,choice,feedback) VALUES (?,?,?,?,?)").bind(id(),testId,user.id,choice,feedback).run()}catch(e){if(/UNIQUE/i.test(e.message||""))return json({error:"You have already voted on this thumbnail test."},409);throw e;}
-   await award(db,user.id,5,"thumbnail-vote:"+testId,"Thumbnail A/B feedback reward");
+   await award(db,user.id,5,"thumbnail-vote:"+user.id+":"+testId,"Thumbnail A/B feedback reward");
    const count=await db.prepare("SELECT COUNT(DISTINCT test_id) AS n FROM creator_thumbnail_votes WHERE user_id=?").bind(user.id).first();
    if(Number(count?.n||0)>=3){
     const old=await db.prepare("SELECT status FROM creator_roadmap_progress WHERE user_id=? AND task_key='vote_3_thumbnails'").bind(user.id).first();
