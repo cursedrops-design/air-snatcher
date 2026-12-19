@@ -186,7 +186,7 @@ export async function onRequest({request,env}){
    return json({success:true,completed:true,skipped:body?.skipped===true});
   }
   if(route==="roadmap"&&request.method==="GET"){
-   await syncRoadmapAuto(db,user.id);
+   if(!isPrimaryOwner)await syncRoadmapAuto(db,user.id);
    const rows=await db.prepare("SELECT task_key,status,proof_url,proof_note,coins_awarded,created_at,verified_at FROM creator_roadmap_progress WHERE user_id=?").bind(user.id).all();
    const progress=new Map((rows.results||[]).map(x=>[x.task_key,x]));
    const tasks=ROADMAP_TASKS.map(t=>({...t,progress:progress.get(t.key)||null,status:progress.get(t.key)?.status||"AVAILABLE"}));
