@@ -40,7 +40,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          for page in ('dashboard.html', 'marketplace.html'):
+          for page in ('dashboard.html', 'marketplace.html', 'primary-admin.html'):
               html = Path(page).read_text()
               scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
               if not scripts:
@@ -49,6 +49,7 @@ jobs:
           PY
           node --check /tmp/dashboard.mjs
           node --check /tmp/marketplace.mjs
+          node --check /tmp/primary-admin.mjs
       - name: Check social account page module syntax
         run: |
           python3 - <<'PY'
