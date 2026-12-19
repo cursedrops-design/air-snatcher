@@ -976,7 +976,8 @@ export async function onRequest({request,env}){
    }
 
 
-  if(action==="youtube"&&parts[1]==="scheduled"&&request.method==="GET"){\n   return json({videos:[],message:"YouTube publishing and scheduled uploads are disabled under the readonly-only connection policy."});
+  if(action==="youtube"&&parts[1]==="scheduled"&&request.method==="GET"){
+   return json({videos:[],message:"YouTube publishing and scheduled uploads are disabled under the readonly-only connection policy."});
    if(owner||staff||user.role!=="USER")return json({error:"YouTube scheduled videos are available only to standard User accounts."},403);
    const rows=await db.prepare("SELECT remote_post_id,account_id,post_url,message,created_at FROM campaign_social_posts WHERE owner_id=? AND platform='youtube' AND status='SCHEDULED' ORDER BY created_at DESC LIMIT 100").bind(who.id).all();
    const byAccount=new Map();
@@ -1007,7 +1008,8 @@ export async function onRequest({request,env}){
    }
    return json({videos,checked_at:new Date().toISOString()});
   }
-  if(action==="youtube"&&parts[1]==="publish"&&request.method==="POST"){\n   return json({error:"YouTube publishing is disabled. Air Snatcher requests only the free youtube.readonly scope."},403);
+  if(action==="youtube"&&parts[1]==="publish"&&request.method==="POST"){
+   return json({error:"YouTube publishing is disabled. Air Snatcher requests only the free youtube.readonly scope."},403);
    if(owner||staff||user.role!=="USER")return json({error:"YouTube publishing is available only to standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before publishing."},403);
    const form=await request.formData(),accountId=String(form.get("account_id")||""),title=String(form.get("title")||"").trim(),description=String(form.get("description")||"").trim(),privacy=String(form.get("privacy")||"unlisted"),publishAtRaw=String(form.get("publish_at")||"").trim(),campaignId=String(form.get("campaign_id")||""),file=form.get("video");
