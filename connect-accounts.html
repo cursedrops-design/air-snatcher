@@ -33,7 +33,7 @@ function render(data){
   const ownerPaused=p.provider==="bluesky"&&p.quota_enabled!==true;
   add.disabled=ownerPaused||!p.configured;
   add.title=ownerPaused?"Bluesky access is paused by the Primary Super Admin":add.disabled?"Platform setup or token encryption is not configured yet":"Connect another "+names[p.provider]+" account";
-  if(ownerPaused)subtitle.textContent="Paused by Primary Super Admin · no API requests";else if(p.provider==="bluesky"&&!p.configured)subtitle.textContent="Token encryption setup required · connection disabled";
+  if(ownerPaused)subtitle.textContent="Paused by Primary Super Admin · no API requests";else if(p.provider==="bluesky"&&!p.configured)subtitle.textContent="Bluesky OAuth client metadata + DPoP setup required · App Password disabled";
   head.append(add);group.append(head);
   const list=document.createElement("div");list.className="grid gap-2 mt-4";
   for(const account of accounts){
@@ -116,7 +116,7 @@ function render(data){
   }
  }
 const requestedProvider=String(location.hash||"").replace(/^#provider-/,"");if(PROVIDERS.includes(requestedProvider)){const target=document.getElementById("provider-"+requestedProvider);if(target){target.scrollIntoView({behavior:"smooth",block:"center"});target.classList.add("ring-2","ring-orange-300");setTimeout(()=>target.classList.remove("ring-2","ring-orange-300"),2200);}}
- renderBioProviders();\n $("count").textContent=data.connected_count+" OAuth account"+(Number(data.connected_count)===1?"":"s")+" across "+PROVIDERS.length+" free OAuth platforms, plus 3 zero-API verification options";
+ renderBioProviders();\n $("count").textContent=data.connected_count+" OAuth account"+(Number(data.connected_count)===1?"":"s")+" 2 active free OAuth platforms + Bluesky OAuth setup pending, plus 3 zero-API verification options";
  const continueButton=$("continue");
  continueButton.disabled=false;
  async function proceedToWorkspace(button){const skipButton=$("skip"),continueBtn=$("continue");skipButton.disabled=true;continueBtn.disabled=true;const original=button.textContent;button.textContent="Saving…";try{await api("/api/social-auth/skip",{method:"POST",body:JSON.stringify({})});button.textContent="Opening verification step…";location.assign("/creator-onboarding.html")}catch(e){button.textContent=original;skipButton.disabled=false;continueBtn.disabled=false;notice("Could not save your setup choice: "+e.message+". Please try again.")}}
