@@ -137,7 +137,7 @@ export async function onRequest({request,env}){
    if(!campaign||campaign.status!=="OPEN"||(campaign.deadline&&campaign.deadline<new Date().toISOString().slice(0,10)))return json({error:"This campaign is not accepting applications."},409);
    if(campaign.owner_id===user.id)return json({error:"You cannot apply to your own campaign."},403);
    if(String(campaign.compensation_type||"").toUpperCase()==="PAID"){
-    const connected=await db.prepare("SELECT (SELECT COUNT(*) FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','bluesky','mastodon'))+(SELECT COUNT(*) FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED') AS total").bind(user.id,user.id).first();
+    const connected=await db.prepare("SELECT (SELECT COUNT(*) FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','mastodon'))+(SELECT COUNT(*) FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED') AS total").bind(user.id,user.id).first();
     if(Number(connected?.total||0)<1)return json({error:"Connect and verify at least one social account before applying to paid brand campaigns.",code:"SOCIAL_ACCOUNT_REQUIRED"},403);
    }
    if(Number(campaign.vip_only||0)===1&&String(user.plan_key||"FREE").toUpperCase()==="FREE")return json({error:"This campaign is reserved for VIP creators. Upgrade your membership to apply.",code:"VIP_EXCLUSIVE_APPLICATION",upgrade_required:true},403);
