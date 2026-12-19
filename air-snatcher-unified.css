@@ -1336,3 +1336,70 @@ body.seasonal-diwali:not(.primary-owner-emerald):not(.staff-gold) .navlink.activ
 body.seasonal-diwali:not(.primary-owner-emerald):not(.staff-gold) .tab.active{background:linear-gradient(110deg,#ffedd5,#fef3c7)!important;color:#7c2d12!important;border-color:#e7bd75!important}
 body.seasonal-diwali:not(.primary-owner-emerald):not(.staff-gold) .btn.primary,
 body.seasonal-diwali:not(.primary-owner-emerald):not(.staff-gold) button.primary{background:linear-gradient(110deg,#9a3412,#b45309 58%,#d4a64c)!important;color:#fff!important}
+
+
+/* 120-preset festival skin system: the Luxury Silver component surfaces remain the permanent base. */
+body.user-luxury-silver.seasonal-festival{
+ --as-festival-accent:var(--user-festival-accent,#64748b);
+ --as-festival-accent-2:var(--user-festival-accent-2,#94a3b8);
+ --as-festival-glow:var(--user-festival-glow,#f1f5f9);
+ --as-festival-soft:var(--user-festival-soft,#f8fafc);
+ --as-festival-ink:var(--user-festival-ink,#334155);
+ background:
+  radial-gradient(ellipse at 8% 0%,var(--as-festival-glow) 0,transparent 34%),
+  radial-gradient(ellipse at 96% 12%,var(--as-festival-soft) 0,transparent 30%),
+  #f4f5f7!important;
+ color:#27313d!important;
+}
+body.user-luxury-silver.seasonal-festival .workspace-nav-shell,
+body.user-luxury-silver.seasonal-festival aside{
+ background:linear-gradient(155deg,#fff 0%,var(--as-festival-soft) 100%)!important;
+ border-color:color-mix(in srgb,var(--as-festival-accent) 22%,#e2e8f0)!important;
+}
+body.user-luxury-silver.seasonal-festival main>header,
+body.user-luxury-silver.seasonal-festival .workspace-header,
+body.user-luxury-silver.seasonal-festival .page-header{
+ background:linear-gradient(112deg,var(--as-festival-accent),var(--as-festival-accent-2))!important;
+ color:#fff!important;border-color:transparent!important;
+ box-shadow:0 12px 30px color-mix(in srgb,var(--as-festival-accent) 18%,transparent)!important;
+}
+body.user-luxury-silver.seasonal-festival .panel,
+body.user-luxury-silver.seasonal-festival .campaign,
+body.user-luxury-silver.seasonal-festival .form-card,
+body.user-luxury-silver.seasonal-festival .summary-card,
+body.user-luxury-silver.seasonal-festival .card{
+ border-color:color-mix(in srgb,var(--as-festival-accent) 19%,#e2e8f0)!important;
+ box-shadow:0 8px 24px color-mix(in srgb,var(--as-festival-accent) 7%,transparent)!important;
+}
+body.user-luxury-silver.seasonal-festival .navlink.active,
+body.user-luxury-silver.seasonal-festival .tab.active,
+body.user-luxury-silver.seasonal-festival [aria-current="page"]{
+ background:linear-gradient(115deg,var(--as-festival-glow),var(--as-festival-soft))!important;
+ color:var(--as-festival-ink)!important;
+ border-color:color-mix(in srgb,var(--as-festival-accent) 36%,#e2e8f0)!important;
+ box-shadow:0 5px 16px color-mix(in srgb,var(--as-festival-accent) 12%,transparent)!important;
+}
+body.user-luxury-silver.seasonal-festival button.primary,
+body.user-luxury-silver.seasonal-festival .btn.primary,
+body.user-luxury-silver.seasonal-festival button[type="submit"]{
+ background:linear-gradient(112deg,var(--as-festival-accent),var(--as-festival-accent-2))!important;
+ border-color:var(--as-festival-accent)!important;color:#fff!important;
+}
+body.user-luxury-silver.seasonal-festival .chip,
+body.user-luxury-silver.seasonal-festival .pill,
+body.user-luxury-silver.seasonal-festival .badge{
+ background:var(--as-festival-soft)!important;
+ border-color:color-mix(in srgb,var(--as-festival-accent) 24%,#e2e8f0)!important;
+ color:var(--as-festival-ink)!important;
+}
+body.user-luxury-silver.seasonal-festival input:focus,
+body.user-luxury-silver.seasonal-festival textarea:focus,
+body.user-luxury-silver.seasonal-festival select:focus{
+ border-color:var(--as-festival-accent)!important;
+ box-shadow:0 0 0 3px color-mix(in srgb,var(--as-festival-accent) 15%,transparent)!important;
+}
+body.user-luxury-silver.seasonal-festival a:not(.navlink){text-decoration-color:color-mix(in srgb,var(--as-festival-accent) 45%,transparent)}
+@media(prefers-reduced-motion:no-preference){
+ body.user-luxury-silver.seasonal-festival .panel,
+ body.user-luxury-silver.seasonal-festival .campaign{transition:border-color .2s ease,box-shadow .2s ease}
+}
