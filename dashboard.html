@@ -237,14 +237,14 @@ function showWorkspacePage(page,keepCampaignWorkspace=false){
  const pagePanels={
   campaigns:[$("campaignManagementPanel"),document.querySelector(".workspace-flow")],
   contentPlanner:[$("campaignContentPlannerPanel")],
-  publishing:[$("multiAccountPublishPanel"),$("postLibraryPanel"),$("facebookPublishPanel"),$("blueskyPublishPanel"),$("youtubePublishPanel"),$("mastodonPublishPanel"),$("instagramPublishPanel")],
+  publishing:[$("multiAccountPublishPanel"),$("postLibraryPanel"),$("facebookPublishPanel"),$("blueskyPublishPanel"),$("youtubePublishPanel"),$("mastodonPublishPanel"),$("instagramPublishPanel"),$("twitchInsightsPanel")],
   schedule:[$("scheduledPublishingPanel")],
   analytics:[$("campaignAnalyticsPanel"),$("socialPublishingAnalyticsPanel"),$("advancedAnalytics")],
   reports:[$("campaignReportPanel")],
   publishingHistory:[$("socialPublishingHistoryPanel"),$("socialAccountStatusPanel")]
  };
  Object.values(pagePanels).flat().filter(Boolean).forEach(el=>el.classList.add("hidden"));
- [campaignShell,$("taskPanel"),...overviewParts,...accountParts,...planParts,...supportParts].filter(Boolean).forEach(el=>el.classList.add("hidden"));
+ [campaignShell,$("taskPanel"),$("campaignCreatePanel"),...overviewParts,...accountParts,...planParts,...supportParts].filter(Boolean).forEach(el=>el.classList.add("hidden"));
  const navLinks=[...document.querySelectorAll("aside nav .navlink[href^='#']")];
  navLinks.forEach(link=>{const active=link.getAttribute("href")==="#"+page;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current")});
  const descriptions={overview:["Overview","Your workspace at a glance."],campaigns:["Campaign management","Create, manage and monitor your campaigns."],contentPlanner:["Content planner","Organise campaign drafts, approvals and content readiness."],publishing:["Publishing studio","Prepare and manage publishing across connected accounts."],schedule:["Publishing schedule","Review and manage your scheduled publishing queue."],analytics:["Analytics","Review measured campaign and publishing performance."],reports:["Reports","Explore campaign performance reports and comparisons."],publishingHistory:["Publishing history","Review past publishing activity and connected account status."],account:["Account settings","Manage your profile and sign-in details."],plans:["VIP Plans","Explore membership tiers for your business workspace."],supportCentre:["Support / Help Centre","Get help and track your support requests."]};
