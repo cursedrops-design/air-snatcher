@@ -50,12 +50,12 @@ async function ensureVipMembershipSchema(db){
  try{await db.prepare("ALTER TABLE membership_requests ADD COLUMN billing_period TEXT NOT NULL DEFAULT 'MONTHLY'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_requests_status_created ON membership_requests(status,created_at DESC)").run();
  const defaults={
-  FREE:{campaigns:1,creator_slots:2,applications_monthly:2,coin_multiplier:1,tasks:2},
-  PREMIUM:{campaigns:3,creator_slots:10,applications_monthly:15,coin_multiplier:1.5,tasks:10},
-  PREMIUM_PLUS:{campaigns:10,creator_slots:25,applications_monthly:0,coin_multiplier:2,tasks:25},
-  ULTIMATE_PREMIUM:{campaigns:25,creator_slots:50,applications_monthly:0,coin_multiplier:2.5,tasks:50},
-  ULTRA_ULTIMATE_PREMIUM:{campaigns:50,creator_slots:100,applications_monthly:0,coin_multiplier:3,tasks:100},
-  PREMIUM_PLUS_PLUS:{campaigns:10000,creator_slots:10000,applications_monthly:0,coin_multiplier:5,tasks:10000}
+  FREE:{campaigns:1,creator_slots:2,applications_monthly:2,coin_multiplier:1,tasks:2,connected_social_accounts:2},
+  PREMIUM:{campaigns:3,creator_slots:10,applications_monthly:15,coin_multiplier:1.5,tasks:10,connected_social_accounts:5},
+  PREMIUM_PLUS:{campaigns:10,creator_slots:25,applications_monthly:0,coin_multiplier:2,tasks:25,connected_social_accounts:10},
+  ULTIMATE_PREMIUM:{campaigns:25,creator_slots:50,applications_monthly:0,coin_multiplier:2.5,tasks:50,connected_social_accounts:25},
+  ULTRA_ULTIMATE_PREMIUM:{campaigns:50,creator_slots:100,applications_monthly:0,coin_multiplier:3,tasks:100,connected_social_accounts:50},
+  PREMIUM_PLUS_PLUS:{campaigns:10000,creator_slots:10000,applications_monthly:0,coin_multiplier:5,tasks:10000,connected_social_accounts:0}
  };
  for(const [key,limits] of Object.entries(defaults)){
   const row=await db.prepare("SELECT limits_json FROM plan_catalog WHERE plan_key=?").bind(key).first();
