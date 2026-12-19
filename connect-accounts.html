@@ -124,14 +124,9 @@ const requestedProvider=String(location.hash||"").replace(/^#provider-/,"");if(P
 }
 function showBlueskyForm(group,p){
  const wrap=group._blueskyForm;if(!wrap)return;wrap.classList.remove("hidden");wrap.innerHTML="";
- const form=document.createElement("form");form.className="grid gap-2";form.autocomplete="off";
- const handle=document.createElement("input");handle.type="text";handle.placeholder="Bluesky handle (e.g. name.bsky.social)";handle.autocomplete="off";handle.required=true;handle.maxLength=253;handle.className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm";
- const password=document.createElement("input");password.type="password";password.placeholder="Bluesky App Password";password.autocomplete="new-password";password.required=true;password.maxLength=128;password.className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm";
- const submit=document.createElement("button");submit.type="submit";submit.className="rounded-xl px-4 py-2 text-sm font-bold connect";submit.textContent="Verify and add account";
- const hint=document.createElement("div");hint.className="text-xs muted";hint.textContent="Use a Bluesky App Password, not your main password. It is not retained after verification.";
- const cancel=document.createElement("button");cancel.type="button";cancel.className="text-xs underline text-stone-500 justify-self-start";cancel.textContent="Cancel";cancel.onclick=()=>wrap.classList.add("hidden");
- form.append(handle,password,submit,hint,cancel);wrap.append(form);
- form.addEventListener("submit",async event=>{event.preventDefault();submit.disabled=true;submit.textContent="Verifying…";try{await api("/api/social-auth/bluesky/connect",{method:"POST",body:JSON.stringify({handle:handle.value.trim(),app_password:password.value})});password.value="";notice("Bluesky account connected successfully.");await refresh()}catch(e){password.value="";notice(e.message);submit.disabled=false;submit.textContent="Verify and add account"}});
+ const message=document.createElement("div");message.className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900";
+ message.textContent="Bluesky will connect through its official OAuth flow. The previous App Password method is disabled. OAuth setup requires the public client-metadata document and DPoP/PKCE session support; no password or external request is made here.";
+ wrap.append(message);
 }
 
 function askMastodonInstance(initial="mastodon.social"){
