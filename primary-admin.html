@@ -211,8 +211,9 @@ async function loadSeasonalThemeSettings(){
  try{const d=await api("primary-admin/seasonal-theme");renderSeasonalSchedules(d.schedules||[]);$("seasonalThemeNotice").textContent="Saved seasonal schedule loaded."}
  catch(e){$("seasonalThemeNotice").textContent=e.message}
 }
-$("seasonalScheduleAdd")?.addEventListener("click",()=>{const rows=[...seasonalScheduleDraft,{theme_key:"SANTA",enabled:true,start_date:"",end_date:""}];renderSeasonalSchedules(rows)});
-$("seasonalScheduleRows")?.addEventListener("click",e=>{const b=e.target.closest("[data-season-remove]");if(!b)return;const i=Number(b.dataset.seasonRemove);renderSeasonalSchedules(seasonalScheduleDraft.filter((_,n)=>n!==i))});
+function readSeasonalSchedulesFromUI(){return [...$("seasonalScheduleRows").querySelectorAll("[data-season-row]")].map(row=>({theme_key:row.querySelector("[data-season-theme]").value,start_date:row.querySelector("[data-season-start]").value,end_date:row.querySelector("[data-season-end]").value,enabled:row.querySelector("[data-season-enabled]").checked}))}
+$("seasonalScheduleAdd")?.addEventListener("click",()=>{renderSeasonalSchedules([...readSeasonalSchedulesFromUI(),{theme_key:"SANTA",enabled:true,start_date:"",end_date:""}])});
+$("seasonalScheduleRows")?.addEventListener("click",e=>{const b=e.target.closest("[data-season-remove]");if(!b)return;const i=Number(b.dataset.seasonRemove);renderSeasonalSchedules(readSeasonalSchedulesFromUI().filter((_,n)=>n!==i))});
 $("seasonalThemeSave")?.addEventListener("click",async()=>{
  const b=$("seasonalThemeSave"),n=$("seasonalThemeNotice");b.disabled=true;n.textContent="Saving schedule…";
  try{
