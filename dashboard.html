@@ -256,7 +256,7 @@ function showWorkspacePage(page,keepCampaignWorkspace=false){
  if(page==="supportCentre")supportParts.forEach(el=>el.classList.remove("hidden"));
  if(pagePanels[page]){campaignShell?.classList.remove("hidden");pagePanels[page].filter(Boolean).forEach(el=>el.classList.remove("hidden"));if(page==="campaigns"&&keepCampaignWorkspace&&activeCampaign)$("taskPanel")?.classList.remove("hidden");}
 }
-function syncWorkspaceRoute(){const page=(location.hash||"#overview").slice(1);showWorkspacePage(["overview","campaigns","contentPlanner","publishing","schedule","analytics","reports","publishingHistory","account","plans","supportCentre"].includes(page)?page:"overview",false)}
+function syncWorkspaceRoute(){const raw=(location.hash||"#overview").slice(1),aliases={campaignContentPlannerPanel:"contentPlanner",postApprovalItem:"publishing",scheduledPublishingPanel:"schedule",advancedAnalytics:"analytics",campaignCreatePanel:"campaigns"},page=aliases[raw]||raw;showWorkspacePage(["overview","campaigns","contentPlanner","publishing","schedule","analytics","reports","publishingHistory","account","plans","supportCentre"].includes(page)?page:"overview",false);if(raw==="campaignCreatePanel")$("campaignCreatePanel")?.classList.remove("hidden")}
 window.addEventListener("hashchange",syncWorkspaceRoute);
 window.addEventListener("popstate",syncWorkspaceRoute);
 let ownerView=new URLSearchParams(location.search).get("owner_view")==="1";try{if(ownerView)sessionStorage.setItem("air_snatcher_owner_session","active");else ownerView=sessionStorage.getItem("air_snatcher_owner_session")==="active"}catch{}let auth,activeCampaign=null;
