@@ -108,6 +108,8 @@ jobs:
         run: node scripts/check-marketplace.mjs
       - name: Audit user navigation and local assets
         run: node scripts/check-user-experience.mjs
+      - name: Verify Earn Center marketplace, wallet and navigation
+        run: node scripts/check-earn-center.mjs
       - name: Install Chromium for browser QA
         run: |
           npm install --no-save --no-package-lock playwright
