@@ -73,7 +73,7 @@ async function releaseExpiredCampaignReservations(db){
   ]);
  }
 }
-async function ensureUser(db,who){
+async function ensureUser(db,who,grantSignupBonus=true){
  const info=await db.prepare("PRAGMA table_info(users)").all();
  const columns=new Set((info.results||[]).map(x=>x.name));
  const selected=["id","email","display_name","status","role"].filter(x=>columns.has(x));
@@ -82,6 +82,7 @@ async function ensureUser(db,who){
  if(!u)throw new Error("ACCOUNT_NOT_FOUND");
  if(columns.has("status")&&u.status!=="ACTIVE")throw new Error("ACCOUNT_SUSPENDED");
  await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(u.id).run();
+ if(grantSignupBonus){
  const settings=await db.prepare("SELECT signup_bonus FROM reward_settings WHERE id=1").first();
  const bonus=Math.max(0,Math.min(100000,Number(settings?.signup_bonus??10)));
  const exists=await db.prepare("SELECT id FROM coin_transactions WHERE user_id=? AND transaction_type='SIGNUP_BONUS'").bind(u.id).first();
@@ -91,6 +92,7 @@ async function ensureUser(db,who){
    db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'SIGNUP_BONUS',?,balance+?,?,'One-time signup welcome bonus' FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE user_id=? AND transaction_type='SIGNUP_BONUS')").bind(tx,u.id,bonus,bonus,"signup:"+u.id,u.id,u.id),
    db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS (SELECT 1 FROM coin_transactions WHERE id=? AND transaction_type='SIGNUP_BONUS')").bind(bonus,bonus,u.id,tx)
   ]);
+ }
  }
  return u;
 }
@@ -171,7 +173,7 @@ export async function onRequest({request,env}){
   const isManagementRoute=ownerRoute||route.startsWith("admin/");
   if(isManagementRoute&&!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
   const ownerPreviewRead=isPrimaryOwner&&request.method==="GET"&&!isManagementRoute;if(!isManagementRoute&&(staffRecord||(isPrimaryOwner&&!ownerPreviewRead)))return json({error:"Owner and staff accounts can only preview Creator Hub data; User actions require a standard User account."},403);
-  const user=await ensureUser(db,who);
+  const user=await ensureUser(db,who,!isPrimaryOwner);
   if(route==="onboarding"&&request.method==="GET"){
    await db.prepare("INSERT OR IGNORE INTO creator_onboarding_status(user_id) VALUES (?)").bind(user.id).run();
    const row=await db.prepare("SELECT completed_at,skipped FROM creator_onboarding_status WHERE user_id=?").bind(user.id).first();
