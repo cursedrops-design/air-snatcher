@@ -1415,3 +1415,72 @@ body.user-luxury-silver.seasonal-festival button.primary,body.user-luxury-silver
 body.user-luxury-silver.seasonal-festival .chip,body.user-luxury-silver.seasonal-festival .pill{background:var(--user-festival-soft)!important;border-color:color-mix(in srgb,var(--user-festival-accent) 34%,#cbd5e1)!important;color:var(--user-festival-ink)!important}
 
 /* Seasonal theme loader cache-bust verification build. */
+
+
+
+/* Live owner-scheduled seasonal layer.
+   The Luxury Silver palette remains the foundation; festival colours are accents only. */
+body.user-luxury-silver.seasonal-festival{
+  background:
+    radial-gradient(ellipse at 8% 0%,var(--user-festival-glow),transparent 34%),
+    radial-gradient(ellipse at 100% 12%,var(--user-festival-soft),transparent 38%),
+    linear-gradient(135deg,#f3f6fa 0%,#e8edf3 54%,#f8fafc 100%)!important;
+}
+body.user-luxury-silver.seasonal-festival:before{
+  content:"";position:fixed;z-index:0;pointer-events:none;inset:0 0 auto;height:5px;
+  background:linear-gradient(90deg,var(--user-festival-accent),var(--user-festival-accent-2),var(--user-festival-accent));
+  opacity:.9;
+}
+body.user-luxury-silver.seasonal-festival .app,
+body.user-luxury-silver.seasonal-festival main,
+body.user-luxury-silver.seasonal-festival main.flex-1{
+  background:linear-gradient(135deg,#f3f6fa 0%,var(--user-festival-soft) 48%,#f8fafc 100%)!important;
+}
+body.user-luxury-silver.seasonal-festival>div>aside,
+body.user-luxury-silver.seasonal-festival .silverbar,
+body.user-luxury-silver.seasonal-festival .workspace-nav-shell{
+  background:linear-gradient(180deg,#fff 0%,var(--user-festival-soft) 58%,#e2e8f0 100%)!important;
+  border-color:var(--user-festival-accent)!important;
+}
+body.user-luxury-silver.seasonal-festival main>header,
+body.user-luxury-silver.seasonal-festival .main>header{
+  background:linear-gradient(112deg,#26384c 0%,var(--user-festival-ink) 42%,var(--user-festival-accent) 100%)!important;
+  border:1px solid var(--user-festival-accent-2)!important;
+  box-shadow:0 12px 30px var(--user-festival-glow)!important;
+}
+body.user-luxury-silver.seasonal-festival main>header h1,
+body.user-luxury-silver.seasonal-festival .main>header h1{color:#fff!important}
+body.user-luxury-silver.seasonal-festival .panel,
+body.user-luxury-silver.seasonal-festival .glass,
+body.user-luxury-silver.seasonal-festival .card,
+body.user-luxury-silver.seasonal-festival .stat,
+body.user-luxury-silver.seasonal-festival .taskcard{
+  border-color:color-mix(in srgb,var(--user-festival-accent) 30%,#c4ced9)!important;
+  box-shadow:0 12px 30px color-mix(in srgb,var(--user-festival-accent) 10%,transparent),inset 0 1px #fff!important;
+}
+body.user-luxury-silver.seasonal-festival .navlink.active,
+body.user-luxury-silver.seasonal-festival .navbtn.active,
+body.user-luxury-silver.seasonal-festival .tab.active,
+body.user-luxury-silver.seasonal-festival [aria-current="page"]{
+  background:linear-gradient(115deg,#fff,var(--user-festival-soft))!important;
+  color:var(--user-festival-ink)!important;
+  border-color:var(--user-festival-accent)!important;
+  box-shadow:inset 3px 0 var(--user-festival-accent),0 5px 15px var(--user-festival-glow)!important;
+}
+body.user-luxury-silver.seasonal-festival .primary,
+body.user-luxury-silver.seasonal-festival .silverbtn,
+body.user-luxury-silver.seasonal-festival .btn-primary{
+  background:linear-gradient(110deg,#26384c 0%,var(--user-festival-accent) 72%,var(--user-festival-accent-2) 100%)!important;
+  border-color:var(--user-festival-accent)!important;color:#fff!important;
+}
+body.user-luxury-silver.seasonal-festival .chip{
+  background:var(--user-festival-soft)!important;border-color:var(--user-festival-accent)!important;
+  color:var(--user-festival-ink)!important;
+}
+body.user-luxury-silver.seasonal-festival .stat:before,
+body.user-luxury-silver.seasonal-festival .panel:before{border-color:var(--user-festival-accent)}
+@media(prefers-reduced-motion:no-preference){
+ body.user-luxury-silver.seasonal-festival .panel,
+ body.user-luxury-silver.seasonal-festival .glass,
+ body.user-luxury-silver.seasonal-festival .taskcard{transition:border-color .2s,box-shadow .2s}
+}
