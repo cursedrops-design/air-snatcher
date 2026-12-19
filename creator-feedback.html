@@ -36,5 +36,5 @@ async function loadOwner(){
   document.querySelectorAll("[data-bio-review]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api("/api/social-verification/owner/review",{method:"POST",body:JSON.stringify({id:b.dataset.bioReview,status:b.dataset.status})});notice("Social profile review saved.");await loadOwner()}catch(e){notice(e.message);b.disabled=false}});
  }catch(e){if(!/Primary Owner access/.test(e.message)&&!/not found/i.test(e.message))notice(e.message)}
 }
-try{const config=await fetch("/api/config").then(r=>r.json());auth=getAuth(initializeApp(config.firebase));onAuthStateChanged(auth,u=>{if(!u){location.replace("/login.html");return}load().then(loadOwner).catch(e=>notice(e.message))})}catch(e){notice(e.message)}
+try{const config=await fetch("/api/config").then(r=>r.json());auth=getAuth(initializeApp(config.firebase));onAuthStateChanged(auth,u=>{if(!u){location.replace("/login.html");return}load().catch(e=>{if(!/standard User accounts/i.test(e.message))notice(e.message)}).then(loadOwner)})}catch(e){notice(e.message)}
 </script></body></html>
