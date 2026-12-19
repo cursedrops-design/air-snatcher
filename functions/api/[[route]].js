@@ -789,6 +789,7 @@ if(route==="primary-admin/support-tickets"){
     }
     if(request.method==="PATCH"){
      const b=await request.json().catch(()=>null),id=String(b?.id||"").trim(),action=String(b?.action||"").toLowerCase();
+     if(action==="acknowledge_milestone"){await db.prepare("UPDATE membership_payment_readiness SET acknowledged_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=1").run();return json({success:true,acknowledged:true});}
      if(!/^[a-f0-9-]{36}$/i.test(id)||!["approve","reject"].includes(action))return json({error:"Choose a valid request and approval or rejection action."},400);
      const existing=await db.prepare("SELECT id,user_id,user_email,plan_key,plan_name,amount,payment_method,utr_number,status FROM membership_requests WHERE id=?").bind(id).first();
      if(!existing)return json({error:"VIP membership request not found."},404);
