@@ -17,6 +17,8 @@ async function schema(db){
  const sql=[
  "CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,transaction_type TEXT NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,reference_id TEXT,description TEXT NOT NULL DEFAULT '',metadata_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE TABLE IF NOT EXISTS reward_settings (id INTEGER PRIMARY KEY CHECK(id=1),coin_rate REAL NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,signup_bonus INTEGER NOT NULL DEFAULT 10,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_coin_signup_bonus_once ON coin_transactions(user_id,transaction_type) WHERE transaction_type='SIGNUP_BONUS'",
  "CREATE TABLE IF NOT EXISTS earn_campaigns (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',category TEXT NOT NULL,platform TEXT NOT NULL,brief TEXT NOT NULL,target_url TEXT NOT NULL DEFAULT '',reward_coins INTEGER NOT NULL CHECK(reward_coins>0),slots INTEGER NOT NULL CHECK(slots>0),budget_total INTEGER NOT NULL CHECK(budget_total>0),budget_spent INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','PAUSED','CLOSED')),deadline TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS idx_earn_campaigns_open ON earn_campaigns(status,created_at DESC)",
  "CREATE TABLE IF NOT EXISTS earn_applications (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES earn_campaigns(id),creator_id TEXT NOT NULL REFERENCES users(id),status TEXT NOT NULL DEFAULT 'ACCEPTED' CHECK(status IN ('ACCEPTED','SUBMITTED','APPROVED','REJECTED')),proof_url TEXT NOT NULL DEFAULT '',proof_note TEXT NOT NULL DEFAULT '',review_note TEXT NOT NULL DEFAULT '',submitted_at TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(campaign_id,creator_id))",
@@ -32,6 +34,11 @@ async function handleRequest({request,env}){
  try{
   const db=env.AIR_SNATCHER_DB;if(!db)return json({error:"D1 binding AIR_SNATCHER_DB is not configured."},503);
   const who=await identify(request,env);await schema(db);await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(who.id).run();
+  const bonusRow=await db.prepare("SELECT signup_bonus FROM reward_settings WHERE id=1").first(),bonus=Math.max(0,Math.min(100000,Number(bonusRow?.signup_bonus??10)));
+  if(bonus>0){const prior=await db.prepare("SELECT id FROM coin_transactions WHERE user_id=? AND transaction_type='SIGNUP_BONUS'").bind(who.id).first();if(!prior){const bonusId=id();await db.batch([
+   db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'SIGNUP_BONUS',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS(SELECT 1 FROM coin_transactions WHERE user_id=? AND transaction_type='SIGNUP_BONUS')").bind(bonusId,who.id,bonus,bonus,"signup:"+who.id,"One-time signup welcome bonus",who.id,who.id),
+   db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1").bind(bonus,bonus,who.id)
+  ]);}}
   const u=await db.prepare("SELECT id,email,display_name,status,role FROM users WHERE id=?").bind(who.id).first();
   if(!u||u.status!=="ACTIVE")return json({error:"Active account required."},403);
   const staff=await db.prepare("SELECT 1 FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();
