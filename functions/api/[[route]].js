@@ -295,10 +295,11 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  if(request.method==="GET"&&route==="seasonal-theme"){
  if(!env.AIR_SNATCHER_DB)return json({error:"Theme settings are temporarily unavailable."},503);
  const db=env.AIR_SNATCHER_DB;
- await db.prepare("CREATE TABLE IF NOT EXISTS platform_seasonal_theme (id INTEGER PRIMARY KEY CHECK(id=1),theme_key TEXT NOT NULL DEFAULT 'LUXURY_SILVER',enabled INTEGER NOT NULL DEFAULT 0,start_date TEXT,end_date TEXT,updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
- const settings=await db.prepare("SELECT theme_key,enabled,start_date,end_date,updated_at FROM platform_seasonal_theme WHERE id=1").first();
- return json({settings:settings||{theme_key:"LUXURY_SILVER",enabled:0,start_date:null,end_date:null}});
+ await db.prepare("CREATE TABLE IF NOT EXISTS platform_seasonal_theme_schedules (id TEXT PRIMARY KEY,theme_key TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,start_date TEXT NOT NULL,end_date TEXT NOT NULL,updated_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ const schedules=await db.prepare("SELECT theme_key,enabled,start_date,end_date FROM platform_seasonal_theme_schedules ORDER BY start_date ASC,created_at ASC").all();
+ return json({schedules:schedules.results||[]});
  }
+ 
  if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
@@ -540,17 +541,32 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
    if(route==="primary-admin/seasonal-theme"){
  if(!ownerAccess)return json({error:"Seasonal theme controls are reserved for the Primary Super Admin."},403);
- await db.prepare("CREATE TABLE IF NOT EXISTS platform_seasonal_theme (id INTEGER PRIMARY KEY CHECK(id=1),theme_key TEXT NOT NULL DEFAULT 'LUXURY_SILVER',enabled INTEGER NOT NULL DEFAULT 0,start_date TEXT,end_date TEXT,updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
- if(request.method==="GET"){const settings=await db.prepare("SELECT theme_key,enabled,start_date,end_date,updated_at FROM platform_seasonal_theme WHERE id=1").first();return json({settings:settings||{theme_key:"LUXURY_SILVER",enabled:0,start_date:null,end_date:null}});}
+ await db.prepare("CREATE TABLE IF NOT EXISTS platform_seasonal_theme_schedules (id TEXT PRIMARY KEY,theme_key TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,start_date TEXT NOT NULL,end_date TEXT NOT NULL,updated_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ if(request.method==="GET"){
+  const schedules=await db.prepare("SELECT theme_key,enabled,start_date,end_date FROM platform_seasonal_theme_schedules ORDER BY start_date ASC,created_at ASC").all();
+  return json({schedules:schedules.results||[]});
+ }
  if(request.method==="PUT"){
-  const b=await request.json().catch(()=>null);if(!b||typeof b!=="object")return json({error:"Enter valid theme settings."},400);
-  const theme=String(b.theme_key||"LUXURY_SILVER"),enabled=b.enabled===true?1:0,start=b.start_date?String(b.start_date):null,end=b.end_date?String(b.end_date):null;
-  if(!["LUXURY_SILVER","SANTA","KITE","HOLI","DIWALI","EID","NEW_YEAR"].includes(theme))return json({error:"Choose a supported theme."},400);
-  const validDate=v=>!v||typeof v==="string"&&v.length===10&&v[4]==="-"&&v[7]==="-"&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
-  if(!validDate(start)||!validDate(end)||start&&end&&end<start)return json({error:"Choose valid dates. The end date must not be before the start date."},400);
-  await db.prepare("INSERT INTO platform_seasonal_theme (id,theme_key,enabled,start_date,end_date,updated_by,updated_at) VALUES (1,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET theme_key=excluded.theme_key,enabled=excluded.enabled,start_date=excluded.start_date,end_date=excluded.end_date,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(theme,enabled,start,end,user.id).run();
-  await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SEASONAL_THEME_UPDATED","PLATFORM_SETTING","platform_seasonal_theme",JSON.stringify({theme_key:theme,enabled:!!enabled,start_date:start,end_date:end})).run();
-  const settings=await db.prepare("SELECT theme_key,enabled,start_date,end_date,updated_at FROM platform_seasonal_theme WHERE id=1").first();return json({success:true,settings});
+  const b=await request.json().catch(()=>null);if(!b||typeof b!=="object"||!Array.isArray(b.schedules))return json({error:"Send a seasonal schedule list."},400);
+  if(b.schedules.length>24)return json({error:"A maximum of 24 seasonal schedules is allowed."},400);
+  const allowedThemes=["SANTA","KITE","HOLI","DIWALI","EID","NEW_YEAR"];
+  const validDate=v=>typeof v==="string"&&v.length===10&&v[4]==="-"&&v[7]==="-"&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+  const rows=[];
+  for(const item of b.schedules){
+   if(!item||typeof item!=="object")return json({error:"Each schedule must be a valid object."},400);
+   const theme=String(item.theme_key||""),start=String(item.start_date||""),end=String(item.end_date||""),enabled=item.enabled!==false;
+   if(!allowedThemes.includes(theme))return json({error:"Choose a supported seasonal theme."},400);
+   if(!validDate(start)||!validDate(end)||end<start)return json({error:"Every seasonal theme needs valid start and end dates; end date cannot be earlier than start date."},400);
+   rows.push({theme,start,end,enabled});
+  }
+  const active=rows.filter(x=>x.enabled).sort((x,y)=>x.start.localeCompare(y.start));
+  for(let i=1;i<active.length;i++)if(active[i].start<=active[i-1].end)return json({error:"Enabled seasonal schedules cannot overlap. Adjust the dates so each festival has its own period."},409);
+  const statements=[db.prepare("DELETE FROM platform_seasonal_theme_schedules")];
+  for(const row of rows)statements.push(db.prepare("INSERT INTO platform_seasonal_theme_schedules (id,theme_key,enabled,start_date,end_date,updated_by) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),row.theme,row.enabled?1:0,row.start,row.end,user.id));
+  statements.push(db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SEASONAL_THEME_SCHEDULE_UPDATED","PLATFORM_SETTING","platform_seasonal_theme_schedules",JSON.stringify({schedule_count:rows.length,enabled_count:active.length,themes:rows.map(x=>x.theme)})));
+  await db.batch(statements);
+  const saved=await db.prepare("SELECT theme_key,enabled,start_date,end_date FROM platform_seasonal_theme_schedules ORDER BY start_date ASC,created_at ASC").all();
+  return json({success:true,schedules:saved.results||[]});
  }
  return json({error:"Method not allowed."},405);
 }
