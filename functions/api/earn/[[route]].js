@@ -33,11 +33,21 @@ async function handleRequest({request,env}){
   const db=env.AIR_SNATCHER_DB;if(!db)return json({error:"D1 binding AIR_SNATCHER_DB is not configured."},503);
   const who=await identify(request,env);await schema(db);await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(who.id).run();
   const u=await db.prepare("SELECT id,email,display_name,status,role FROM users WHERE id=?").bind(who.id).first();
-  if(!u||u.status!=="ACTIVE"||u.role!=="USER")return json({error:"Earn Center is available to active standard User accounts only."},403);
+  if(!u||u.status!=="ACTIVE")return json({error:"Active account required."},403);
   const staff=await db.prepare("SELECT 1 FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();
   const owner=await db.prepare("SELECT 1 FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
-  if(staff||owner)return json({error:"Management accounts cannot perform User earning actions."},403);
   const url=new URL(request.url),route=url.pathname.replace(/^\/api\/earn\/?/,"").replace(/\/$/,"");
+  if(route==="admin/overview"&&request.method==="GET"){
+   const configured=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(x=>String(x||"").toLowerCase().trim());
+   const primary=configured.includes(who.email)||!!owner;
+   if(!primary)return json({error:"Primary Super Admin access required."},403);
+   const [campaigns,submissions]=await Promise.all([
+    db.prepare("SELECT c.*,u.email AS owner_email,u.display_name AS owner_name FROM earn_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all(),
+    db.prepare("SELECT a.*,c.title,c.platform,c.reward_coins,c.owner_id,u.display_name AS creator_name,u.email AS creator_email FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=a.creator_id ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 ELSE 1 END,a.created_at DESC LIMIT 500").all()
+   ]);
+   return json({campaigns:campaigns.results||[],submissions:submissions.results||[]});
+  }
+  if(u.role!=="USER"||staff||owner)return json({error:"Management accounts cannot perform User earning actions."},403);
   if(route==="campaigns"&&request.method==="GET"){
    const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,(SELECT COUNT(*) FROM earn_applications a WHERE a.campaign_id=c.id AND a.status IN ('ACCEPTED','SUBMITTED','APPROVED')) AS filled,(SELECT status FROM earn_applications a WHERE a.campaign_id=c.id AND a.creator_id=? LIMIT 1) AS my_status FROM earn_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) ORDER BY c.created_at DESC LIMIT 100").bind(who.id,who.id).all();
    return json({campaigns:rows.results||[]});
