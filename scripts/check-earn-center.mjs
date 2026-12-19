@@ -27,6 +27,7 @@ must(api.includes('/(pause|resume)$/i')&&api.includes("Campaign status changed")
 must(api.includes("AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND status IN (\'ACCEPTED\',\'SUBMITTED\'))")&&api.includes("AND EXISTS(SELECT 1 FROM earn_campaigns WHERE id=? AND status=\'OPEN\' AND owner_id<>?)"),"Campaign accept/close transitions must be guarded against concurrent state changes");
 must(api.includes("total_spent=total_spent+?")&&api.includes("c.status IN ('OPEN','PAUSED')"),"Payout spend accounting or accepted-work submission during pause is missing");
 must(api.includes("Choose a real calendar deadline"),"Campaign deadlines must reject impossible calendar dates");
+must(api.includes("Deadline must be today or a future date")&&page.includes("elements.deadline.min"),"Expired campaign deadlines must be rejected in the API and form");
 must(page.includes("Find tasks")&&page.includes("My Tasks")&&page.includes("Create a task")&&page.includes("My campaigns"),"Earn Center UI sections are incomplete");
 must(page.includes("Approve & pay")&&page.includes("Submit for review"),"Creator submit / advertiser review UI is missing");
 must(page.includes("notificationToggle")&&page.includes("notificationPanel")&&page.includes("markAllRead"),"Earn Center notification controls are missing");
