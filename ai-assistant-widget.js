@@ -53,7 +53,7 @@ export function mountAiCreator(api){
  .as-ai-msg{max-width:94%;padding:12px 14px;border-radius:15px;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
  .as-ai-msg.assistant{align-self:flex-start;background:#fff;border:1px solid #d5dde6;color:#26384c;border-bottom-left-radius:5px}
  .as-ai-msg.user{align-self:flex-end;background:linear-gradient(120deg,#40556e,#718096);color:#fff;border-bottom-right-radius:5px}
- #asAiSuggestions{display:flex;gap:7px;flex-wrap:wrap;padding:12px 15px;border-top:1px solid #d7dee7;background:#f8fafc}
+ #asAiSuggestions{display:flex;gap:7px;flex-wrap:wrap;padding:12px 15px;border-top:1px solid #d7dee7;background:#f8fafc}\n #asAiTools select:focus{outline:0;border-color:#8294a8;box-shadow:0 0 0 2px #94a3b833}
  #asAiSuggestions button{border:1px solid #c6d0dc;border-radius:999px;padding:8px 11px;font-size:11px;font-weight:750;color:#42546a;background:#fff}
  #asAiForm{display:flex;gap:9px;padding:13px 14px;border-top:1px solid #d7dee7;background:#fff}
  #asAiInput{min-width:0;flex:1;resize:none;min-height:48px;max-height:140px;border:1px solid #c5ced8;border-radius:13px;padding:12px;font-size:13px;color:#26384c;background:#f8fafc}
@@ -66,8 +66,14 @@ export function mountAiCreator(api){
  panel.innerHTML=`
  <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">AIR SNATCHER CREATOR NETWORK</div><div style="font-size:19px;font-weight:900;margin-top:3px">AI Creator Assistant</div><div style="font-size:11px;opacity:.8;margin-top:3px">Your workspace guide & creator coach</div></div><div style="display:flex;gap:7px"><button id="asAiNew" type="button" aria-label="New chat" title="New chat">↻</button><button id="asAiClose" type="button" aria-label="Close AI assistant">✕</button></div></header>
  <div id="asAiContext"><strong id="asAiContextTitle">You are in your workspace</strong><p id="asAiContextQuestion">What would you like to do here? Tell me what you need help with, and I’ll guide you step by step.</p></div>
+ <div id="asAiTools" aria-label="AI content tools" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 15px;background:#f8fafc;border-bottom:1px solid #d7dee7">
+ <label style="display:grid;gap:5px;font-size:11px;font-weight:800;color:#526276">What are you creating?
+ <select id="asAiMode" style="width:100%;min-width:0;border:1px solid #c6d0dc;border-radius:10px;padding:9px;background:white;color:#26384c;font-size:12px"><option value="general">General help</option><option value="social">Social media content</option><option value="marketplace">AIR SNATCHER campaign</option><option value="ecommerce">E-commerce product listing</option><option value="thumbnail">Thumbnail / product image brief</option></select></label>
+ <label style="display:grid;gap:5px;font-size:11px;font-weight:800;color:#526276">Platform
+ <select id="asAiPlatform" style="width:100%;min-width:0;border:1px solid #c6d0dc;border-radius:10px;padding:9px;background:white;color:#26384c;font-size:12px"><option value="auto">Auto detect / Other</option><option>YouTube</option><option>Instagram</option><option>TikTok</option><option>Facebook</option><option>Amazon</option><option>Flipkart</option><option>Meesho</option><option>Myntra</option><option>Shopify</option><option>Etsy</option><option>eBay</option><option>Walmart Marketplace</option><option>Other marketplace</option></select></label>
+ </div>
  <div id="asAiMessages" role="log" aria-live="polite"></div>
- <div id="asAiSuggestions"><button type="button" data-prompt="Explain this section to me step by step.">Explain this section</button><button type="button" data-prompt="What should I do next on this page?">What should I do next?</button><button type="button" data-prompt="Help me complete the task I am working on here.">Help with this task</button></div>
+ <div id="asAiSuggestions"><button type="button" data-prompt="Explain this section to me step by step.">Explain this section</button><button type="button" data-prompt="What should I do next on this page?">What should I do next?</button><button type="button" data-prompt="Help me complete the task I am working on here.">Help with this task</button><button type="button" data-prompt="Create a complete product listing with an SEO title, key features, detailed description, search keywords and tags. Ask me for product details if needed.">Create product listing</button><button type="button" data-prompt="Create a platform-optimised campaign brief with title, description, deliverables, creator requirements and CTA.">Create campaign brief</button><button type="button" data-prompt="Create a YouTube-ready title, description, tags, keywords and thumbnail concept for my video.">YouTube SEO pack</button></div>
  <form id="asAiForm"><textarea id="asAiInput" rows="1" maxlength="3500" placeholder="Tell me what you want to do here…" aria-label="Message AI Creator"></textarea><button id="asAiSend" type="submit">Send</button></form>
  <div id="asAiFoot">AI guidance only — you stay in control of actions, submissions and publishing. Free daily usage limits apply.</div>`;
  document.body.appendChild(panel);
@@ -85,7 +91,7 @@ export function mountAiCreator(api){
   const heading=document.querySelector("main>header h1")?.textContent?.trim()||document.querySelector("main h1")?.textContent?.trim()||document.title;
   const label=active?.textContent?.trim()||({ "dashboard.html":"Overview","marketplace.html":"Creator Marketplace","creator-feedback.html":"Creator Feedback","connect-accounts.html":"Social Accounts","rewards.html":"Creator Rewards","creator-onboarding.html":"Creator Onboarding"}[path]||heading);
   const section=document.querySelector("main section:not(.hidden) h2,main section:not(.hidden) h3")?.textContent?.trim();
-  return {page:label,section:section||"",url:path,heading};
+  return {page:label,section:section||"",url:path,heading,content_mode:panel.querySelector("#asAiMode")?.value||"general",platform:panel.querySelector("#asAiPlatform")?.value||"auto"};
  };
  const contextLabel=ctx=>ctx.section?ctx.page+" · "+ctx.section:ctx.page;
  const welcome=()=>{const ctx=pageContext(),label=contextLabel(ctx);lastContext=label;panel.querySelector("#asAiContextTitle").textContent="You are in: "+label;panel.querySelector("#asAiContextQuestion").textContent="What would you like to do in this section? Tell me what you want to achieve or where you’re stuck, and I’ll guide you step by step.";messages.innerHTML="";add("assistant","Hi! I can guide you around "+label+".\n\nWhat are you trying to do here, or what would you like help understanding?");};
