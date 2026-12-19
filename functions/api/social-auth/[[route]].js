@@ -68,6 +68,7 @@ async function ensureSocialAccountsCompatibility(db){
  const legacyExternalId=["platform_user_id","external_user_id","social_user_id"].find(name=>columns.has(name));
  if(legacyExternalId) await db.prepare("UPDATE social_accounts SET provider_user_id="+legacyExternalId+" WHERE provider_user_id IS NULL OR provider_user_id=''").run();
  await db.prepare("UPDATE social_accounts SET connected_at=COALESCE(NULLIF(connected_at,''),CURRENT_TIMESTAMP),updated_at=COALESCE(NULLIF(updated_at,''),CURRENT_TIMESTAMP)").run();
+ for(const [name,definition] of [["avatar_url","TEXT NOT NULL DEFAULT ''"],["subscriber_count","INTEGER"]])if(!socialColumnNames.has(name)){try{await db.prepare("ALTER TABLE social_accounts ADD COLUMN "+name+" "+definition).run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}}
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_accounts_user ON social_accounts(user_id,connected_at DESC)").run();
 }
 
@@ -174,7 +175,7 @@ function providerConfig(p,env,redirect){
 }
 async function getProfile(provider,access,env,db,instanceUrl=null){
  let r,d;
- if(provider==="youtube"){r=await providerFetch(db,provider,"https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true",{headers:{Authorization:"Bearer "+access}});d=await r.json();const c=d.items?.[0];if(!r.ok||!c)throw new Error("No YouTube channel was returned for this Google account.");return {id:c.id,name:c.snippet?.title||"YouTube channel",username:c.snippet?.customUrl||c.id,url:"https://www.youtube.com/channel/"+c.id,avatar_url:c.snippet?.thumbnails?.high?.url||c.snippet?.thumbnails?.medium?.url||c.snippet?.thumbnails?.default?.url||"",subscriber_count:Number(c.statistics?.subscriberCount||0)};}
+ if(provider==="youtube"){r=await providerFetch(db,provider,"https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true",{headers:{Authorization:"Bearer "+access}});d=await r.json();const c=d.items?.[0];if(!r.ok||!c)throw new Error("No YouTube channel was returned for this Google account.");return {id:c.id,name:c.snippet?.title||"YouTube channel",username:c.snippet?.customUrl||c.id,url:"https://www.youtube.com/channel/"+c.id,avatar_url:c.snippet?.thumbnails?.high?.url||c.snippet?.thumbnails?.medium?.url||c.snippet?.thumbnails?.default?.url||"",subscriber_count:c.statistics?.subscriberCount==null?null:Number(c.statistics.subscriberCount)};}
  if(provider==="facebook"){r=await providerFetch(db,provider,"https://graph.facebook.com/v27.0/me?fields=id,name",{headers:{Authorization:"Bearer "+access}},1,"oauth_verification");d=await r.json();if(!r.ok||!d.id)throw new Error(d.error?.message||"Facebook profile could not be read.");return {id:d.id,name:d.name||"Facebook account",username:d.name||d.id,url:"https://www.facebook.com/"+d.id};}
  if(provider==="instagram"){r=await providerFetch(db,provider,"https://graph.facebook.com/v27.0/me/accounts?fields=id,name,instagram_business_account{id,username}",{headers:{Authorization:"Bearer "+access}},1,"oauth_verification");d=await r.json();const page=(d.data||[]).find(x=>x.instagram_business_account?.id);if(!r.ok||!page)throw new Error("No Instagram professional account linked to a Facebook Page was found. Link an Instagram Business or Creator account to a Facebook Page and try again.");const ig=page.instagram_business_account;return {id:ig.id,name:ig.username||"Instagram account",username:ig.username||ig.id,url:ig.username?"https://www.instagram.com/"+ig.username+"/":""};}
  if(provider==="twitch"){r=await providerFetch(db,provider,"https://api.twitch.tv/helix/users",{headers:{Authorization:"Bearer "+access,"Client-Id":env.TWITCH_CLIENT_ID}},1,"oauth_verification");d=await r.json();const u=d.data?.[0];if(!r.ok||!u)throw new Error("Twitch profile could not be read.");return {id:u.id,name:u.display_name||u.login,username:u.login,url:"https://www.twitch.tv/"+u.login};}
@@ -323,9 +324,9 @@ export async function onRequest({request,env}){
    const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(row.provider,profileId,row.user_id).first();
    const id=existing?.id||crypto.randomUUID();
    if(existing){
-    await db.prepare("UPDATE social_accounts SET handle=?,username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profileUsername,profileUsername,profileName,profileUrl,id).run();
+    await db.prepare("UPDATE social_accounts SET handle=?,username=?,display_name=?,profile_url=?,avatar_url=?,subscriber_count=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profileUsername,profileUsername,profileName,profileUrl,String(profile?.avatar_url||""),profile?.subscriber_count??null,id).run();
    }else{
-    await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,handle,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,row.provider,profileId,profileUsername,profileUsername,profileName,profileUrl).run();
+    await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,handle,username,display_name,profile_url,avatar_url,subscriber_count,connected_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,row.user_id,row.provider,row.provider,profileId,profileUsername,profileUsername,profileName,profileUrl,String(profile?.avatar_url||""),profile?.subscriber_count??null).run();
    }
    const accessEnc=await seal(td.access_token,env),refreshEnc=td.refresh_token?await seal(td.refresh_token,env):null,expires=td.expires_in?Math.floor(Date.now()/1000)+Number(td.expires_in):null;
    let tokenScope=Array.isArray(td.scope)?td.scope.join(" "):String(td.scope||"");
@@ -1116,7 +1117,7 @@ export async function onRequest({request,env}){
   if(action==="status"&&request.method==="GET"){
    const skipped=await db.prepare("SELECT user_id FROM social_onboarding_preferences WHERE user_id=?").bind(who.id).first();
    const policy=await db.prepare("SELECT policy_version,accepted_at FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();
-   const rows=await db.prepare("SELECT a.id,a.provider,a.username,a.display_name,a.profile_url,a.connected_at,t.scope,t.expires_at,CASE WHEN t.refresh_token_enc IS NOT NULL THEN 1 ELSE 0 END AS has_refresh_token FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
+   const rows=await db.prepare("SELECT a.id,a.provider,a.username,a.display_name,a.profile_url,a.avatar_url,a.subscriber_count,a.connected_at,t.scope,t.expires_at,CASE WHEN t.refresh_token_enc IS NOT NULL THEN 1 ELSE 0 END AS has_refresh_token FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','bluesky','mastodon') ORDER BY a.connected_at").bind(who.id).all();
    const quotaPolicies=await db.prepare("SELECT provider,enabled,daily_limit,monthly_limit FROM social_api_quota_policies").all();
    const connected=(rows.results||[]).map(row=>{
     const scopes=String(row.scope||"").split(/[ ,]+/).filter(Boolean),provider=row.provider;
