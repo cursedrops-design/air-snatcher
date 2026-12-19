@@ -37,6 +37,7 @@ must(!page.includes('try{s=await api("campaigns/"+c.id+"/submissions")}catch{}')
 must(dashboard.includes('href="/earn-center.html"')&&hub.includes('href="/earn-center.html"'),"User Panel navigation does not expose Earn Center");
 must(owner.includes('href="/earn-center-admin.html"')&&admin.includes("/api/earn/admin/overview"),"Primary Owner oversight page is not connected");
 must(admin.includes("Global notifications")&&admin.includes("data-read-notice")&&admin.includes("admin/notifications/read"),"Primary Owner notification inbox and read actions are missing");
+must(admin.includes("#ecfdf5")&&admin.includes("#047857")&&page.includes('class="user-luxury-silver"'),"Earn Center must preserve Emerald Green Owner and Luxury Silver User role themes");
 must(page.includes('data-state="pause"')&&page.includes('data-state="resume"')&&page.includes("Existing accepted creators can still submit"),"Campaign pause/resume controls and accepted creator protection are missing");
 must(!/WATCH_TIME|PAID_VIEW|PAID_LIKE|PAID_FOLLOW|SUBSCRIBE_REWARD/i.test(api),"Disallowed paid metric manipulation task types found");
 const tmp=path.join(os.tmpdir(),"air-snatcher-earn-center-check.mjs");
