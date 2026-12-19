@@ -1,5 +1,5 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
-const MODEL="@cf/meta/llama-3.1-8b-instruct";
+const MODEL="@cf/google/gemma-4-26b-a4b-it";
 const GLOBAL_DAILY_REQUEST_CAP=80;
 const USER_DAILY_REQUEST_CAP=8;
 const DAILY_NEURON_STOP=7000;
