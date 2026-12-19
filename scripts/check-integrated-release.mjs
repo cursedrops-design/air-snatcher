@@ -9,25 +9,25 @@ const assert=(condition,message)=>{if(!condition)throw new Error(message)};
 const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?walk(path.join(dir,entry.name)):[path.join(dir,entry.name)]);
 let checked=0;
 for(const file of fs.readdirSync(root).filter(name=>name.endsWith(".html"))){
- const html=read(file),re=/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi;let match;
+ const html=read(file),re=/<script\b([^>]*)>([\s\S]*?)<\/script>/gi;let match;
  while((match=re.exec(html))){
-  if(!/\\btype\\s*=\\s*["']module["']/i.test(match[1])||/\\bsrc\\s*=/.test(match[1]))continue;
+  if(!/\btype\s*=\s*["']module["']/i.test(match[1])||/\bsrc\s*=/.test(match[1]))continue;
   const temp=path.join(os.tmpdir(),"air-snatcher-"+process.pid+"-"+checked+++".mjs");fs.writeFileSync(temp,match[2]);
   const result=spawnSync(process.execPath,["--check",temp],{encoding:"utf8"});fs.rmSync(temp,{force:true});
-  assert(result.status===0,"Module syntax failed: "+file+"\\n"+(result.stderr||result.stdout));
+  assert(result.status===0,"Module syntax failed: "+file+"\n"+(result.stderr||result.stdout));
  }
 }
 for(const file of walk(path.join(root,"functions")).filter(file=>file.endsWith(".js"))){
  const result=spawnSync(process.execPath,["--check",file],{encoding:"utf8"});
- assert(result.status===0,"Cloudflare function syntax failed: "+path.relative(root,file)+"\\n"+(result.stderr||result.stdout));
+ assert(result.status===0,"Cloudflare function syntax failed: "+path.relative(root,file)+"\n"+(result.stderr||result.stdout));
 }
-const creatorHtml=read("creator.html"),creatorScripts=[...creatorHtml.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];
+const creatorHtml=read("creator.html"),creatorScripts=[...creatorHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 assert(creatorScripts.length>0,"Public creator portfolio script is missing.");
-for(const [index,script] of creatorScripts.entries()){const temp=path.join(os.tmpdir(),"air-snatcher-creator-"+process.pid+"-"+index+".mjs");fs.writeFileSync(temp,script[1]);const result=spawnSync(process.execPath,["--check",temp],{encoding:"utf8"});fs.rmSync(temp,{force:true});assert(result.status===0,"Public creator portfolio syntax failed.\\n"+(result.stderr||result.stdout));}
+for(const [index,script] of creatorScripts.entries()){const temp=path.join(os.tmpdir(),"air-snatcher-creator-"+process.pid+"-"+index+".mjs");fs.writeFileSync(temp,script[1]);const result=spawnSync(process.execPath,["--check",temp],{encoding:"utf8"});fs.rmSync(temp,{force:true});assert(result.status===0,"Public creator portfolio syntax failed.\n"+(result.stderr||result.stdout));}
 const schema=read("schema.sql");
-assert(!schema.includes("\\\\n"),"D1 schema contains escaped newline text.");
+assert(!schema.includes("\\n"),"D1 schema contains escaped newline text.");
 const schemaTest=spawnSync("python3",["-c","import sqlite3,sys; s=sys.stdin.read(); db=sqlite3.connect(':memory:'); db.executescript(s); db.executescript(s); cols={r[1] for r in db.execute('PRAGMA table_info(users)')}; assert {'id','email','password_hash','plan_key','role','status'} <= cols"],{input:schema,encoding:"utf8"});
-assert(schemaTest.status===0,"Fresh/repeated D1 schema validation failed.\\n"+(schemaTest.stderr||schemaTest.stdout));
+assert(schemaTest.status===0,"Fresh/repeated D1 schema validation failed.\n"+(schemaTest.stderr||schemaTest.stdout));
 
 const social=read("functions/api/social-auth/[[route]].js");
 const bio=read("functions/api/social-verification/[[route]].js");
@@ -52,7 +52,7 @@ assert(social.includes('scope:"https://www.googleapis.com/auth/youtube.readonly"
 assert(social.includes("part=snippet,statistics&mine=true")&&social.includes("avatar_url")&&social.includes("subscriber_count"),"YouTube connection must fetch basic channel identity, avatar and subscriber count.");
 assert(social.includes('if(action==="facebook"||action==="instagram"||action==="twitch"||action==="bluesky")'),"Meta, Twitch and legacy Bluesky App Password API routes must be blocked.");
 assert(social.includes('row.provider==="facebook"||row.provider==="instagram"')&&social.includes("provider_retired"),"Old Meta OAuth callbacks must be retired before token exchange.");
-assert(social.includes('if(action==="youtube"&&parts[1]==="publish"&&request.method==="POST"){\\n   return json({error:"YouTube publishing is disabled.'),"YouTube upload endpoints must be blocked under the readonly-only scope.");
+assert(social.includes('if(action==="youtube"&&parts[1]==="publish"&&request.method==="POST"){\n   return json({error:"YouTube publishing is disabled.'),"YouTube upload endpoints must be blocked under the readonly-only scope.");
 assert(connect.includes('const PROVIDERS=["youtube","bluesky","mastodon"]')&&connect.includes('BIO_PROVIDERS=[{id:"facebook"')&&connect.includes('id:"instagram"')&&connect.includes('id:"reddit"'),"Connect Accounts must show the three OAuth options and three bio-code platforms.");
 assert(connect.includes("/api/social-verification/start")&&connect.includes("/api/social-verification/verify")&&connect.includes("Copy Code")&&connect.includes("Open Profile in New Tab")&&connect.includes("Verify Account")&&connect.includes('target="_blank"'),"Bio-code connection must include all three inline verification steps and new-tab profile opening.");
 assert(connect.includes("Bluesky OAuth client metadata")&&connect.includes("App Password method is disabled")&&!connect.includes('type="password"'),"Bluesky App Password fallback must remain disabled pending official OAuth + DPoP.");
@@ -83,6 +83,6 @@ const accountApi=read("functions/api/[[route]].js");
 assert(accountApi.includes("ACCOUNT_EMAIL_CHANGED")&&accountApi.includes("UPDATE users SET email=?")&&accountApi.includes("UPDATE primary_admins SET email=?"),"Verified email changes must sync to D1 and be audited.");
 assert(dashboard.includes('data-edit-campaign="')&&dashboard.includes('data-delete-campaign="')&&dashboard.includes("function renderCampaignAnalytics()"),"Existing campaign management and analytics must remain intact.");
 assert(accountApi.includes("primary-admin/campaign-reports")&&accountApi.includes("CAMPAIGN_REPORT_REVIEWED"),"Primary Owner campaign report moderation must remain intact.");
-assert(!/DROP\\s+TABLE|DELETE\\s+FROM\\s+users/i.test(rewards),"Rewards migrations must not delete user records.");
+assert(!/DROP\s+TABLE|DELETE\s+FROM\s+users/i.test(rewards),"Rewards migrations must not delete user records.");
 
 console.log("AIR SNATCHER integrated release checks passed: zero-cost connections, bio-code verification, safe creator rewards, eligibility gates, onboarding and existing account/campaign controls.");
