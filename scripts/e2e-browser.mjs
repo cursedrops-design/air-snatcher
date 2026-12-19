@@ -41,8 +41,8 @@ async function login(browser,email,password,role){
   check(path.endsWith("/dashboard.html"),"User credentials reach expected dashboard (got "+path+")");
   if(path.endsWith("/dashboard.html")){
    const links=p.locator('aside nav a.navlink[href^="#"]'),n=await links.count();check(n>=10,"User sidebar has 10+ workspace routes");
-   const hrefs=new Set();
-   for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),target=h?p.locator(h):p.locator("__missing__");check(!hrefs.has(h),"User route is unique: "+h);hrefs.add(h);await a.click();await wait(150);check(await target.count()>0&&await target.isVisible(),"User route "+h+" opens its dedicated workspace");}
+   const hrefs=new Set(),titles={overview:"Overview",campaigns:"Campaign management",contentPlanner:"Content planner",publishing:"Publishing studio",schedule:"Publishing schedule",analytics:"Analytics",reports:"Reports",publishingHistory:"Publishing history",plans:"VIP Plans",account:"Account settings",supportCentre:"Support / Help Centre"};
+   for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),key=(h||"").slice(1);check(!hrefs.has(h),"User route is unique: "+h);hrefs.add(h);await a.click();await wait(180);const active=await a.getAttribute("aria-current");const heading=(await p.locator("main>header h1").textContent().catch(()=>"")).trim();check(active==="page"&&heading===titles[key],"User route "+h+" opens its dedicated workspace (heading: "+heading+")");}
    await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"User workspace fits 390px viewport");
   }
  }
