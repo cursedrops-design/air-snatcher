@@ -131,6 +131,8 @@ try{
  ok(finalWallet.balance===8&&finalWallet.held_balance===0&&finalWallet.total_spent===2,"refund restores available balance without erasing the actual paid spend");
  r=await call(accounts.advertiser,"campaigns","POST",{title:"Buy watch time",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Pay creators to watch this video for two hours and increase channel watch time artificially.",reward_coins:1,slots:1});
  ok(r.status===400,"server blocks paid watch-time and artificial engagement campaigns");
+ r=await call(accounts.advertiser,"campaigns","POST",{title:"Pay for 500 followers",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Pay for 500 followers and subscribers to inflate this channel's audience as the deliverable.",reward_coins:1,slots:1});
+ ok(r.status===400,"server also blocks paid likes, followers and subscriber-growth tasks");
  r=await call(accounts.advertiser,"campaigns","POST",{title:"Impossible date test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2026-02-30"});
  ok(r.status===400,"server rejects impossible calendar dates");
  r=await call(accounts.staff,"campaigns");
