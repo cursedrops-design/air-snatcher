@@ -57,6 +57,7 @@ export async function onRequest({request,env}){
   }
   const user=await db.prepare("SELECT id,role,status FROM users WHERE id=?").bind(who.id).first();
   if(!user||user.status!=="ACTIVE"||user.role!=="USER")return json({error:"Only standard User accounts can connect social profiles."},403);
+  if(route==="start"||route==="verify"){const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Accept the Air Snatcher policy before verifying a social profile."},403);}
   if(route==="status"&&request.method==="GET"){
    const rows=await db.prepare("SELECT id,platform,profile_url,status,review_note,created_at FROM social_bio_verifications WHERE user_id=? ORDER BY platform").bind(who.id).all();
    return json({accounts:rows.results||[]});
