@@ -201,13 +201,13 @@ export async function onRequest({request,env}){
    return json({success:true,status:"PENDING"});
   }
   if(route==="admin/roadmap"&&request.method==="GET"){
-   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const rows=await db.prepare("SELECT p.user_id,p.task_key,p.status,p.proof_url,p.proof_note,p.created_at,u.email,u.display_name FROM creator_roadmap_progress p JOIN users u ON u.id=p.user_id WHERE p.status='PENDING' ORDER BY p.created_at ASC LIMIT 300").all();
    return json({submissions:rows.results||[],tasks:ROADMAP_TASKS});
   }
   const roadmapReview=route.match(/^admin\/roadmap\/([A-Za-z0-9_-]{1,128})\/([a-z0-9_]+)$/i);
   if(roadmapReview&&request.method==="PUT"){
-   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const body=await request.json().catch(()=>null),status=safeText(body?.status,20).toUpperCase(),targetId=roadmapReview[1],taskKey=roadmapReview[2];
    if(!["COMPLETED","REJECTED"].includes(status))return json({error:"Choose COMPLETED or REJECTED."},400);
    const row=await db.prepare("SELECT user_id,status FROM creator_roadmap_progress WHERE user_id=? AND task_key=?").bind(targetId,taskKey).first();
@@ -455,14 +455,14 @@ export async function onRequest({request,env}){
    return json({success:true,status:"PENDING",message:"Submitted for admin verification."});
   }
   if(route==="admin/tasks"&&request.method==="GET"){
-   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const rows=await db.prepare("SELECT t.id,t.title,t.category,t.platform,t.description,t.destination_url,t.reward_coins,t.timer_seconds,t.active,t.campaign_id,t.created_at,c.name AS campaign_name,c.status AS campaign_status,u.email AS campaign_owner_email,COALESCE(b.allocated_coins,0) AS campaign_budget_allocated,COALESCE(b.reserved_coins,0) AS campaign_budget_reserved,COALESCE(b.spent_coins,0) AS campaign_budget_spent FROM reward_tasks t LEFT JOIN campaigns c ON c.id=t.campaign_id LEFT JOIN users u ON u.id=c.owner_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=t.campaign_id ORDER BY t.created_at DESC LIMIT 200").all();
    const submissions=await db.prepare("SELECT s.id,s.task_id,s.user_id,u.email,t.title,t.platform,t.campaign_id,c.name AS campaign_name,s.status,s.session_state,s.reward_coins,s.started_at,s.submitted_at,s.reviewed_at,s.review_reason,s.proof_url,s.proof_note FROM reward_submissions s JOIN users u ON u.id=s.user_id JOIN reward_tasks t ON t.id=s.task_id LEFT JOIN campaigns c ON c.id=t.campaign_id ORDER BY CASE WHEN s.status='PENDING' AND s.session_state!='EXPIRED' THEN 0 WHEN s.session_state='EXPIRED' THEN 1 ELSE 2 END,s.created_at DESC LIMIT 300").all();
    const campaigns=await db.prepare("SELECT c.id,c.name,c.status,c.start_date,c.end_date,u.email AS owner_email,COALESCE(b.allocated_coins,0) AS allocated_coins,COALESCE(b.reserved_coins,0) AS reserved_coins,COALESCE(b.spent_coins,0) AS spent_coins,MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) AS available_coins FROM campaigns c JOIN users u ON u.id=c.owner_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=c.id WHERE c.status='ACTIVE' AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) ORDER BY c.created_at DESC LIMIT 250").all();
    return json({tasks:rows.results||[],submissions:submissions.results||[],campaigns:campaigns.results||[]});
   }
   if(route==="admin/tasks"&&request.method==="POST"){
-   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const b=await request.json().catch(()=>null),title=safeText(b?.title,120),category=safeText(b?.category,20),platform=safeText(b?.platform,20),description=safeText(b?.description,2000),destination=safeText(b?.destination_url,500),reward=Number(b?.reward_coins),timer=Number(b?.timer_seconds),campaignId=safeText(b?.campaign_id,36);
    if(title.length<3||!categories.includes(category)||!platforms.includes(platform)||!safeDestination(platform,destination)||!Number.isSafeInteger(reward)||reward<1||reward>100000||!Number.isInteger(timer)||timer<5||timer>3600)return json({error:"Check task title, category, platform, official URL, reward and timer."},400);
    if(campaignId&&!/^[a-f0-9-]{36}$/i.test(campaignId))return json({error:"Choose a valid campaign."},400);
@@ -477,7 +477,7 @@ export async function onRequest({request,env}){
   }
   const review=route.match(/^admin\/submissions\/([a-f0-9-]+)$/);
   if(review&&request.method==="PUT"){
-   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const b=await request.json().catch(()=>null),status=safeText(b?.status,10),reason=safeText(b?.reason,500),s=await db.prepare("SELECT * FROM reward_submissions WHERE id=?").bind(review[1]).first();
    if(!s||!["VALID","INVALID"].includes(status))return json({error:"Choose a valid submission and VALID or INVALID decision."},400);
    if(s.status===status)return json({success:true,status,unchanged:true});
@@ -518,12 +518,12 @@ export async function onRequest({request,env}){
    return json({success:true,status});
   }
   if(route==="admin/budgets"&&request.method==="GET"){
-   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const rows=await db.prepare("SELECT c.id AS campaign_id,c.name,c.status,c.start_date,c.end_date,u.email AS owner_email,COALESCE(b.allocated_coins,0) AS allocated_coins,COALESCE(b.reserved_coins,0) AS reserved_coins,COALESCE(b.spent_coins,0) AS spent_coins,MAX(0,COALESCE(b.allocated_coins,0)-COALESCE(b.reserved_coins,0)-COALESCE(b.spent_coins,0)) AS available_coins FROM campaigns c JOIN users u ON u.id=c.owner_id LEFT JOIN campaign_reward_budgets b ON b.campaign_id=c.id WHERE u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) ORDER BY c.created_at DESC LIMIT 300").all();
    return json({campaigns:rows.results||[]});
   }
   if(route==="admin/budgets"&&request.method==="POST"){
-   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const b=await request.json().catch(()=>null),campaignId=safeText(b?.campaign_id,36),amount=Number(b?.amount),description=safeText(b?.description,200)||"Primary Owner campaign reward allocation";
    if(!/^[a-f0-9-]{36}$/i.test(campaignId)||!Number.isSafeInteger(amount)||amount<1||amount>100000000)return json({error:"Choose a campaign and enter an allocation between 1 and 100,000,000 coins."},400);
    const campaign=await db.prepare("SELECT c.id,c.name FROM campaigns c JOIN users u ON u.id=c.owner_id WHERE c.id=? AND u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)").bind(campaignId).first();
@@ -540,12 +540,12 @@ export async function onRequest({request,env}){
    return json({success:true,campaign_id:campaignId,allocated_coins:after,added_coins:amount},201);
   }
   if(route==="admin/settings"&&request.method==="GET"){
-   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const settings=await db.prepare("SELECT * FROM reward_settings WHERE id=1").first(),cats=await db.prepare("SELECT * FROM reward_category_settings ORDER BY category").all();
    return json({settings,categories:cats.results||[]});
   }
   if(route==="admin/settings"&&request.method==="PUT"){
-   if(!await ownerAllowed(db,who.id))return json({error:"Primary Owner access is required."},403);
+   if(!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
    const b=await request.json().catch(()=>null),bonus=Number(b?.signup_bonus),timer=Number(b?.default_timer_seconds),rate=Number(b?.coin_rate);
    if(!Number.isInteger(bonus)||bonus<0||bonus>100000||!Number.isInteger(timer)||timer<5||timer>3600||!Number.isFinite(rate)||rate<=0||rate>1000)return json({error:"Invalid reward settings."},400);
    await db.prepare("UPDATE reward_settings SET signup_bonus=?,default_timer_seconds=?,coin_rate=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").bind(bonus,timer,rate).run();
