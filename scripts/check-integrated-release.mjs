@@ -52,6 +52,7 @@ const terms=read("terms.html");
 const homepage=read("index.html");
 assert(!/\bcoins?\b|\brewards?\b|signup bonus|sign up bonus|earn coins/i.test(homepage)&&/campaign/i.test(homepage)&&/brand/i.test(homepage),"Public homepage must present the B2B campaign marketplace without coin or signup-reward marketing.");
 assert(!/lorem ipsum|sample campaign|demo campaign|dummy data|replace me/i.test(homepage+marketplacePage+creator),"Public marketplace surfaces must not ship sample or unfinished placeholder content.");
+assert(homepage.includes("/assets/creator-campaign-hero.svg")&&read("assets/creator-campaign-hero.svg").includes("<svg")&&read("assets/campaign-visual-fallback.svg").includes("<svg"),"Homepage and campaign cards must use self-hosted artwork and an available local fallback.");
 const userWorkspaceRoutes=[...dashboard.matchAll(/<a class="navlink[^"]*" href="#([^"]+)"/g)].map(m=>m[1]);
 assert(userWorkspaceRoutes.length===11&&new Set(userWorkspaceRoutes).size===11,"User workspace must expose 11 unique section routes.");
 for(const route of userWorkspaceRoutes)assert(dashboard.includes(route+":[")||dashboard.includes('if(page==="'+route+'")'),"User workspace route must have a dedicated page definition: "+route);
