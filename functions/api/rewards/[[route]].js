@@ -30,6 +30,7 @@ async function schema(db){
  "CREATE INDEX IF NOT EXISTS idx_reward_tasks_active ON reward_tasks(active,category,created_at DESC)",
  "CREATE TABLE IF NOT EXISTS reward_submissions (id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES reward_tasks(id),user_id TEXT NOT NULL REFERENCES users(id),status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','VALID','INVALID')),started_at TEXT NOT NULL,ready_at TEXT NOT NULL,submitted_at TEXT,reviewed_at TEXT,reviewed_by TEXT,review_reason TEXT NOT NULL DEFAULT '',reward_coins INTEGER NOT NULL,escrow_status TEXT NOT NULL DEFAULT 'HELD' CHECK(escrow_status IN ('HELD','RELEASED','AWARDED','REVERSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(task_id,user_id))",
  "CREATE INDEX IF NOT EXISTS idx_reward_submissions_review ON reward_submissions(status,created_at DESC)",
+ "ALTER TABLE reward_submissions ADD COLUMN awarded_coins INTEGER NOT NULL DEFAULT 0",
  "CREATE TABLE IF NOT EXISTS coin_escrow (id TEXT PRIMARY KEY,submission_id TEXT NOT NULL UNIQUE REFERENCES reward_submissions(id),user_id TEXT NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'HELD' CHECK(status IN ('HELD','RELEASED','AWARDED','REVERSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS fraud_records (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),submission_id TEXT,reason TEXT NOT NULL,severity TEXT NOT NULL DEFAULT 'REVIEW',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS reward_category_settings (category TEXT PRIMARY KEY,display_name TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,default_timer_seconds INTEGER NOT NULL DEFAULT 30,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
@@ -136,11 +137,12 @@ const ROADMAP_TASKS=[
 async function awardRoadmap(db,userId,taskKey,verifiedBy="SYSTEM"){
  const task=ROADMAP_TASKS.find(x=>x.key===taskKey);if(!task)return false;
  await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(userId).run();
+ const planRow=await db.prepare("SELECT plan_key FROM users WHERE id=?").bind(userId).first(),multipliers={PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5},awardCoins=Math.round(task.coins*Number(multipliers[String(planRow?.plan_key||"FREE").toUpperCase()]||1));
  const tx=id(),ref="roadmap:"+taskKey;
  const result=await db.batch([
-  db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'ROADMAP_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE user_id=? AND reference_id=?)").bind(tx,userId,task.coins,task.coins,ref,"Creator Growth Roadmap · "+task.title,userId,userId,ref),
-  db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS (SELECT 1 FROM coin_transactions WHERE id=?)").bind(task.coins,task.coins,userId,tx),
-  db.prepare("INSERT INTO creator_roadmap_progress(user_id,task_key,status,coins_awarded,verified_by,verified_at,updated_at) VALUES (?,?,'COMPLETED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(user_id,task_key) DO UPDATE SET status='COMPLETED',coins_awarded=excluded.coins_awarded,verified_by=excluded.verified_by,verified_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE creator_roadmap_progress.status<>'COMPLETED'").bind(userId,taskKey,task.coins,verifiedBy)
+  db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'ROADMAP_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE user_id=? AND reference_id=?)").bind(tx,userId,awardCoins,awardCoins,ref,"Creator Growth Roadmap · "+task.title,userId,userId,ref),
+  db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS (SELECT 1 FROM coin_transactions WHERE id=?)").bind(awardCoins,awardCoins,userId,tx),
+  db.prepare("INSERT INTO creator_roadmap_progress(user_id,task_key,status,coins_awarded,verified_by,verified_at,updated_at) VALUES (?,?,'COMPLETED',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(user_id,task_key) DO UPDATE SET status='COMPLETED',coins_awarded=excluded.coins_awarded,verified_by=excluded.verified_by,verified_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE creator_roadmap_progress.status<>'COMPLETED'").bind(userId,taskKey,awardCoins,verifiedBy)
  ]);
  return true;
 }
@@ -486,21 +488,21 @@ export async function onRequest({request,env}){
    if(status==="VALID"){
     if(s.session_state==="EXPIRED")return json({error:"This task session expired and its campaign budget was released. The creator must restart the task before submitting."},409);
     if(s.status!=="PENDING")return json({error:"Only pending submissions can be approved."},409);
-    const balance=Number(w?.balance||0)+Number(s.reward_coins);
+    const planRow=await db.prepare("SELECT plan_key FROM users WHERE id=?").bind(s.user_id).first(),multipliers={PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5},awardedCoins=Math.round(Number(s.reward_coins)*Number(multipliers[String(planRow?.plan_key||"FREE").toUpperCase()]||1)),balance=Number(w?.balance||0)+awardedCoins;
     await db.batch([
-     db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(s.reward_coins,s.reward_coins,s.user_id),
-     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'TASK_REWARD',?,?,?,?)").bind(id(),s.user_id,s.reward_coins,balance,s.id,"Verified task reward"),
-     db.prepare("UPDATE reward_submissions SET status='VALID',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='AWARDED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(who.email,reason,s.id),
+     db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(awardedCoins,awardedCoins,s.user_id),
+     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'TASK_REWARD',?,?,?,?)").bind(id(),s.user_id,awardedCoins,balance,s.id,"Verified task reward · VIP multiplier applied"),
+     db.prepare("UPDATE reward_submissions SET status='VALID',awarded_coins=?,reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='AWARDED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(awardedCoins,who.email,reason,s.id),
      db.prepare("UPDATE coin_escrow SET status='AWARDED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id),
       ...(taskCampaign?.campaign_id&&s.campaign_budget_reserved?[db.prepare("UPDATE campaign_reward_budgets SET reserved_coins=MAX(0,reserved_coins-?),spent_coins=spent_coins+?,updated_at=CURRENT_TIMESTAMP WHERE campaign_id=?").bind(s.reward_coins,s.reward_coins,taskCampaign.campaign_id)]:[])
     ]);
    }else{
     if(s.status==="VALID"){
-     const reversal=Math.min(Number(w?.balance||0),Number(s.reward_coins));
-     const after=Math.max(0,Number(w?.balance||0)-Number(s.reward_coins));
+     const reversal=Math.min(Number(w?.balance||0),Number(s.awarded_coins||s.reward_coins));
+     const after=Math.max(0,Number(w?.balance||0)-Number(s.awarded_coins||s.reward_coins));
      await db.batch([
-      db.prepare("UPDATE coin_wallets SET balance=MAX(0,balance-?),updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(s.reward_coins,s.user_id),
-      db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'REVERSAL',?,?,?,?)").bind(id(),s.user_id,-Number(s.reward_coins),after,s.id,"Reversal of previously approved task reward"),
+      db.prepare("UPDATE coin_wallets SET balance=MAX(0,balance-?),updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(s.awarded_coins||s.reward_coins,s.user_id),
+      db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'REVERSAL',?,?,?,?)").bind(id(),s.user_id,-Number(s.awarded_coins||s.reward_coins),after,s.id,"Reversal of previously approved task reward"),
       db.prepare("UPDATE reward_submissions SET status='INVALID',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,review_reason=?,escrow_status='REVERSED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(who.email,reason,s.id),
       db.prepare("UPDATE coin_escrow SET status='REVERSED',updated_at=CURRENT_TIMESTAMP WHERE submission_id=?").bind(s.id),
       db.prepare("INSERT INTO fraud_records(id,user_id,submission_id,reason,severity) VALUES (?,?,?,?,?)").bind(id(),s.user_id,s.id,reason||"Previously approved task marked INVALID","HIGH"),
