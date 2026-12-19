@@ -95,7 +95,7 @@ body{margin:0;background:#f8f7f4;color:#20242a;font-family:Inter,system-ui,sans-
 <section id="ownerPanel" class="panel p-5 md:p-6 mt-5 hidden"><div class="text-xs font-bold tracking-widest text-orange-700">PRIMARY OWNER REVIEW</div><h2 class="text-xl font-black mt-1">Creator proof review queue</h2><p class="muted text-sm mt-1">Review submitted audits, collaboration URLs and zero-API profile ownership requests. Approval awards coins only once.</p><div id="ownerQueue" class="mt-4 grid gap-3"></div><div class="border-t border-stone-200 mt-5 pt-5"><h3 class="font-black">Social Bio-Code Ownership Verification</h3><div id="bioQueue" class="mt-3 grid gap-3"></div></div></section>
 </main>
 <script type="module">
-import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import{mountAiCreator}from"/ai-assistant-widget.js";import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 const $=id=>document.getElementById(id);let auth;
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function notice(s){$("notice").textContent=s;$("notice").classList.remove("hidden")}
@@ -123,5 +123,5 @@ async function loadOwner(){
   document.querySelectorAll("[data-bio-review]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api("/api/social-verification/owner/review",{method:"POST",body:JSON.stringify({id:b.dataset.bioReview,status:b.dataset.status})});notice("Social profile review saved.");await loadOwner()}catch(e){notice(e.message);b.disabled=false}});
  }catch(e){if(!/Primary Owner access/.test(e.message)&&!/not found/i.test(e.message))notice(e.message)}
 }
-try{const config=await fetch("/api/config").then(r=>r.json());auth=getAuth(initializeApp(config.firebase));onAuthStateChanged(auth,u=>{if(!u){location.replace("/login.html");return}load().catch(e=>{if(!/standard User accounts/i.test(e.message))notice(e.message)}).then(loadOwner)})}catch(e){notice(e.message)}
+try{const config=await fetch("/api/config").then(r=>r.json());auth=getAuth(initializeApp(config.firebase));onAuthStateChanged(auth,async u=>{if(!u){location.replace("/login.html");return}try{const me=await api("/api/me");if(me.user?.role==="USER")mountAiCreator(api)}catch{}load().catch(e=>{if(!/standard User accounts/i.test(e.message))notice(e.message)}).then(loadOwner)})}catch(e){notice(e.message)}
 </script></body></html>
