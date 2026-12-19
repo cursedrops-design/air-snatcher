@@ -19,7 +19,7 @@ async function applySchedule(schedules){
  const document=makeDocument();
  const context={window:catalogContext.window,document,Date,fetch:async()=>({ok:true,json:async()=>({schedules})})};
  vm.runInNewContext(readFileSync("seasonal-theme.js","utf8"),context);
- await Promise.resolve();await Promise.resolve();await Promise.resolve();
+ await new Promise(resolve=>setTimeout(resolve,10));
  return document;
 }
 const active=await applySchedule([{theme_key:"DIWALI_07",enabled:1,start_date:today,end_date:today}]);
