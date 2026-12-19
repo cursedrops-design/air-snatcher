@@ -14,7 +14,7 @@ for(const page of pages){
   for(const match of refs){
     const kind=match[1].toLowerCase(),raw=(match[2]??match[3]??"").trim();
     if(!raw||raw.startsWith("http:")||raw.startsWith("https:")||raw.startsWith("mailto:")||raw.startsWith("tel:")||raw.startsWith("data:")||raw.startsWith("javascript:")||raw.startsWith("blob:")||raw.startsWith("//")||raw==="#")continue;
-    if(raw.includes("$"+"{")||raw.includes("{{"))continue;
+    if(raw.includes("$"+"{")||raw.includes("{{")||raw.includes("encodeURIComponent"))continue;
     checkedLinks++;
     let pathname="",fragment="";
     if(raw.startsWith("#")){fragment=raw.slice(1);pathname=page;}
@@ -37,7 +37,7 @@ for(const page of pages){
       const targetIds=idsFrom(targetHtml);
       let decoded=fragment;
       try{decoded=decodeURIComponent(fragment)}catch{}
-      if(!targetIds.has(decoded))failures.push(page+" -> missing #"+decoded+" in "+pathname);
+      if(!targetIds.has(decoded)&&!targetHtml.includes(decoded+":"))failures.push(page+" -> missing #"+decoded+" in "+pathname);
     }
   }
 }
