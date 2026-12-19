@@ -18,6 +18,8 @@ function render(data){
  $("metricConnected").textContent=String(connected.length);
  $("metricPlatforms").textContent=String(platformCount);
  $("metricAttention").textContent=String(attention);
+ const accountPlan=data.account_plan||{used:connected.length,limit:2,plan_key:"FREE"};
+ $("count").textContent=Number(accountPlan.used||0)+" / "+(Number(accountPlan.limit)>0?Number(accountPlan.limit):"Unlimited")+" total connected social accounts · "+accountPlan.plan_key+" plan";
  const manage=new URLSearchParams(location.search).get("manage")==="1";
  if(manage){$("pageEyebrow").textContent="WORKSPACE · SOCIAL ACCOUNTS";$("pageTitle").textContent="Manage social accounts";$("pageIntro").textContent="Review account health, check publishing readiness, connect additional profiles or disconnect accounts you no longer use.";}
 
@@ -31,9 +33,9 @@ function render(data){
   const subtitle=document.createElement("div");subtitle.className="text-xs muted mt-1";subtitle.textContent=accounts.length?accounts.length+" account"+(accounts.length===1?"":"s")+" connected":"No account connected yet";
   titleWrap.append(title,subtitle);head.append(logo,titleWrap);
   const add=document.createElement("button");add.type="button";add.className="rounded-xl px-4 py-2 text-sm font-bold connect";add.textContent=accounts.length?"Connect / switch account":(p.provider==="bluesky"?"Connect":"Connect account");
-  const ownerPaused=false;
-  add.disabled=ownerPaused||!p.configured;
-  add.title=ownerPaused?"Bluesky access is paused by the Primary Super Admin":add.disabled?"Platform setup or token encryption is not configured yet":"Connect another "+names[p.provider]+" account";
+  const ownerPaused=false,accountPlan=data.account_plan||{used:connected.length,limit:2,plan_key:"FREE"},atAccountLimit=Number(accountPlan.limit)>0&&Number(accountPlan.used)>=Number(accountPlan.limit);
+  add.disabled=ownerPaused||!p.configured||atAccountLimit;
+  add.title=ownerPaused?"Bluesky access is paused by the Primary Super Admin":atAccountLimit?"Your "+accountPlan.plan_key+" plan has reached its "+accountPlan.limit+" connected-account limit":add.disabled?"Platform setup or token encryption is not configured yet":"Connect another "+names[p.provider]+" account";
   if(ownerPaused)subtitle.textContent="Paused by Primary Super Admin · no API requests";else if(p.provider==="bluesky"&&!p.configured)subtitle.textContent="Bluesky OAuth client metadata + DPoP setup required · App Password disabled";
   head.append(add);group.append(head);
   const list=document.createElement("div");list.className="grid gap-2 mt-4";
@@ -83,7 +85,8 @@ function render(data){
   $("metricConnected").textContent=String(Number($("metricConnected").textContent||0)+verifiedCount);
   $("metricPlatforms").textContent=String(Number($("metricPlatforms").textContent||0)+verifiedCount);
   $("metricAttention").textContent=String(Number($("metricAttention").textContent||0)+pendingCount);
-  $("count").textContent=Number($("metricConnected").textContent||0)+" total connected accounts · "+verifiedCount+" zero-API profiles verified · "+pendingCount+" awaiting review";
+  const accountPlan=state.account_plan||{used:Number($("metricConnected").textContent||0),limit:2,plan_key:"FREE"};
+  $("count").textContent=Number(accountPlan.used||0)+" / "+(Number(accountPlan.limit)>0?Number(accountPlan.limit):"Unlimited")+" total connected social accounts · "+accountPlan.plan_key+" plan · "+verifiedCount+" zero-API profiles verified · "+pendingCount+" awaiting review";
 
   for(const p of BIO_PROVIDERS){
    const existing=accounts.find(a=>a.platform===p.id);
@@ -126,7 +129,8 @@ function render(data){
  }
 const requestedProvider=String(location.hash||"").replace(/^#provider-/,"");if(PROVIDERS.includes(requestedProvider)){const target=document.getElementById("provider-"+requestedProvider);if(target){target.scrollIntoView({behavior:"smooth",block:"center"});target.classList.add("ring-2","ring-orange-300");setTimeout(()=>target.classList.remove("ring-2","ring-orange-300"),2200);}}
  renderBioProviders();
- $("count").textContent=data.connected_count+" OAuth account"+(Number(data.connected_count)===1?"":"s")+" 2 active free OAuth platforms + Bluesky OAuth setup pending, plus 4 zero-API verification options";
+ const plan=data.account_plan||{used:data.connected_count||0,limit:2,plan_key:"FREE"};
+ $("count").textContent=Number(plan.used||0)+" / "+(Number(plan.limit)>0?Number(plan.limit):"Unlimited")+" total connected social accounts · "+plan.plan_key+" plan · 2 active free OAuth platforms + zero-API verification options";
  const continueButton=$("continue");
  continueButton.disabled=false;
  async function proceedToWorkspace(button){const skipButton=$("skip"),continueBtn=$("continue");skipButton.disabled=true;continueBtn.disabled=true;const original=button.textContent;button.textContent="Saving…";try{await api("/api/social-auth/skip",{method:"POST",body:JSON.stringify({})});button.textContent="Opening verification step…";location.assign("/creator-onboarding.html")}catch(e){button.textContent=original;skipButton.disabled=false;continueBtn.disabled=false;notice("Could not save your setup choice: "+e.message+". Please try again.")}}
@@ -179,5 +183,5 @@ async function refresh(){
  render(d);
 }
 try{const c=await fetch("/api/config").then(r=>r.json());if(!c.firebase?.apiKey)throw Error("Sign-in is unavailable.");auth=getAuth(initializeApp(c.firebase));onAuthStateChanged(auth,u=>{if(!u){location.replace("/login.html");return}refresh().catch(e=>notice(e.message))});}catch(e){notice(e.message)}
-const params=new URLSearchParams(location.search);if(params.has("error")){const code=params.get("error");const reason=params.get("reason");notice(code==="quota_paused"?(reason?"Connection paused safely: "+reason:"The provider quota/rate-limit policy is not ready. No paid request was made.") :code==="callback_failed"?(reason?"Connection could not finish: "+reason:"The platform could not finish account verification.") :(({expired:"Connection expired. Please try again.",not_configured:"This provider is not configured yet.",denied:"You cancelled the platform authorisation.",token:"The platform could not complete authorisation.",linked_elsewhere:"This social account is already linked to another Air Snatcher user."})[code]||"Connection failed. Please try again."));}if(params.has("connected"))notice(names[params.get("connected")]+" connected successfully.");$("logout").onclick=()=>signOut(auth).then(()=>location.replace("/login.html"));
+const params=new URLSearchParams(location.search);if(params.has("error")){const code=params.get("error");const reason=params.get("reason");notice(code==="quota_paused"?(reason?"Connection paused safely: "+reason:"The provider quota/rate-limit policy is not ready. No paid request was made.") :code==="callback_failed"?(reason?"Connection could not finish: "+reason:"The platform could not finish account verification.") :(({expired:"Connection expired. Please try again.",not_configured:"This provider is not configured yet.",denied:"You cancelled the platform authorisation.",token:"The platform could not complete authorisation.",linked_elsewhere:"This social account is already linked to another Air Snatcher user.",account_limit:"Your plan has reached its total connected social-account limit. Upgrade to add another account."})[code]||"Connection failed. Please try again."));}if(params.has("connected"))notice(names[params.get("connected")]+" connected successfully.");$("logout").onclick=()=>signOut(auth).then(()=>location.replace("/login.html"));
 </script></body></html>
