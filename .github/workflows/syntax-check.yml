@@ -32,6 +32,8 @@ jobs:
         run: |
           node --check 'functions/api/[[route]].js'
           node --check 'functions/api/social-auth/[[route]].js'
+          node --check 'functions/api/social-verification/[[route]].js'
+          node --check 'functions/api/creator-feedback/[[route]].js'
           node --check 'functions/api/rewards/[[route]].js'
           node --check 'functions/api/creator-profile/[[route]].js'
           node --check 'functions/api/marketplace/[[route]].js'
@@ -40,7 +42,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          for page in ('dashboard.html', 'marketplace.html', 'primary-admin.html', 'rewards.html', 'rewards-admin.html', 'login.html', 'creator-onboarding.html'):
+          for page in ('dashboard.html', 'marketplace.html', 'primary-admin.html', 'rewards.html', 'rewards-admin.html', 'login.html', 'creator-onboarding.html', 'creator-feedback.html'):
               html = Path(page).read_text()
               scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
               if not scripts:
@@ -54,6 +56,19 @@ jobs:
           node --check /tmp/rewards-admin.mjs
           node --check /tmp/login.mjs
           node --check /tmp/creator-onboarding.mjs
+          node --check /tmp/creator-feedback.mjs
+      - name: Check public creator portfolio script syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path('creator.html').read_text()
+          scripts = re.findall(r'<script>(.*?)</script>', html, re.S)
+          if not scripts:
+              raise SystemExit('No inline script found in creator.html')
+          Path('/tmp/creator.mjs').write_text('\\n'.join(scripts))
+          PY
+          node --check /tmp/creator.mjs
       - name: Check social account page module syntax
         run: |
           python3 - <<'PY'
