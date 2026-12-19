@@ -7,7 +7,16 @@ async function connectedAccountPlan(db,userId){
   try{await db.prepare("ALTER TABLE users ADD COLUMN "+column+" "+definition).run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
  }
  await db.prepare("CREATE TABLE IF NOT EXISTS plan_catalog (plan_key TEXT PRIMARY KEY,display_name TEXT NOT NULL,limits_json TEXT NOT NULL DEFAULT '{}',active INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
- await db.prepare("CREATE TABLE IF NOT EXISTS reward_social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'MANUAL',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS reward_social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'MANUAL',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform,profile_url))").run();
+ const rewardSchema=await db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='reward_social_accounts'").first();
+ if(rewardSchema?.sql&&!rewardSchema.sql.includes("UNIQUE(user_id,platform,profile_url)")){
+  await db.batch([
+   db.prepare("CREATE TABLE reward_social_accounts_v2 (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'MANUAL',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform,profile_url))"),
+   db.prepare("INSERT INTO reward_social_accounts_v2(id,user_id,platform,handle,profile_url,status,created_at,updated_at) SELECT id,user_id,platform,handle,profile_url,status,created_at,updated_at FROM reward_social_accounts"),
+   db.prepare("DROP TABLE reward_social_accounts"),
+   db.prepare("ALTER TABLE reward_social_accounts_v2 RENAME TO reward_social_accounts")
+  ]);
+ }
  await db.prepare("CREATE TABLE IF NOT EXISTS social_bio_verifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED',review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
  const user=await db.prepare("SELECT plan_key,plan_tier,plan_expires_at FROM users WHERE id=?").bind(userId).first();
  let plan=String(user?.plan_key||user?.plan_tier||"FREE").toUpperCase();
@@ -44,14 +53,14 @@ async function identity(request,env){
  return {id:account.localId,email:String(account.email||"").toLowerCase()};
 }
 async function schema(db){
- await db.prepare("CREATE TABLE IF NOT EXISTS social_bio_verifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit','twitch')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS social_bio_verifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit','twitch')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform,profile_url))").run();
  const schemaRow=await db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='social_bio_verifications'").first();
- if(schemaRow?.sql&&!schemaRow.sql.includes("'twitch'")){
+ if(schemaRow?.sql&&!schemaRow.sql.includes("UNIQUE(user_id,platform,profile_url)")){
   await db.batch([
-   db.prepare("CREATE TABLE social_bio_verifications_v2 (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit','twitch')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))"),
-   db.prepare("INSERT INTO social_bio_verifications_v2(id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at) SELECT id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at FROM social_bio_verifications"),
+   db.prepare("CREATE TABLE social_bio_verifications_v3 (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit','twitch')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform,profile_url))"),
+   db.prepare("INSERT INTO social_bio_verifications_v3(id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at) SELECT id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at FROM social_bio_verifications"),
    db.prepare("DROP TABLE social_bio_verifications"),
-   db.prepare("ALTER TABLE social_bio_verifications_v2 RENAME TO social_bio_verifications")
+   db.prepare("ALTER TABLE social_bio_verifications_v3 RENAME TO social_bio_verifications")
   ]);
  }
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_bio_review ON social_bio_verifications(status,created_at)").run();
@@ -91,7 +100,7 @@ export async function onRequest({request,env}){
     if(status==="VERIFIED"){
      const path=new URL(row.profile_url).pathname.split("/").filter(Boolean),handle=row.platform==="facebook"?(path[0]||"Facebook Page"):row.platform==="instagram"?(path[0]||"Instagram creator"):(path[path.length-1]||"Reddit user");
      await db.batch([
-      db.prepare("INSERT INTO reward_social_accounts(id,user_id,platform,handle,profile_url,status) VALUES (?,?,?,?,?,'VERIFIED') ON CONFLICT(user_id,platform) DO UPDATE SET handle=excluded.handle,profile_url=excluded.profile_url,status='VERIFIED',updated_at=CURRENT_TIMESTAMP").bind(id(),row.user_id,row.platform,handle,row.profile_url),
+      db.prepare("INSERT INTO reward_social_accounts(id,user_id,platform,handle,profile_url,status) VALUES (?,?,?,?,?,'VERIFIED') ON CONFLICT(user_id,platform,profile_url) DO UPDATE SET handle=excluded.handle,status='VERIFIED',updated_at=CURRENT_TIMESTAMP").bind(id(),row.user_id,row.platform,handle,row.profile_url),
       db.prepare("UPDATE social_bio_verifications SET status='VERIFIED',review_note=?,reviewed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(note,who.id,recordId)
      ]);
     }else await db.prepare("UPDATE social_bio_verifications SET status='REJECTED',review_note=?,reviewed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(note,who.id,recordId).run();
@@ -113,12 +122,12 @@ export async function onRequest({request,env}){
    if(!profile)return json({error:"Enter a valid public "+platform+" profile URL."},400);
    const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const random=new Uint8Array(6);crypto.getRandomValues(random);const code=Array.from(random,x=>alphabet[x%alphabet.length]).join("");
    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code));const hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
-   const existing=await db.prepare("SELECT id,status,profile_url FROM social_bio_verifications WHERE user_id=? AND platform=?").bind(who.id,platform).first();
+   const existing=await db.prepare("SELECT id,status,profile_url FROM social_bio_verifications WHERE user_id=? AND platform=? AND profile_url=?").bind(who.id,platform,profile).first();
    if(existing?.status==="PENDING"||existing?.status==="VERIFIED")return json({error:existing.status==="PENDING"?"This profile is already awaiting Owner confirmation.":"This platform is already verified. Disconnect it before starting again."},409);
    const slot=await checkConnectedAccountSlot(db,who.id,profile,!!(existing&&existing.profile_url===profile));
    if(!slot.allowed)return json({error:"Your "+slot.plan_key+" plan allows "+slot.limit+" connected social accounts in total. You currently use "+slot.used+". Upgrade your plan to connect another account.",code:"SOCIAL_ACCOUNT_LIMIT",used:slot.used,limit:slot.limit,plan_key:slot.plan_key},403);
    const recordId=existing?.id||id();
-   await db.prepare("INSERT INTO social_bio_verifications(id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at) VALUES (?,?,?,?,?,'STARTED','',NULL,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(user_id,platform) DO UPDATE SET profile_url=excluded.profile_url,code_hash=excluded.code_hash,status='STARTED',review_note='',reviewed_by=NULL,created_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP").bind(recordId,who.id,platform,profile,hash).run();
+   await db.prepare("INSERT INTO social_bio_verifications(id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at) VALUES (?,?,?,?,?,'STARTED','',NULL,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(user_id,platform,profile_url) DO UPDATE SET code_hash=excluded.code_hash,status='STARTED',review_note='',reviewed_by=NULL,created_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP").bind(recordId,who.id,platform,profile,hash).run();
    return json({id:recordId,platform,profile_url:profile,code,status:"STARTED"});
   }
   if(route==="verify"&&request.method==="POST"){
