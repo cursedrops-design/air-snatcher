@@ -223,7 +223,7 @@ async function loadSeasonalThemeSettings(){
  catch(e){$("seasonalThemeNotice").textContent=e.message}
 }
 function readSeasonalSchedulesFromUI(){return [...$("seasonalScheduleRows").querySelectorAll("[data-season-row]")].map(row=>({theme_key:row.querySelector("[data-season-family]").value+"_"+row.querySelector("[data-season-style]").value,start_date:row.querySelector("[data-season-start]").value,end_date:row.querySelector("[data-season-end]").value,enabled:row.querySelector("[data-season-enabled]").checked}))}
-$("seasonalScheduleAdd")?.addEventListener("click",()=>{renderSeasonalSchedules([...readSeasonalSchedulesFromUI(),{theme_key:"CHRISTMAS_01",enabled:true,start_date:"",end_date:""}])});
+$("seasonalScheduleAdd")?.addEventListener("click",()=>{const start=new Date();const end=new Date(start);end.setDate(end.getDate()+30);const fmt=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");renderSeasonalSchedules([...readSeasonalSchedulesFromUI(),{theme_key:"CHRISTMAS_01",enabled:true,start_date:fmt(start),end_date:fmt(end)}])});
 $("seasonalScheduleRows")?.addEventListener("click",e=>{const b=e.target.closest("[data-season-remove]");if(!b)return;const i=Number(b.dataset.seasonRemove);renderSeasonalSchedules(readSeasonalSchedulesFromUI().filter((_,n)=>n!==i))});
 $("seasonalScheduleRows")?.addEventListener("change",e=>{if(e.target.matches("[data-season-family],[data-season-style]"))renderSeasonalSchedules(readSeasonalSchedulesFromUI())});
 $("seasonalThemeSave")?.addEventListener("click",async()=>{
