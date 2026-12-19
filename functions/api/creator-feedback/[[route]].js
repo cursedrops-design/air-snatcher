@@ -90,11 +90,12 @@ export async function onRequest({request,env}){
    try{
     const wallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(user.id).first();
     await db.prepare("INSERT INTO creator_feedback_requests(id,user_id,kind,title,description,target_url,option_a,option_b,coin_cost) VALUES (?,?,?,?,?,?,?,?,?)").bind(requestId,user.id,kind,title,description,target,optionA,optionB,cost).run();
-    await db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'CREATOR_REQUEST_SPEND',?,?,?,?)").bind(id(),user.id,-cost,Number(wallet?.balance||0),"creator-request:"+requestId,"Published "+kind+" request").run();
     if(kind==="THUMBNAIL_AB_TEST")await db.prepare("INSERT INTO creator_thumbnail_tests(id,title,context,option_a,option_b,active) VALUES (?,?,?,?,?,1)").bind(testId,title,description,optionA,optionB).run();
+    await db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) VALUES (?,?, 'CREATOR_REQUEST_SPEND',?,?,?,?)").bind(id(),user.id,-cost,Number(wallet?.balance||0),"creator-request:"+requestId,"Published "+kind+" request").run();
    }catch(error){
     await db.prepare("UPDATE coin_wallets SET balance=balance+?,total_spent=MAX(0,total_spent-?),updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(cost,cost,user.id).run();
     await db.prepare("DELETE FROM creator_feedback_requests WHERE id=?").bind(requestId).run();
+    if(kind==="THUMBNAIL_AB_TEST")await db.prepare("DELETE FROM creator_thumbnail_tests WHERE id=?").bind(testId).run();
     throw error;
    }
    return json({success:true,id:requestId,kind,coin_cost:cost,status:"PUBLISHED"},201);
