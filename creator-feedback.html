@@ -22,8 +22,74 @@ body{margin:0;background:#f8f7f4;color:#20242a;font-family:Inter,system-ui,sans-
 </div>
 <section id="thumbnail-voting" class="panel p-5 md:p-6 mb-5"><div class="flex flex-wrap items-center justify-between gap-2"><div><div class="text-xs font-bold tracking-widest text-orange-700">TASK 01 · 5 COINS EACH</div><h2 class="text-xl font-black mt-1">Thumbnail & Title A/B Testing</h2><p class="muted text-sm mt-1">Choose the stronger creative direction and leave one useful sentence. One vote per test.</p></div><span id="voteProgress" class="rounded-full bg-orange-50 text-orange-800 px-3 py-2 text-xs font-bold">0 / 3 voted</span></div><div id="thumbnailTests" class="grid md:grid-cols-3 gap-3 mt-5"><p class="muted text-sm">Loading A/B tests…</p></div></section>
 <div class="grid lg:grid-cols-2 gap-5">
-<section id="content-audit" class="panel p-5 md:p-6"><div class="text-xs font-bold tracking-widest text-orange-700">TASK 02 · 20 COINS AFTER REVIEW</div><h2 class="text-xl font-black mt-1">Content & Script Audit</h2><p class="muted text-sm mt-2">Review a creator's public video or concept. Give specific, constructive growth feedback in 2–3 lines.</p><form id="auditForm" class="mt-4 grid gap-3"><label class="text-sm font-bold">Public video or concept URL<input class="field mt-1" name="target_url" type="url" required placeholder="https://…"></label><label class="text-sm font-bold">Your 2–3 line feedback<textarea class="field mt-1" name="feedback" rows="4" required minlength="80" placeholder="One strength worth keeping…&#10;One specific improvement…&#10;One practical next step…"></textarea></label><button class="primary rounded-xl px-4 py-3 font-bold" type="submit">Submit content audit</button></form></section>
-<section class="panel p-5 md:p-6"><div class="text-xs font-bold tracking-widest text-orange-700">TASK 03 · 25 COINS AFTER REVIEW</div><h2 class="text-xl font-black mt-1">Cross-Platform Shoutout & Collab Exchange</h2><p class="muted text-sm mt-2">Publish a genuine creator collaboration, mention or shoutout and submit the live public post URL. No engagement-for-engagement exchanges.</p><form id="collabForm" class="mt-4 grid gap-3"><label class="text-sm font-bold">Live public collaboration / mention URL<input class="field mt-1" name="proof_url" type="url" required placeholder="https://…"></label><label class="text-sm font-bold">Collaboration context<textarea class="field mt-1" name="feedback" rows="3" required minlength="20" placeholder="Who did you collaborate with and what value did the post provide?"></textarea></label><button class="primary rounded-xl px-4 py-3 font-bold" type="submit">Submit collaboration proof</button></form></section>
+<section id="content-audit" class="panel p-5 md:p-6">
+ <div class="text-xs font-bold tracking-widest text-orange-700">TASK 02 · 20 COINS AFTER OWNER REVIEW</div>
+ <h2 class="text-xl font-black mt-1">Content & Script Audit</h2>
+ <p class="muted text-sm mt-2">Help another creator improve one real public video or script. You are reviewing their content—not uploading your own video.</p>
+ <div class="rounded-xl border border-orange-100 bg-orange-50 p-4 mt-4 text-sm">
+  <b class="text-orange-900">How to complete this task</b>
+  <ol class="list-decimal pl-5 mt-2 space-y-1 text-orange-950">
+   <li>Open a creator's public YouTube/video post or a concept they shared in the request feed above.</li>
+   <li>Watch/read enough to understand the idea. Do not review a private or inaccessible link.</li>
+   <li>Copy the public URL and paste it below.</li>
+   <li>Write 2–3 useful points: one strength, one improvement, and one practical next step.</li>
+   <li>Submit. Your work will show as Pending until the Primary Owner reviews it.</li>
+  </ol>
+ </div>
+ <details class="mt-3 rounded-xl border border-stone-200 p-3 text-sm">
+  <summary class="cursor-pointer font-bold">Show a good feedback example</summary>
+  <p class="muted mt-2">“The opening clearly explains the topic and the examples make it relatable. The middle section repeats the same point, so shorten it and add a visual demonstration. Try opening with the final result in the first 3 seconds, then explain how you achieved it.”</p>
+  <p class="text-xs muted mt-2">Use your own observations. Do not copy this example as your submission.</p>
+ </details>
+ <form id="auditForm" class="mt-4 grid gap-3">
+  <label class="text-sm font-bold">1. Public video or concept link
+   <input class="field mt-1" name="target_url" type="url" required placeholder="Paste the full public URL, e.g. https://www.youtube.com/watch?v=…">
+   <span class="block text-xs muted font-normal mt-1">On YouTube: open the video → tap Share → Copy link. The link must open without private access.</span>
+  </label>
+  <label class="text-sm font-bold">2. Your feedback (at least 80 characters)
+   <textarea class="field mt-1" name="feedback" rows="5" required minlength="80" maxlength="1200" placeholder="Strength: What is already working well?&#10;Improvement: What one thing should change?&#10;Next step: What exactly should the creator try next?"></textarea>
+   <span class="block text-xs muted font-normal mt-1">Write in your own words. Be specific and respectful—avoid comments like “good video” or “make it better”.</span>
+  </label>
+  <button class="primary rounded-xl px-4 py-3 font-bold" type="submit">Submit my content review</button>
+  <p class="text-xs muted">Reward: 20 AIR coins after approval. Repeated, copied, irrelevant or vague feedback may be rejected.</p>
+ </form>
+</section>
+<section id="collab-task" class="panel p-5 md:p-6">
+ <div class="text-xs font-bold tracking-widest text-orange-700">TASK 03 · 25 COINS AFTER OWNER REVIEW</div>
+ <h2 class="text-xl font-black mt-1">Cross-Platform Shoutout & Collab Exchange</h2>
+ <p class="muted text-sm mt-2">Create one real public post that introduces, credits, mentions or works with another creator. This is a genuine collaboration task—not a request to exchange likes, follows or comments.</p>
+ <div class="rounded-xl border border-orange-100 bg-orange-50 p-4 mt-4 text-sm">
+  <b class="text-orange-900">How to complete this task</b>
+  <ol class="list-decimal pl-5 mt-2 space-y-1 text-orange-950">
+   <li>Choose a creator whose content or audience is relevant to yours. You can contact them first and agree on a useful collaboration.</li>
+   <li>Publish a public post/video/story that gives real value—for example, a creator spotlight, a useful recommendation with credit, a joint tip, or a co-created clip.</li>
+   <li>Clearly mention/tag the creator where the platform allows it. Do not make a fake claim that they partnered with you.</li>
+   <li>Copy the URL of the actual published post—not your profile link, draft, screenshot or a private message.</li>
+   <li>Paste the post URL and explain who is featured and what value the collaboration gives viewers. Submit for review.</li>
+  </ol>
+ </div>
+ <details class="mt-3 rounded-xl border border-stone-200 p-3 text-sm">
+  <summary class="cursor-pointer font-bold">See examples of acceptable collaborations</summary>
+  <ul class="list-disc pl-5 mt-2 space-y-1 muted">
+   <li>A short joint tutorial where both creators contribute a tip.</li>
+   <li>A creator spotlight that introduces their work and links to a specific useful video.</li>
+   <li>A genuine recommendation explaining why their resource may help your audience.</li>
+   <li>A co-created post, interview, challenge or behind-the-scenes feature.</li>
+  </ul>
+  <p class="text-xs muted mt-2">Not accepted: “follow me and I follow you”, like/comment swaps, unrelated mass tagging, or posts made only to collect coins.</p>
+ </details>
+ <form id="collabForm" class="mt-4 grid gap-3">
+  <label class="text-sm font-bold">1. Live public collaboration post URL
+   <input class="field mt-1" name="proof_url" type="url" required placeholder="Paste the exact public post URL, e.g. https://…">
+   <span class="block text-xs muted font-normal mt-1">Open your published post → Share → Copy link. Check that another person can open it.</span>
+  </label>
+  <label class="text-sm font-bold">2. Explain the collaboration
+   <textarea class="field mt-1" name="feedback" rows="4" required minlength="20" maxlength="1000" placeholder="Creator / account featured: …&#10;What did you publish together or mention? …&#10;How does this help viewers or the creator? …"></textarea>
+  </label>
+  <button class="primary rounded-xl px-4 py-3 font-bold" type="submit">Submit my collaboration proof</button>
+  <p class="text-xs muted">Reward: 25 AIR coins after approval. The post must be public and genuinely related to the creator you describe.</p>
+ </form>
+</section>
 </div>
 <section class="panel p-5 md:p-6 mt-5"><h2 class="text-xl font-black">Your feedback submissions</h2><div id="submissionHistory" class="mt-4 grid gap-2"><p class="muted text-sm">Loading your submissions…</p></div></section>
 <section id="ownerPanel" class="panel p-5 md:p-6 mt-5 hidden"><div class="text-xs font-bold tracking-widest text-orange-700">PRIMARY OWNER REVIEW</div><h2 class="text-xl font-black mt-1">Creator proof review queue</h2><p class="muted text-sm mt-1">Review submitted audits, collaboration URLs and zero-API profile ownership requests. Approval awards coins only once.</p><div id="ownerQueue" class="mt-4 grid gap-3"></div><div class="border-t border-stone-200 mt-5 pt-5"><h3 class="font-black">Social Bio-Code Ownership Verification</h3><div id="bioQueue" class="mt-3 grid gap-3"></div></div></section>
