@@ -36,15 +36,15 @@ async function identity(request,env){
  if(!u.emailVerified)throw Object.assign(new Error("Please verify your email before using the marketplace."),{status:403});
  return {id:u.localId,email:String(u.email||"").toLowerCase(),name:u.displayName||"",emailVerified:true};
 }
-async function standardUser(db,who){
+async function standardUser(db,who,allowOwnerRead=false){
  // Idempotently provision a verified Firebase identity, matching the main API.
  // INSERT OR IGNORE preserves existing account roles, wallet and user data.
  await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(who.id,who.email,who.name).run();
  const user=await db.prepare("SELECT id,email,display_name,status,role,COALESCE(plan_key,'FREE') AS plan_key FROM users WHERE id=?").bind(who.id).first();
- if(!user||user.status!=="ACTIVE"||user.role!=="USER")throw Object.assign(new Error("An active standard User account is required."),{status:403});
+ if(!user||user.status!=="ACTIVE"||(user.role!=="USER"&&!allowOwnerRead))throw Object.assign(new Error("An active standard User account is required."),{status:403});
  const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
  const staff=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
- if(owner||staff)throw Object.assign(new Error("Owner and staff accounts cannot use the creator marketplace workspace."),{status:403});
+ if(staff||(owner&&!allowOwnerRead)||(!owner&&allowOwnerRead))throw Object.assign(new Error("Owner preview is read-only; use a standard User account for marketplace actions."),{status:403});
  return user;
 }
 const safeCampaign=row=>({...row,platforms:JSON.parse(row.platforms_json||"[]"),deliverables:JSON.parse(row.deliverables_json||"[]"),platforms_json:undefined,deliverables_json:undefined});
@@ -76,7 +76,7 @@ export async function onRequest({request,env}){
    return json({error:"Primary marketplace route not found."},404);
   }
   await ensureSchema(db);
-  const user=await standardUser(db,who);
+  const ownerRow=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();const ownerPreview=!!ownerRow&&request.method==="GET"&&["campaigns","mine"].includes(route);const user=await standardUser(db,who,ownerPreview);
   if(route==="campaigns"&&request.method==="GET"){
    const q=text(new URL(request.url).searchParams.get("q"),100);
    const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,COALESCE(u.plan_key,'FREE') AS owner_plan_key,CASE WHEN c.owner_id=? THEN 1 ELSE 0 END AS is_own FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND (c.deadline IS NULL OR c.deadline>=date('now')) AND (COALESCE(c.vip_only,0)=0 OR ?<>'FREE') AND (?='' OR c.title LIKE ? OR c.brand_name LIKE ? OR c.description LIKE ? OR c.requirements LIKE ?) ORDER BY CASE COALESCE(u.plan_key,'FREE') WHEN 'PREMIUM_PLUS_PLUS' THEN 0 WHEN 'ULTRA_ULTIMATE_PREMIUM' THEN 1 WHEN 'ULTIMATE_PREMIUM' THEN 2 WHEN 'PREMIUM_PLUS' THEN 3 WHEN 'PREMIUM' THEN 4 ELSE 5 END ASC,c.created_at DESC LIMIT 100").bind(user.id,String(user.plan_key||"FREE").toUpperCase(),q,"%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%").all();
