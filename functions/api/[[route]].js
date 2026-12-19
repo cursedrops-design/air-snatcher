@@ -354,7 +354,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   if(route==="membership-enquiries"&&request.method==="GET"){
    const [requestRow,entitlement]=await Promise.all([
     db.prepare("SELECT id,plan_key,plan_name,amount,currency,payment_method,utr_number,status,created_at,updated_at FROM membership_requests WHERE user_id=?").bind(user.id).first(),
-    db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at,p.display_name,p.limits_json FROM user_entitlements e LEFT JOIN plan_catalog p ON p.plan_key=e.plan_key WHERE e.user_id=? AND e.status='ACTIVE' AND e.starts_at<=CURRENT_TIMESTAMP AND (e.expires_at IS NULL OR e.expires_at>CURRENT_TIMESTAMP)").bind(user.id).first()
+    db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at,p.display_name,p.limits_json FROM user_entitlements e LEFT JOIN plan_catalog p ON p.plan_key=e.plan_key WHERE e.user_id=? AND e.status='ACTIVE' AND e.starts_at<=CURRENT_TIMESTAMP AND (e.expires_at IS NULL OR datetime(e.expires_at)>CURRENT_TIMESTAMP)").bind(user.id).first()
    ]);
    return json({request:requestRow||null,active_plan:entitlement||null});
   }
@@ -962,9 +962,9 @@ if(route==="primary-admin/support-tickets"){
   const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && ownerAccount;
   if((user.role!=="USER"||ownerAccount)&&!ownerPreviewRead)return json({error:"This workspace action is read-only or unavailable for this account role."},403);
   if(route==="usage"&&request.method==="GET"){
-   await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE' AND expires_at IS NOT NULL AND expires_at<=CURRENT_TIMESTAMP").bind(user.id).run();
+   await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE' AND expires_at IS NOT NULL AND datetime(expires_at)<=CURRENT_TIMESTAMP").bind(user.id).run();
    const entitlementRecord=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at FROM user_entitlements e WHERE e.user_id=?").bind(user.id).first();
-   const entitlement=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at FROM user_entitlements e WHERE e.user_id=? AND e.status='ACTIVE' AND e.starts_at<=CURRENT_TIMESTAMP AND (e.expires_at IS NULL OR e.expires_at>CURRENT_TIMESTAMP)").bind(user.id).first();
+   const entitlement=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at FROM user_entitlements e WHERE e.user_id=? AND e.status='ACTIVE' AND e.starts_at<=CURRENT_TIMESTAMP AND (e.expires_at IS NULL OR datetime(e.expires_at)>CURRENT_TIMESTAMP)").bind(user.id).first();
    let planKey=entitlement?.plan_key||(entitlementRecord?"FREE":(user.plan_key||"FREE"));
    let catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
    if(!catalogPlan||!catalogPlan.active){planKey="FREE";catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
