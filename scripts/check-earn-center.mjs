@@ -14,6 +14,8 @@ must(api.includes("proof_url")&&api.includes("status='SUBMITTED'"),"Creator proo
 must(api.includes("EARN_TASK_REWARD")&&api.includes("earn_payouts"),"Idempotent reward ledger is missing");
 must(api.includes("held_balance=held_balance+?")&&api.includes("EARN_CAMPAIGN_ESCROW"),"Campaign coin escrow is missing");
 must(api.includes("EARN_CAMPAIGN_REFUND")&&api.includes("budget_spent"),"Unused budget refund / spent tracking is missing");
+must(api.includes("const manipulation=")&&api.includes("Tasks that reward watch time"),"Server-side paid engagement / watch-time rejection is missing");
+must(api.includes("Review submitted work and resolve all accepted creator tasks"),"Campaign closure must protect active accepted creator work");
 must(api.includes('route==="admin/overview"')&&api.includes("Primary Super Admin access required"),"Primary Owner oversight route is missing");
 must(page.includes("Find tasks")&&page.includes("My Tasks")&&page.includes("Create a task")&&page.includes("My campaigns"),"Earn Center UI sections are incomplete");
 must(page.includes("Approve & pay")&&page.includes("Submit for review"),"Creator submit / advertiser review UI is missing");
