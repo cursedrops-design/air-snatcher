@@ -3,6 +3,9 @@ const id=()=>crypto.randomUUID();
 const text=(v,n=500)=>String(v??"").trim().slice(0,n);
 
 async function connectedAccountPlan(db,userId){
+ for(const [column,definition] of [["plan_key","TEXT NOT NULL DEFAULT 'FREE'"],["plan_tier","TEXT NOT NULL DEFAULT 'FREE'"],["plan_expires_at","TEXT"]]){
+  try{await db.prepare("ALTER TABLE users ADD COLUMN "+column+" "+definition).run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
+ }
  await db.prepare("CREATE TABLE IF NOT EXISTS plan_catalog (plan_key TEXT PRIMARY KEY,display_name TEXT NOT NULL,limits_json TEXT NOT NULL DEFAULT '{}',active INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS reward_social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'MANUAL',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS social_bio_verifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED',review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
@@ -18,7 +21,7 @@ async function connectedAccountPlan(db,userId){
  let limits={};try{limits=JSON.parse(row?.limits_json||"{}")}catch{}
  const configured=Number(limits.connected_social_accounts);
  const limit=Number.isFinite(configured)&&configured>=0?configured:(defaults[plan]??2);
- const usage=await db.prepare("SELECT COUNT(*) AS total FROM (SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM social_accounts WHERE user_id=? AND trim(profile_url)<>'' UNION SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED' AND trim(profile_url)<>'' UNION SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM social_bio_verifications WHERE user_id=? AND status IN ('STARTED','PENDING') AND trim(profile_url)<>'')").bind(userId,userId,userId).first();
+ const usage=await db.prepare("SELECT COUNT(*) AS total FROM (SELECT CASE WHEN trim(profile_url)<>'' THEN lower(rtrim(profile_url,'/')) ELSE lower(provider||':'||provider_user_id) END AS profile_key FROM social_accounts WHERE user_id=? UNION SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED' AND trim(profile_url)<>'' UNION SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM social_bio_verifications WHERE user_id=? AND status IN ('STARTED','PENDING') AND trim(profile_url)<>'')").bind(userId,userId,userId).first();
  return {plan_key:plan,limit:Number.isFinite(limit)?limit:2,used:Number(usage?.total||0)};
 }
 async function checkConnectedAccountSlot(db,userId,profileUrl,existing=false){
