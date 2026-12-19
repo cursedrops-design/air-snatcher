@@ -34,7 +34,9 @@ try{
   await visit(p,"/login.html");check(await p.locator("#authForm").count()===1,v.name+" sign-in form renders");check(await p.locator("#email").isVisible()&&await p.locator("#password").isVisible(),v.name+" sign-in fields visible");check(await p.locator("#forgotBtn").isVisible(),v.name+" forgot-password control visible");
   check(!errors.length,v.name+" public pages have no uncaught JS errors"+(errors.length?": "+errors.join(" | "):""));check(!server.length,v.name+" public pages have no same-origin 5xx"+(server.length?": "+server.join(" | "):""));await ctx.close();
  }
- for(const path of ["/dashboard.html","/primary-admin.html"]){const ctx=await browser.newContext(),p=await ctx.newPage();await visit(p,path);await wait(2200);const got=new URL(p.url()).pathname;check(got.endsWith("/login.html")||got===path,"Protected route "+path+" handles anonymous session (got "+got+")");await ctx.close()}
+ for(const path of ["/dashboard.html","/primary-admin.html"]){const ctx=await browser.newContext(),p=await ctx.newPage();await visit(p,path);await wait(2200);const got=new URL(p.url()).pathname;if(path==="/dashboard.html")check(got==="/login"||got==="/login.html","User dashboard redirects anonymous visitor to login (got "+got+")");
+  else {const gate=await p.locator("#loginPanel").isVisible().catch(()=>false);check(got==="/login"||got==="/login.html"||gate,"Primary Owner route displays its secure sign-in gate (got "+got+", gate="+gate+")");}
+  await ctx.close()}
  if(process.env.E2E_USER_EMAIL&&process.env.E2E_USER_PASSWORD)await login(browser,process.env.E2E_USER_EMAIL,process.env.E2E_USER_PASSWORD,"user");else results.push("SKIP authenticated User journeys: configure E2E_USER_EMAIL and E2E_USER_PASSWORD GitHub Actions secrets");
  if(process.env.E2E_OWNER_EMAIL&&process.env.E2E_OWNER_PASSWORD)await login(browser,process.env.E2E_OWNER_EMAIL,process.env.E2E_OWNER_PASSWORD,"owner");else results.push("SKIP authenticated Primary Owner journeys: configure E2E_OWNER_EMAIL and E2E_OWNER_PASSWORD GitHub Actions secrets");
 }finally{await browser.close()}
