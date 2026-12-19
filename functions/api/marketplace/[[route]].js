@@ -8,6 +8,7 @@ const statuses=new Set(["OPEN","PAUSED","CLOSED"]);
 let marketplaceSchemaReady=false;
 async function ensureSchema(db){
  if(marketplaceSchemaReady)return;
+ try{await db.prepare("ALTER TABLE users ADD COLUMN plan_key TEXT NOT NULL DEFAULT 'FREE'").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_campaigns (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',description TEXT NOT NULL,platforms_json TEXT NOT NULL DEFAULT '[]',deliverables_json TEXT NOT NULL DEFAULT '[]',compensation_type TEXT NOT NULL DEFAULT 'PAID',compensation_amount REAL NOT NULL DEFAULT 0,currency TEXT NOT NULL DEFAULT 'USD',slots INTEGER NOT NULL DEFAULT 1,deadline TEXT,requirements TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','PAUSED','CLOSED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_status_created ON marketplace_campaigns(status,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_owner ON marketplace_campaigns(owner_id,created_at DESC)").run();
@@ -38,7 +39,7 @@ async function standardUser(db,who){
  // Idempotently provision a verified Firebase identity, matching the main API.
  // INSERT OR IGNORE preserves existing account roles, wallet and user data.
  await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(who.id,who.email,who.name).run();
- const user=await db.prepare("SELECT id,email,display_name,status,role FROM users WHERE id=?").bind(who.id).first();
+ const user=await db.prepare("SELECT id,email,display_name,status,role,COALESCE(plan_key,'FREE') AS plan_key FROM users WHERE id=?").bind(who.id).first();
  if(!user||user.status!=="ACTIVE"||user.role!=="USER")throw Object.assign(new Error("An active standard User account is required."),{status:403});
  const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
  const staff=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
@@ -77,16 +78,17 @@ export async function onRequest({request,env}){
   await ensureSchema(db);
   if(route==="campaigns"&&request.method==="GET"){
    const q=text(new URL(request.url).searchParams.get("q"),100);
-   const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) AND (?='' OR c.title LIKE ? OR c.brand_name LIKE ? OR c.description LIKE ? OR c.requirements LIKE ?) ORDER BY c.created_at DESC LIMIT 100").bind(user.id,q,"%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%").all();
+   const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) AND (?='' OR c.title LIKE ? OR c.brand_name LIKE ? OR c.description LIKE ? OR c.requirements LIKE ?) ORDER BY CASE WHEN COALESCE(u.plan_key,'FREE')='FREE' THEN 1 ELSE 0 END ASC,c.created_at DESC LIMIT 100").bind(user.id,q,"%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%").all();
    const campaigns=(rows.results||[]).map(({owner_id,...row})=>safeCampaign(row));
    return json({campaigns});
   }
   if(route==="mine"&&request.method==="GET"){
-   const [owned,applications]=await Promise.all([
+   const [owned,applications,monthly]=await Promise.all([
     db.prepare("SELECT c.*,(SELECT COUNT(*) FROM marketplace_applications a WHERE a.campaign_id=c.id) AS applicant_count FROM marketplace_campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(user.id).all(),
-    db.prepare("SELECT a.*,c.title,c.brand_name,c.status AS campaign_status,c.deadline,c.compensation_type,c.compensation_amount,c.currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.creator_id=? ORDER BY a.created_at DESC LIMIT 100").bind(user.id).all()
+    db.prepare("SELECT a.*,c.title,c.brand_name,c.status AS campaign_status,c.deadline,c.compensation_type,c.compensation_amount,c.currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.creator_id=? ORDER BY a.created_at DESC LIMIT 100").bind(user.id).all(),
+    db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE creator_id=? AND created_at>=datetime('now','-30 days')").bind(user.id).first()
    ]);
-   return json({campaigns:(owned.results||[]).map(safeCampaign),applications:applications.results||[]});
+   return json({campaigns:(owned.results||[]).map(safeCampaign),applications:applications.results||[],plan_key:user.plan_key||"FREE",monthly_applications:Number(monthly?.n||0)});
   }
   if(route==="campaigns"&&request.method==="POST"){
    const b=await request.json().catch(()=>null);if(!b||typeof b!=="object")return json({error:"A valid campaign form is required."},400);
@@ -94,6 +96,10 @@ export async function onRequest({request,env}){
    const ps=Array.isArray(b.platforms)?[...new Set(b.platforms.map(x=>text(x,30)))]:[],ds=Array.isArray(b.deliverables)?[...new Set(b.deliverables.map(x=>text(x,80)))]:[];
    const type=["PAID","GIFTED","COMMISSION","NEGOTIABLE"].includes(b.compensation_type)?b.compensation_type:"PAID";
    const amount=Number(b.compensation_amount||0),slots=Number(b.slots||1),currency=text(b.currency||"USD",3).toUpperCase(),deadline=b.deadline?text(b.deadline,10):null;
+   const plan=String(user.plan_key||"FREE").toUpperCase(),limits={FREE:{active:1,slots:2},PREMIUM:{active:3,slots:10},PREMIUM_PLUS:{active:10,slots:25},ULTIMATE_PREMIUM:{active:25,slots:50},ULTRA_ULTIMATE_PREMIUM:{active:50,slots:100},PREMIUM_PLUS_PLUS:{active:10000,slots:10000}},limit=limits[plan]||limits.FREE;
+   if(slots>limit.slots)return json({error:"Your "+plan+" plan allows up to "+limit.slots+" creator slots per campaign. Upgrade your VIP plan to unlock more slots.",code:"VIP_CREATOR_SLOT_LIMIT",upgrade_required:true,limit:limit.slots},403);
+   const activeCount=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_campaigns WHERE owner_id=? AND status='OPEN'").bind(user.id).first();
+   if(Number(activeCount?.n||0)>=limit.active)return json({error:"Your Free plan allows only 1 active campaign. Upgrade your VIP plan to launch more campaigns and unlock Featured Brand priority.",code:"VIP_ACTIVE_CAMPAIGN_LIMIT",upgrade_required:true,limit:limit.active},403);
    if(title.length<4||description.length<20||!ps.length||ps.some(p=>!platforms.has(p))||!ds.length||ds.some(d=>d.length<2)||!Number.isFinite(amount)||amount<0||amount>10000000||(type==="PAID"&&amount<=0)||!Number.isInteger(slots)||slots<1||slots>10000||!/^[A-Z]{3}$/.test(currency))return json({error:"Please complete the title, description, platforms, deliverables, compensation and creator slots correctly."},400);
    if(deadline&&!validDate(deadline))return json({error:"Choose a real calendar date for the application deadline."},400);
    const cid=id();
@@ -115,6 +121,8 @@ export async function onRequest({request,env}){
    if(deadline&&!validDate(deadline))return json({error:"Choose a real calendar date for the application deadline."},400);
    const accepted=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=? AND status IN ('ACCEPTED','COMPLETED')").bind(cid).first();
    if(slots<Number(accepted?.n||0))return json({error:"Creator slots cannot be lower than the number of creators already accepted."},409);
+   const plan=String(user.plan_key||"FREE").toUpperCase(),slotCaps={FREE:2,PREMIUM:10,PREMIUM_PLUS:25,ULTIMATE_PREMIUM:50,ULTRA_ULTIMATE_PREMIUM:100,PREMIUM_PLUS_PLUS:10000};
+   if(slots>(slotCaps[plan]||2))return json({error:"Your "+plan+" plan allows up to "+(slotCaps[plan]||2)+" creator slots per campaign. Upgrade to increase this limit.",code:"VIP_CREATOR_SLOT_LIMIT",upgrade_required:true},403);
    await db.prepare("UPDATE marketplace_campaigns SET title=?,brand_name=?,description=?,platforms_json=?,deliverables_json=?,compensation_type=?,compensation_amount=?,currency=?,slots=?,deadline=?,requirements=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,deadline,requirements,status,cid,user.id).run();
    return json({campaign:safeCampaign(await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first())});
   }
@@ -126,6 +134,10 @@ export async function onRequest({request,env}){
    if(campaign.owner_id===user.id)return json({error:"You cannot apply to your own campaign."},403);
    const accepted=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=? AND status IN ('ACCEPTED','COMPLETED')").bind(cid).first();
    if(Number(accepted?.n||0)>=Number(campaign.slots||1))return json({error:"All creator slots for this campaign are filled."},409);
+   if(String(user.plan_key||"FREE").toUpperCase()==="FREE"){
+    const monthly=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE creator_id=? AND created_at>=datetime('now','-30 days')").bind(user.id).first();
+    if(Number(monthly?.n||0)>=2)return json({error:"Your Free creator plan includes 2 campaign applications every 30 days. Upgrade your VIP plan for unlimited applications and priority access to exclusive brand opportunities.",code:"VIP_APPLICATION_LIMIT",upgrade_required:true,limit:2},403);
+   }
    const pitch=text(b.pitch,2000),profile=text(b.profile_url,500);
    if(pitch.length<20)return json({error:"Tell the brand why you are a good fit (at least 20 characters)."},400);
    if(profile&&!validHttps(profile))return json({error:"Creator profile URL must be a valid HTTPS link."},400);
