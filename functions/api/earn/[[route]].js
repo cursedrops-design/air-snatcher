@@ -13,6 +13,7 @@ async function identify(request,env){
  if(account.emailVerified!==true)throw Object.assign(new Error("Verify your email address before using Earn Center."),{status:403});
  return {id:account.localId,email:String(account.email||"").toLowerCase()};
 }
+async function notify(db,userId,event,title,message,referenceId=""){await db.prepare("INSERT INTO earn_notifications(id,user_id,event_type,title,message,reference_id) VALUES (?,?,?,?,?,?)").bind(id(),userId,event,title,message,referenceId).run()}
 async function schema(db){
  const sql=[
  "CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
@@ -25,7 +26,9 @@ async function schema(db){
  "CREATE INDEX IF NOT EXISTS idx_earn_applications_campaign ON earn_applications(campaign_id,status,created_at DESC)",
  "CREATE INDEX IF NOT EXISTS idx_earn_applications_creator ON earn_applications(creator_id,created_at DESC)",
  "CREATE TABLE IF NOT EXISTS earn_payouts (application_id TEXT PRIMARY KEY REFERENCES earn_applications(id),campaign_id TEXT NOT NULL REFERENCES earn_campaigns(id),creator_id TEXT NOT NULL REFERENCES users(id),owner_id TEXT NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
- "CREATE UNIQUE INDEX IF NOT EXISTS idx_earn_payout_transaction ON coin_transactions(reference_id) WHERE transaction_type='EARN_TASK_REWARD'"
+ "CREATE UNIQUE INDEX IF NOT EXISTS idx_earn_payout_transaction ON coin_transactions(reference_id) WHERE transaction_type='EARN_TASK_REWARD'",
+ "CREATE TABLE IF NOT EXISTS earn_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,event_type TEXT NOT NULL,title TEXT NOT NULL,message TEXT NOT NULL,reference_id TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT)",
+ "CREATE INDEX IF NOT EXISTS idx_earn_notifications_user_created ON earn_notifications(user_id,created_at DESC)"
  ];
  for(const q of sql)await db.prepare(q).run();
  await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
@@ -58,6 +61,14 @@ async function handleRequest({request,env}){
     db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'SIGNUP_BONUS',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS(SELECT 1 FROM coin_transactions WHERE user_id=? AND transaction_type='SIGNUP_BONUS')").bind(bonusId,who.id,bonus,bonus,"signup:"+who.id,"One-time signup welcome bonus",who.id,who.id),
     db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1").bind(bonus,bonus,who.id)
    ]);}}
+   if(route==="notifications"&&request.method==="GET"){
+    const [rows,unread]=await Promise.all([db.prepare("SELECT id,event_type,title,message,reference_id,created_at,read_at FROM earn_notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(who.id).all(),db.prepare("SELECT COUNT(*) AS total FROM earn_notifications WHERE user_id=? AND read_at IS NULL").bind(who.id).first()]);
+    return json({notifications:rows.results||[],unread_count:Number(unread?.total||0)});
+   }
+   if(route==="notifications/read"&&request.method==="POST"){
+    const b=await request.json().catch(()=>null)||{};if(b.all===true){const r=await db.prepare("UPDATE earn_notifications SET read_at=CURRENT_TIMESTAMP WHERE user_id=? AND read_at IS NULL").bind(who.id).run();return json({success:true,marked_read:Number(r.meta?.changes||0)})}
+    const nid=txt(b.id,100);if(!nid)return json({error:"Choose a notification."},400);const r=await db.prepare("UPDATE earn_notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND read_at IS NULL").bind(nid,who.id).run();return json({success:true,marked_read:Number(r.meta?.changes||0)});
+   }
    if(route==="campaigns"&&request.method==="GET"){
    const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,(SELECT COUNT(*) FROM earn_applications a WHERE a.campaign_id=c.id AND a.status IN ('ACCEPTED','SUBMITTED','APPROVED')) AS filled,(SELECT status FROM earn_applications a WHERE a.campaign_id=c.id AND a.creator_id=? LIMIT 1) AS my_status FROM earn_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND c.owner_id<>? AND (c.deadline IS NULL OR c.deadline>=date('now')) ORDER BY c.created_at DESC LIMIT 100").bind(who.id,who.id).all();
    return json({campaigns:rows.results||[]});
@@ -93,6 +104,7 @@ async function handleRequest({request,env}){
    if(!campaign||campaign.status!=="OPEN"||campaign.owner_id===who.id||(campaign.deadline&&campaign.deadline<new Date().toISOString().slice(0,10)))return json({error:"This earning task is unavailable."},409);
    const aid=id(),result=await db.prepare("INSERT INTO earn_applications(id,campaign_id,creator_id,status) SELECT ?,?,?, 'ACCEPTED' WHERE (SELECT COUNT(*) FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED','APPROVED'))<? AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND creator_id=?)").bind(aid,cid,who.id,cid,Number(campaign.slots),cid,who.id).run();
    if(!(result.meta?.changes>0))return json({error:"All places are filled, or you have already accepted this task."},409);
+   await notify(db,campaign.owner_id,"CREATOR_ACCEPTED","A creator accepted your task","A creator has accepted one of the available campaign slots.",cid);
    return json({success:true,application_id:aid,status:"ACCEPTED"},201);
   }
   const submit=route.match(/^applications\/([a-f0-9-]{36})\/submit$/i);
@@ -101,6 +113,8 @@ async function handleRequest({request,env}){
    if(!validHttps(proof))return json({error:"Submit a public HTTPS proof or deliverable URL."},400);
    const result=await db.prepare("UPDATE earn_applications SET status='SUBMITTED',proof_url=?,proof_note=?,submitted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND creator_id=? AND status IN ('ACCEPTED','REJECTED') AND EXISTS(SELECT 1 FROM earn_campaigns c WHERE c.id=earn_applications.campaign_id AND c.status='OPEN')").bind(proof,note,submit[1],who.id).run();
    if(!(result.meta?.changes>0))return json({error:"This task cannot be submitted now. Check its status or ask the campaign owner."},409);
+   const recipient=await db.prepare("SELECT c.owner_id,c.title FROM earn_campaigns c JOIN earn_applications a ON a.campaign_id=c.id WHERE a.id=?").bind(submit[1]).first();
+   if(recipient)await notify(db,recipient.owner_id,"PROOF_SUBMITTED","New creator proof submitted","A creator submitted work for: "+recipient.title,submit[1]);
    return json({success:true,status:"SUBMITTED"});
   }
   const review=route.match(/^applications\/([a-f0-9-]{36})\/review$/i);
@@ -112,6 +126,7 @@ async function handleRequest({request,env}){
    if(app.status!=="SUBMITTED")return json({error:"Only submitted work can be reviewed."},409);
    if(decision==="REJECTED"){
     await db.prepare("UPDATE earn_applications SET status='REJECTED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED'").bind(note||"Please review the task brief and submit an updated deliverable.",app.id).run();
+    await notify(db,app.creator_id,"CHANGES_REQUESTED","Changes requested",note||"Please review the task brief and submit an updated deliverable.",app.id);
     return json({success:true,status:"REJECTED"});
    }
    const txId=id();
@@ -124,6 +139,7 @@ async function handleRequest({request,env}){
     db.prepare("UPDATE earn_campaigns SET budget_spent=budget_spent+?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND changes()=1").bind(app.reward_coins,app.campaign_id)
    ]);
    if(!(batch[0]?.meta?.changes>0))return json({error:"This submission was already reviewed. Refresh the list."},409);
+   await notify(db,app.creator_id,"REWARD_APPROVED","Task approved · coins credited",app.reward_coins+" AIR Coins have been credited for: "+app.title,app.id);
    return json({success:true,status:"APPROVED",reward_coins:app.reward_coins});
   }
 
@@ -142,6 +158,7 @@ async function handleRequest({request,env}){
     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_REFUND',?,balance,?,?,? FROM coin_wallets WHERE user_id=? AND changes()=1").bind(tx,who.id,refund,"earn-campaign-refund:"+campaign.id,"Unused Earn Center campaign budget refunded · "+campaign.title,who.id)
    ]);
    if(!(result[0]?.meta?.changes>0))return json({error:"Campaign status changed. Refresh and try again."},409);
+   await notify(db,who.id,"CAMPAIGN_CLOSED","Campaign closed",refund+" unused AIR Coins were refunded.",campaign.id);
    return json({success:true,status:"CLOSED",refunded_coins:refund});
   }
   const submissions=route.match(/^campaigns\/([a-f0-9-]{36})\/submissions$/i);
