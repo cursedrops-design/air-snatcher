@@ -951,7 +951,7 @@ if(route==="primary-admin/support-tickets"){
     const limits=body.limits;
     const previous=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(key).first();
     if(!limits||typeof limits!=="object"||Array.isArray(limits)||Object.keys(limits).length>30)return json({error:"Plan limits must be a valid settings object."},400);
-    for(const [k,v] of Object.entries(limits))if(!/^[a-z0-9_]{2,40}$/.test(k)||!Number.isInteger(v)||v<0||v>1000000000)return json({error:"Each plan limit must be a whole number from 0 upward."},400);
+    for(const [k,v] of Object.entries(limits)){if(!/^[a-z0-9_]{2,40}$/.test(k))return json({error:"Invalid plan limit key."},400);if(k==="coin_multiplier"){if(typeof v!=="number"||!Number.isFinite(v)||v<1||v>10)return json({error:"Coin multiplier must be a number from 1x to 10x."},400);}else if(!Number.isSafeInteger(v)||v<0||v>1000000000)return json({error:"Plan limits must be whole numbers from 0 upward, except the decimal coin multiplier."},400);}
     await db.prepare("UPDATE plan_catalog SET display_name=?,limits_json=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE plan_key=?").bind(name,JSON.stringify(limits),body.active===false?0:1,key).run();
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"PLAN_SETTINGS_UPDATED","PLAN",key,JSON.stringify({before:previous||null,after:{display_name:name,limits,active:body.active===false?0:1}})).run();
     return json({success:true});
