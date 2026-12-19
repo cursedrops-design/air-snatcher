@@ -17,7 +17,7 @@ must(api.includes("SIGNUP_BONUS")&&api.includes("idx_coin_signup_bonus_once"),"E
 must(api.includes("EARN_CAMPAIGN_REFUND")&&api.includes("budget_spent"),"Unused budget refund / spent tracking is missing");
 must(api.includes("CREATE TABLE IF NOT EXISTS earn_notifications")&&api.includes("idx_earn_notifications_user_created"),"Earn Center event notification storage is missing");
 must(api.includes('route==="notifications"&&request.method==="GET"')&&api.includes('route==="notifications/read"&&request.method==="POST"'),"Earn Center notification fetch/read routes are missing");
-must(api.includes("CREATOR_ACCEPTED")&&api.includes("PROOF_SUBMITTED")&&api.includes("CHANGES_REQUESTED")&&api.includes("SUBMISSION_REJECTED")&&api.includes("REWARD_APPROVED"),"Earn Center lifecycle notification events are incomplete");
+must(api.includes("CREATOR_ACCEPTED")&&api.includes("PROOF_SUBMITTED")&&api.includes("CHANGES_REQUESTED")&&api.includes("SUBMISSION_REJECTED")&&api.includes("CREATOR_WITHDREW")&&api.includes("REWARD_APPROVED"),"Earn Center lifecycle notification events are incomplete");
 must(api.includes("const manipulation=")&&api.includes("Tasks that reward watch time"),"Server-side paid engagement / watch-time rejection is missing");
 must(api.includes("Review submitted work and resolve all accepted creator tasks"),"Campaign closure must protect active accepted creator work");
 must(api.includes('route==="admin/overview"')&&api.includes("Primary Super Admin access required"),"Primary Owner oversight route is missing");
@@ -31,6 +31,7 @@ must(api.includes("Deadline must be today or a future date")&&page.includes("ele
 must(page.includes("Find tasks")&&page.includes("My Tasks")&&page.includes("Create a task")&&page.includes("My campaigns"),"Earn Center UI sections are incomplete");
 must(page.includes("Approve & pay")&&page.includes("Submit for review"),"Creator submit / advertiser review UI is missing");
 must(page.includes("data-decision=\"CHANGES_REQUESTED\"")&&page.includes("Reject submission")&&page.includes("creator slot is released"),"Request-changes and final-rejection actions must be distinct");
+must(api.includes("/withdraw$/i")&&api.includes("slot_released")&&page.includes("data-withdraw"),"Creators must be able to withdraw unsubmitted accepted tasks safely");
 must(page.includes("Open campaign reference")&&api.includes("c.target_url"),"Creators and campaign owners must be able to open the campaign reference URL");
 must(page.includes("notificationToggle")&&page.includes("notificationPanel")&&page.includes("markAllRead"),"Earn Center notification controls are missing");
 must(page.includes('if(name==="campaigns")loadCampaigns().catch')&&page.includes("loadCampaigns(),loadNotifications()"),"My campaigns tab and manual refresh must fetch current submissions and wallet data");
