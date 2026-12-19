@@ -1,1 +1,33 @@
-(()=>{const apply=async()=>{try{const r=await fetch("/api/seasonal-theme",{cache:"no-store",credentials:"same-origin"});if(!r.ok)return;const d=await r.json(),rows=Array.isArray(d.schedules)?d.schedules:[],t=new Date(),today=t.getFullYear()+"-"+String(t.getMonth()+1).padStart(2,"0")+"-"+String(t.getDate()).padStart(2,"0");const active=rows.find(x=>Number(x.enabled)===1&&today>=x.start_date&&today<=x.end_date);const legacy={SANTA:"CHRISTMAS_01",KITE:"KITE_FESTIVAL_01",HOLI:"HOLI_01",DIWALI:"DIWALI_01",EID:"EID_01",NEW_YEAR:"NEW_YEAR_01"};const key=active?(legacy[active.theme_key]||active.theme_key):"LUXURY_SILVER";const themes=window.AIR_SNATCHER_SEASONAL_THEMES||[],theme=themes.find(x=>x.key===key);document.body.dataset.userTheme=key;document.body.classList.toggle("seasonal-festival",!!theme);if(theme){for(const [name,value] of Object.entries({"--user-festival-accent":theme.accent,"--user-festival-accent-2":theme.accent2,"--user-festival-glow":theme.glow,"--user-festival-soft":theme.soft,"--user-festival-ink":theme.ink}))document.body.style.setProperty(name,value);document.body.dataset.festivalName=theme.family;}else{for(const name of ["--user-festival-accent","--user-festival-accent-2","--user-festival-glow","--user-festival-soft","--user-festival-ink"])document.body.style.removeProperty(name);delete document.body.dataset.festivalName;}}catch(e){/* Always preserve the Luxury Silver base. */}};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",apply,{once:true});else apply();})();
+(()=>{
+ const LEGACY={SANTA:"CHRISTMAS_01",KITE:"KITE_FESTIVAL_01",HOLI:"HOLI_01",DIWALI:"DIWALI_01",EID:"EID_01",NEW_YEAR:"NEW_YEAR_01"};
+ const VARS=["--user-festival-accent","--user-festival-accent-2","--user-festival-glow","--user-festival-soft","--user-festival-ink"];
+ const apply=async()=>{
+  const body=document.body;if(!body||!body.classList.contains("user-luxury-silver"))return;
+  try{
+   const response=await fetch("/api/seasonal-theme?refresh="+Date.now(),{method:"GET",cache:"no-store",credentials:"same-origin",headers:{"Accept":"application/json"}});
+   if(!response.ok)throw new Error("Theme schedule request failed ("+response.status+").");
+   const payload=await response.json();
+   const schedules=Array.isArray(payload.schedules)?payload.schedules:[];
+   const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
+   const active=schedules.filter(item=>[1,"1",true,"true"].includes(item.enabled)&&/^\\d{4}-\\d{2}-\\d{2}$/.test(String(item.start_date||""))&&/^\\d{4}-\\d{2}-\\d{2}$/.test(String(item.end_date||""))&&today>=item.start_date&&today<=item.end_date).sort((a,b)=>String(a.start_date).localeCompare(String(b.start_date)))[0];
+   const key=active?(LEGACY[String(active.theme_key||"")]||String(active.theme_key||"")):"LUXURY_SILVER";
+   const catalog=window.AIR_SNATCHER_SEASONAL_THEMES||[];
+   const theme=catalog.find(item=>item.key===key);
+   body.dataset.userTheme=theme?theme.key:"LUXURY_SILVER";
+   body.classList.toggle("seasonal-festival",!!theme);
+   if(theme){
+    const values=[theme.accent,theme.accent2,theme.glow,theme.soft,theme.ink];
+    VARS.forEach((name,index)=>body.style.setProperty(name,values[index]));
+    body.dataset.festivalName=theme.family;
+    body.dataset.festivalStyle=String(theme.number||1);
+   }else{
+    VARS.forEach(name=>body.style.removeProperty(name));
+    delete body.dataset.festivalName;delete body.dataset.festivalStyle;
+   }
+   body.dataset.seasonalThemeStatus=theme?"applied":"luxury-silver-default";
+  }catch(error){body.dataset.seasonalThemeStatus="schedule-unavailable";/* Fail safely: never disturb the Luxury Silver base. */}
+ };
+ const start=()=>{apply();};
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start,{once:true});else start();
+ window.addEventListener("pageshow",()=>{if(document.body?.classList.contains("user-luxury-silver"))apply();});
+})();
