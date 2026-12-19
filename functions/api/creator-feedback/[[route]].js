@@ -66,7 +66,7 @@ export async function onRequest({request,env}){
     await db.prepare("UPDATE creator_feedback_submissions SET status='APPROVED',coins_awarded=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(awarded,note,who.id,item.id).run();
     if(item.kind==="CONTENT_AUDIT"){
      const p=await db.prepare("SELECT status FROM creator_roadmap_progress WHERE user_id=? AND task_key='first_content_audit'").bind(item.user_id).first();
-     if(p?.status!=="COMPLETED"){await db.prepare("INSERT INTO creator_roadmap_progress(user_id,task_key,status,coins_awarded,verified_by,verified_at) VALUES (?,'first_content_audit','COMPLETED',35,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id,task_key) DO UPDATE SET status='COMPLETED',coins_awarded=35,verified_by=excluded.verified_by,verified_at=CURRENT_TIMESTAMP").bind(item.user_id,who.id).run();await award(db,item.user_id,35,"roadmap:first_content_audit","Creator Roadmap · Complete First Content Audit");}
+     if(p?.status!=="COMPLETED"){const roadmapCoins=await award(db,item.user_id,35,"roadmap:first_content_audit","Creator Roadmap · Complete First Content Audit");await db.prepare("INSERT INTO creator_roadmap_progress(user_id,task_key,status,coins_awarded,verified_by,verified_at) VALUES (?,'first_content_audit','COMPLETED',?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id,task_key) DO UPDATE SET status='COMPLETED',coins_awarded=excluded.coins_awarded,verified_by=excluded.verified_by,verified_at=CURRENT_TIMESTAMP").bind(item.user_id,roadmapCoins,who.id).run();}
     }
     return json({success:true,status,coins_awarded:awarded});
    }
