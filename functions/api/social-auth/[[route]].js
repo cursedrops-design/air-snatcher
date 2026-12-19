@@ -29,6 +29,37 @@ async function createFirebaseUserIdToken(uid,env){
  if(!response.ok||!result.idToken)throw new Error("SCHEDULER_FIREBASE_TOKEN_EXCHANGE_FAILED");
  return result.idToken;
 }
+
+async function connectedAccountPlan(db,userId){
+ await db.prepare("CREATE TABLE IF NOT EXISTS plan_catalog (plan_key TEXT PRIMARY KEY,display_name TEXT NOT NULL,limits_json TEXT NOT NULL DEFAULT '{}',active INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS reward_social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'MANUAL',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS social_bio_verifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED',review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
+ const user=await db.prepare("SELECT plan_key,plan_tier,plan_expires_at FROM users WHERE id=?").bind(userId).first();
+ let plan=String(user?.plan_key||user?.plan_tier||"FREE").toUpperCase();
+ if(user?.plan_expires_at&&Date.parse(user.plan_expires_at)<=Date.now()){
+  plan="FREE";
+  await db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',plan_expires_at=NULL WHERE id=?").bind(userId).run();
+  await db.prepare("UPDATE user_entitlements SET plan_key='FREE',status='EXPIRED',expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(userId).run().catch(()=>{});
+ }
+ const defaults={FREE:2,PREMIUM:5,PREMIUM_PLUS:10,ULTIMATE_PREMIUM:25,ULTRA_ULTIMATE_PREMIUM:50,PREMIUM_PLUS_PLUS:0};
+ const row=await db.prepare("SELECT limits_json FROM plan_catalog WHERE plan_key=? AND active=1").bind(plan).first();
+ let limits={};try{limits=JSON.parse(row?.limits_json||"{}")}catch{}
+ const configured=Number(limits.connected_social_accounts);
+ const limit=Number.isFinite(configured)&&configured>=0?configured:(defaults[plan]??2);
+ const usage=await db.prepare("SELECT COUNT(*) AS total FROM (SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM social_accounts WHERE user_id=? AND trim(profile_url)<>'' UNION SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED' AND trim(profile_url)<>'' UNION SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM social_bio_verifications WHERE user_id=? AND status IN ('STARTED','PENDING') AND trim(profile_url)<>'')").bind(userId,userId,userId).first();
+ return {plan_key:plan,limit:Number.isFinite(limit)?limit:2,used:Number(usage?.total||0)};
+}
+async function checkConnectedAccountSlot(db,userId,profileUrl,existing=false){
+ const plan=await connectedAccountPlan(db,userId);
+ if(existing)return {...plan,allowed:true};
+ const normalized=String(profileUrl||"").trim().replace(/\/+$/,"").toLowerCase();
+ if(normalized){
+  const duplicate=await db.prepare("SELECT 1 AS found FROM social_accounts WHERE user_id=? AND lower(rtrim(profile_url,'/'))=? UNION SELECT 1 AS found FROM reward_social_accounts WHERE user_id=? AND lower(rtrim(profile_url,'/'))=? UNION SELECT 1 AS found FROM social_bio_verifications WHERE user_id=? AND lower(rtrim(profile_url,'/'))=? LIMIT 1").bind(userId,normalized,userId,normalized,userId,normalized).first();
+  if(duplicate)return {...plan,allowed:true,duplicate:true};
+ }
+ return {...plan,allowed:plan.limit===0||plan.used<plan.limit};
+}
+
 async function identity(request,env){
  const h=request.headers.get("Authorization")||"";if(!h.startsWith("Bearer "))throw new Error("AUTH_REQUIRED");
  const token=h.slice(7),key=env.FIREBASE_API_KEY,project=env.FIREBASE_PROJECT_ID;if(!key||!project)throw new Error("AUTH_UNAVAILABLE");
@@ -324,6 +355,8 @@ export async function onRequest({request,env}){
    const linkedElsewhere=await db.prepare("SELECT id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id<>? LIMIT 1").bind(row.provider,profileId,row.user_id).first();
    if(linkedElsewhere)return Response.redirect(url.origin+"/connect-accounts.html?error=linked_elsewhere",302);
    const existing=await db.prepare("SELECT id,user_id FROM social_accounts WHERE provider=? AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(row.provider,profileId,row.user_id).first();
+   const slot=await checkConnectedAccountSlot(db,row.user_id,profileUrl,!!existing);
+   if(!slot.allowed)return Response.redirect(url.origin+"/connect-accounts.html?error=account_limit&used="+slot.used+"&limit="+slot.limit,302);
    const id=existing?.id||crypto.randomUUID();
    if(existing){
     await db.prepare("UPDATE social_accounts SET handle=?,username=?,display_name=?,profile_url=?,avatar_url=?,subscriber_count=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profileUsername,profileUsername,profileName,profileUrl,String(profile?.avatar_url||""),profile?.subscriber_count??null,id).run();
@@ -1139,7 +1172,8 @@ export async function onRequest({request,env}){
     return {...row,scope:undefined,has_refresh_token:undefined,token_status:tokenStatus,connection_status:"CONNECTED",verification_status:"VERIFIED",publishing_available:publishingAvailable,publishing_reason:publishingReason};
    });
    const providers=PROVIDERS.map(p=>{const quotaKey=quotaProvider(p),q=(quotaPolicies.results||[]).find(x=>x.provider===quotaKey);return {provider:p,configured:p==="mastodon"||p==="youtube"&&!!providerConfig(p,env,url.origin+"/api/social-auth/callback"),quota_enabled:Number(q?.enabled)===1&&(quotaKey==="youtube"?Number(q?.daily_limit)>0:["twitch","mastodon","bluesky"].includes(quotaKey)),connected:connected.filter(x=>x.provider===p)}});
-   return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:connected.length,connected,providers,privileged:!!owner||!!staff});
+   const accountPlan=await connectedAccountPlan(db,who.id);
+   return json({policy_accepted:!!policy,policy_version:policy?.policy_version||null,onboarding_skipped:!!skipped,connected_count:connected.length,connected,providers,account_plan:accountPlan,privileged:!!owner||!!staff});
   }
   if(action==="bluesky"&&parts[1]==="connect"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Social account connections are only available for standard User accounts."},403);
@@ -1167,7 +1201,10 @@ export async function onRequest({request,env}){
    if(!/^did:(plc|web):[a-zA-Z0-9._:%-]+$/.test(session.did))return json({error:"Bluesky returned an invalid account identity."},502);
    const profileHandle=String(session.handle).toLowerCase(),linkedElsewhere=await db.prepare("SELECT id FROM social_accounts WHERE provider='bluesky' AND provider_user_id=? AND user_id<>? LIMIT 1").bind(session.did,who.id).first();
    if(linkedElsewhere)return json({error:"This Bluesky account is already connected to another Air Snatcher user."},409);
-   const existing=await db.prepare("SELECT id FROM social_accounts WHERE provider='bluesky' AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(session.did,who.id).first(),accountId=existing?.id||crypto.randomUUID();
+   const existing=await db.prepare("SELECT id FROM social_accounts WHERE provider='bluesky' AND provider_user_id=? AND user_id=? ORDER BY connected_at DESC LIMIT 1").bind(session.did,who.id).first();
+   const slot=await checkConnectedAccountSlot(db,who.id,"https://bsky.app/profile/"+encodeURIComponent(profileHandle),!!existing);
+   if(!slot.allowed)return json({error:"Your "+slot.plan_key+" plan allows "+slot.limit+" connected social accounts in total. You currently use "+slot.used+". Upgrade your plan to connect another account.",code:"SOCIAL_ACCOUNT_LIMIT",used:slot.used,limit:slot.limit,plan_key:slot.plan_key},403);
+   const accountId=existing?.id||crypto.randomUUID();
    const accessEnc=await seal(session.accessJwt,env),refreshEnc=await seal(session.refreshJwt,env),expires=(()=>{try{const p=JSON.parse(atob(session.accessJwt.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));return Number.isFinite(p.exp)?p.exp:null}catch{return null}})();
    if(existing)await db.prepare("UPDATE social_accounts SET handle=?,username=?,display_name=?,profile_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(profileHandle,profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle),accountId).run();
    else await db.prepare("INSERT INTO social_accounts (id,user_id,platform,provider,provider_user_id,handle,username,display_name,profile_url,connected_at,updated_at) VALUES (?,?,'bluesky','bluesky',?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(accountId,who.id,session.did,profileHandle,profileHandle,profileHandle,profileHandle,"https://bsky.app/profile/"+encodeURIComponent(profileHandle)).run();
