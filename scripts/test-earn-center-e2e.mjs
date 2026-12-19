@@ -28,6 +28,7 @@ db.sqlite.exec("CREATE TABLE staff_role_assignments(user_id TEXT PRIMARY KEY)");
 db.sqlite.exec("CREATE TABLE primary_admins(user_id TEXT PRIMARY KEY,status TEXT NOT NULL)");
 const accounts={
  advertiser:{id:"advertiser",email:"advertiser@example.test",name:"Advertiser"},
+ primary:{id:"primary",email:"primary@example.test",name:"Primary Owner"},
  creator1:{id:"creator1",email:"creator1@example.test",name:"Creator One"},
  creator2:{id:"creator2",email:"creator2@example.test",name:"Creator Two"},
  creator3:{id:"creator3",email:"creator3@example.test",name:"Creator Three"},
@@ -49,7 +50,7 @@ globalThis.fetch=async (url,options={})=>{
  }
  return originalFetch(url,options);
 };
-const env={AIR_SNATCHER_DB:db,FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"test-key",OWNER_EMAIL:accounts.advertiser.email};
+const env={AIR_SNATCHER_DB:db,FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"test-key",OWNER_EMAIL:accounts.primary.email};
 async function call(account,path,method="GET",body){
  const request=new Request("https://air-snatcher.test/api/earn/"+path,{method,headers:{Authorization:"Bearer "+tokenFor(account),"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const response=await onRequest({request,env});
@@ -76,23 +77,31 @@ try{
  ok(r.status===201&&r.data.status==="ACCEPTED","creator can accept an open campaign");
  const accepted=db.sqlite.prepare("SELECT id FROM earn_applications WHERE campaign_id=? AND creator_id='creator1'").get(id1);
  const aid1=accepted.id;
+ r=await call(accounts.advertiser,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CREATOR_ACCEPTED"),"campaign owner receives a creator-accepted notification");
  r=await call(accounts.advertiser,"campaigns/"+id1+"/pause","POST",{});
  ok(r.status===200&&r.data.status==="PAUSED","campaign owner can pause new applications");
  r=await call(accounts.creator2,"campaigns/"+id1+"/accept","POST",{});
  ok(r.status===409,"paused campaign rejects new creator acceptances");
  r=await call(accounts.creator1,"applications/"+aid1+"/submit","POST",{proof_url:"https://example.com/proof-one",proof_note:"Completed the review and listed actionable improvements."});
  ok(r.status===200&&r.data.status==="SUBMITTED","already accepted creator can submit proof while campaign is paused");
- r=await call(accounts.advertiser,"admin/overview");
+ r=await call(accounts.advertiser,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="PROOF_SUBMITTED"),"campaign owner receives a proof-submitted notification");
+ r=await call(accounts.primary,"admin/overview");
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CREATOR_ACCEPTED"&&n.actor_email===accounts.creator1.email),"Primary Owner overview identifies the creator who accepted a campaign");
  ok(r.data.notifications.some(n=>n.event_type==="PROOF_SUBMITTED"&&n.actor_email===accounts.creator1.email),"Primary Owner overview identifies the creator who submitted proof");
- r=await call(accounts.advertiser,"admin/notifications/read","POST",{all:true});
+ r=await call(accounts.primary,"admin/notifications/read","POST",{all:true});
  ok(r.status===200&&r.data.marked_read>=2,"Primary Owner can mark global Earn Center notifications as read");
+ r=await call(accounts.creator1,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CHANGES_REQUESTED"),"creator receives the change-request notification");
  r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"REJECTED",review_note:"Please add a clearer breakdown of the thumbnail feedback."});
  ok(r.status===200&&r.data.status==="REJECTED","campaign owner can request changes with a review note");
  r=await call(accounts.creator1,"applications/"+aid1+"/submit","POST",{proof_url:"https://example.com/proof-one-revised",proof_note:"Revised with a detailed thumbnail breakdown."});
  ok(r.status===200,"creator can resubmit after changes are requested");
  r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"APPROVED",review_note:"Approved"});
  ok(r.status===200&&r.data.reward_coins===2,"campaign owner can approve submitted work and release the promised reward");
+ r=await call(accounts.creator1,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="REWARD_APPROVED"),"creator receives the reward-approved notification");
  const creatorWallet=db.sqlite.prepare("SELECT balance,total_earned FROM coin_wallets WHERE user_id='creator1'").get();
  const advertiserWallet=db.sqlite.prepare("SELECT balance,held_balance,total_spent FROM coin_wallets WHERE user_id='advertiser'").get();
  ok(creatorWallet.balance===12&&creatorWallet.total_earned===12,"approved reward credits creator wallet and total earned exactly once");
@@ -112,6 +121,8 @@ try{
  ok(r.status===200,"owner can reject second submission and release the slot");
  r=await call(accounts.advertiser,"campaigns/"+id1+"/close","POST",{});
  ok(r.status===200&&r.data.refunded_coins===2,"closing resolved campaign refunds unused escrow");
+ r=await call(accounts.advertiser,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CAMPAIGN_CLOSED"),"campaign owner receives the refund and closure notification");
  const finalWallet=db.sqlite.prepare("SELECT balance,held_balance,total_spent FROM coin_wallets WHERE user_id='advertiser'").get();
  ok(finalWallet.balance===8&&finalWallet.held_balance===0&&finalWallet.total_spent===2,"refund restores available balance without erasing the actual paid spend");
  r=await call(accounts.advertiser,"campaigns","POST",{title:"Buy watch time",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Pay creators to watch this video for two hours and increase channel watch time artificially.",reward_coins:1,slots:1});
