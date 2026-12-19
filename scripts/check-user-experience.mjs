@@ -6,38 +6,42 @@ const pages=fs.readdirSync(root).filter(name=>name.endsWith(".html"));
 const pageSet=new Set(pages);
 const failures=[];
 let checkedLinks=0;
+const attrValues=(html,attribute)=>[...html.matchAll(new RegExp(attribute+"=(?:\\"([^\\"]*)\\"|'([^']*)')","gi"))].map(m=>m[1]??m[2]);
+const idsFrom=html=>new Set(attrValues(html,"id"));
 
 for(const page of pages){
   const html=fs.readFileSync(path.join(root,page),"utf8");
-  const refs=[...html.matchAll(/\b(href|src)=["']([^"']+)["']/gi)];
+  const refs=[...html.matchAll(/(href|src)=(?:"([^"]*)"|'([^']*)')/gi)];
   for(const match of refs){
-    const kind=match[1].toLowerCase(),raw=match[2].trim();
-    if(!raw||/^(?:https?:|mailto:|tel:|data:|javascript:|blob:|#?$)/i.test(raw)||raw.startsWith("//"))continue;
+    const kind=match[1].toLowerCase(),raw=(match[2]??match[3]??"").trim();
+    if(!raw||raw.startsWith("http:")||raw.startsWith("https:")||raw.startsWith("mailto:")||raw.startsWith("tel:")||raw.startsWith("data:")||raw.startsWith("javascript:")||raw.startsWith("blob:")||raw.startsWith("//")||raw==="#")continue;
     if(raw.includes("$"+"{")||raw.includes("{{"))continue;
     checkedLinks++;
     let pathname="",fragment="";
     if(raw.startsWith("#")){fragment=raw.slice(1);pathname=page;}
-    else if(raw.startsWith("/")){const u=new URL(raw,"https://air-snatcher.invalid");pathname=u.pathname.replace(/^\//,"");fragment=u.hash.slice(1);}
-    else {const u=new URL(raw,"https://air-snatcher.invalid/"+page);pathname=u.pathname.replace(/^\//,"");fragment=u.hash.slice(1);}
+    else {
+      const u=new URL(raw,"https://air-snatcher.invalid/"+page);
+      pathname=u.pathname.startsWith("/")?u.pathname.slice(1):u.pathname;
+      fragment=u.hash.startsWith("#")?u.hash.slice(1):"";
+    }
     if(pathname===""||pathname==="/")pathname="index.html";
     if(pathname.endsWith(".html")&&!pageSet.has(pathname)){
       failures.push(page+" -> missing page "+raw);
       continue;
     }
-    if(/\.(?:css|js|mjs|webp|png|jpe?g|svg|ico|woff2?|pdf)(?:$|\?)/i.test(pathname)){
-      const asset=path.join(root,pathname);
-      if(!fs.existsSync(asset))failures.push(page+" -> missing asset "+raw);
+    const extension=path.extname(pathname.split("?")[0]).toLowerCase();
+    if([".css",".js",".mjs",".webp",".png",".jpg",".jpeg",".svg",".ico",".woff",".woff2",".pdf"].includes(extension)){
+      if(!fs.existsSync(path.join(root,pathname)))failures.push(page+" -> missing asset "+raw);
     }
     if(fragment&&pathname.endsWith(".html")&&pageSet.has(pathname)){
       const targetHtml=pathname===page?html:fs.readFileSync(path.join(root,pathname),"utf8");
-      const targetIds=new Set([...targetHtml.matchAll(/\bid=["']([^"']+)["']/gi)].map(m=>m[1]));
+      const targetIds=idsFrom(targetHtml);
       let decoded=fragment;
       try{decoded=decodeURIComponent(fragment)}catch{}
       if(!targetIds.has(decoded))failures.push(page+" -> missing #"+decoded+" in "+pathname);
     }
   }
 }
-
 if(failures.length){
   console.error("AIR SNATCHER local navigation/assets audit failed:");
   for(const failure of failures)console.error(" - "+failure);
