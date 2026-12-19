@@ -36,6 +36,7 @@ jobs:
           node --check 'functions/api/social-auth/[[route]].js'
           node --check 'functions/api/social-verification/[[route]].js'
           node --check 'functions/api/creator-feedback/[[route]].js'
+          node --check 'functions/api/link-preview/[[route]].js'
           node --check 'functions/api/rewards/[[route]].js'
           node --check 'functions/api/creator-profile/[[route]].js'
           node --check 'functions/api/marketplace/[[route]].js'
