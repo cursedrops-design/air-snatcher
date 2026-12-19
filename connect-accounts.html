@@ -79,6 +79,12 @@ function render(data){
   async function renderBioProviders(){
   let state={accounts:[]};try{state=await api("/api/social-verification/status")}catch(e){notice(e.message)}
   const accounts=state.accounts||[];
+  const verifiedCount=accounts.filter(a=>a.status==="VERIFIED").length,pendingCount=accounts.filter(a=>a.status==="PENDING").length;
+  $("metricConnected").textContent=String(Number($("metricConnected").textContent||0)+verifiedCount);
+  $("metricPlatforms").textContent=String(Number($("metricPlatforms").textContent||0)+verifiedCount);
+  $("metricAttention").textContent=String(Number($("metricAttention").textContent||0)+pendingCount);
+  $("count").textContent=Number($("metricConnected").textContent||0)+" total connected accounts · "+verifiedCount+" zero-API profiles verified · "+pendingCount+" awaiting review";
+
   for(const p of BIO_PROVIDERS){
    const existing=accounts.find(a=>a.platform===p.id);
    const group=document.createElement("section");group.id="provider-"+p.id;group.className="provider-card sm:col-span-2 rounded-2xl border border-stone-200 p-4 bg-white";
