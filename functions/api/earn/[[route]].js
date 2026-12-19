@@ -52,7 +52,7 @@ async function handleRequest({request,env}){
      db.prepare("SELECT c.*,u.email AS owner_email,u.display_name AS owner_name FROM earn_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all(),
      db.prepare("SELECT a.*,c.title,c.platform,c.reward_coins,c.owner_id,u.display_name AS creator_name,u.email AS creator_email FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=a.creator_id ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 ELSE 1 END,a.created_at DESC LIMIT 500").all()
     ]);
-    const notifications=await db.prepare("SELECT n.*,u.display_name AS user_name,u.email AS user_email FROM earn_notifications n JOIN users u ON u.id=n.user_id ORDER BY n.created_at DESC LIMIT 150").all();
+    const notifications=await db.prepare("SELECT n.*,u.display_name AS user_name,u.email AS user_email,actor.display_name AS actor_name,actor.email AS actor_email,COALESCE(c.title,ca.title) AS campaign_title FROM earn_notifications n JOIN users u ON u.id=n.user_id LEFT JOIN earn_applications a ON a.id=n.reference_id LEFT JOIN users actor ON actor.id=a.creator_id LEFT JOIN earn_campaigns c ON c.id=a.campaign_id LEFT JOIN earn_campaigns ca ON ca.id=n.reference_id ORDER BY n.created_at DESC LIMIT 150").all();
     const summary=await db.prepare("SELECT COUNT(*) AS campaigns,(SELECT COUNT(*) FROM earn_applications WHERE status='SUBMITTED') AS pending_submissions,(SELECT COUNT(*) FROM earn_applications WHERE status='APPROVED') AS approved_tasks,(SELECT COUNT(*) FROM earn_notifications WHERE read_at IS NULL) AS unread_notifications FROM earn_campaigns").first();
     return json({campaigns:campaigns.results||[],submissions:submissions.results||[],notifications:notifications.results||[],summary:summary||{}});
    }
@@ -115,7 +115,7 @@ async function handleRequest({request,env}){
    if(!campaign||campaign.status!=="OPEN"||campaign.owner_id===who.id||(campaign.deadline&&campaign.deadline<new Date().toISOString().slice(0,10)))return json({error:"This earning task is unavailable."},409);
    const aid=id(),result=await db.prepare("INSERT INTO earn_applications(id,campaign_id,creator_id,status) SELECT ?,?,?, 'ACCEPTED' WHERE (SELECT COUNT(*) FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED','APPROVED'))<? AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND creator_id=?)").bind(aid,cid,who.id,cid,Number(campaign.slots),cid,who.id).run();
    if(!(result.meta?.changes>0))return json({error:"All places are filled, or you have already accepted this task."},409);
-   await notify(db,campaign.owner_id,"CREATOR_ACCEPTED","A creator accepted your task","A creator has accepted one of the available campaign slots.",cid);
+   await notify(db,campaign.owner_id,"CREATOR_ACCEPTED","A creator accepted your task","A creator has accepted one of the available campaign slots.",aid);
    return json({success:true,application_id:aid,status:"ACCEPTED"},201);
   }
   const submit=route.match(/^applications\/([a-f0-9-]{36})\/submit$/i);
