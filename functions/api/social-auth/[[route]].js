@@ -290,7 +290,7 @@ async function providerFetch(db,provider,url,options,quotaUnits=1,purpose="publi
 
 export async function onRequest({request,env}){
  const url=new URL(request.url),parts=url.pathname.replace(/^\/api\/social-auth\/?/,"").split("/").filter(Boolean),action=parts[0]||"";
- if(action==="facebook"||action==="instagram")return json({error:"Facebook and Instagram integrations are no longer supported by Air Snatcher."},410);
+ if(action==="facebook"||action==="instagram"||action==="twitch")return json({error:"This provider is not enabled in Air Snatcher. Only YouTube readonly, Bluesky and Mastodon connection flows are supported."},410);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Social account service is unavailable."},503);
   const db=env.AIR_SNATCHER_DB;await schema(db);
