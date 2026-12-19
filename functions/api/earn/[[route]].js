@@ -15,6 +15,8 @@ async function identify(request,env){
 }
 async function schema(db){
  const sql=[
+ "CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+ "CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,transaction_type TEXT NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,reference_id TEXT,description TEXT NOT NULL DEFAULT '',metadata_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS earn_campaigns (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',category TEXT NOT NULL,platform TEXT NOT NULL,brief TEXT NOT NULL,target_url TEXT NOT NULL DEFAULT '',reward_coins INTEGER NOT NULL CHECK(reward_coins>0),slots INTEGER NOT NULL CHECK(slots>0),budget_total INTEGER NOT NULL CHECK(budget_total>0),budget_spent INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','PAUSED','CLOSED')),deadline TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS idx_earn_campaigns_open ON earn_campaigns(status,created_at DESC)",
  "CREATE TABLE IF NOT EXISTS earn_applications (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES earn_campaigns(id),creator_id TEXT NOT NULL REFERENCES users(id),status TEXT NOT NULL DEFAULT 'ACCEPTED' CHECK(status IN ('ACCEPTED','SUBMITTED','APPROVED','REJECTED')),proof_url TEXT NOT NULL DEFAULT '',proof_note TEXT NOT NULL DEFAULT '',review_note TEXT NOT NULL DEFAULT '',submitted_at TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(campaign_id,creator_id))",
@@ -29,7 +31,7 @@ function validHttps(v){try{const u=new URL(v);return u.protocol==="https:"&&!u.u
 async function handleRequest({request,env}){
  try{
   const db=env.AIR_SNATCHER_DB;if(!db)return json({error:"D1 binding AIR_SNATCHER_DB is not configured."},503);
-  const who=await identify(request,env);await schema(db);
+  const who=await identify(request,env);await schema(db);await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(who.id).run();
   const u=await db.prepare("SELECT id,email,display_name,status,role FROM users WHERE id=?").bind(who.id).first();
   if(!u||u.status!=="ACTIVE"||u.role!=="USER")return json({error:"Earn Center is available to active standard User accounts only."},403);
   const staff=await db.prepare("SELECT 1 FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();
@@ -90,14 +92,14 @@ async function handleRequest({request,env}){
     await db.prepare("UPDATE earn_applications SET status='REJECTED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED'").bind(note||"Please review the task brief and submit an updated deliverable.",app.id).run();
     return json({success:true,status:"REJECTED"});
    }
-   const payoutId=id(),txId=id(),creatorWallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(app.creator_id).first();
+   const txId=id(),creatorWallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(app.creator_id).first();
    const batch=await db.batch([
     db.prepare("UPDATE earn_applications SET status='APPROVED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED'").bind(note,app.id),
     db.prepare("INSERT OR IGNORE INTO earn_payouts(application_id,campaign_id,creator_id,owner_id,amount) SELECT ?,?,?,?,? WHERE changes()=1").bind(app.id,app.campaign_id,app.creator_id,who.id,app.reward_coins||0),
     db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_TASK_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND EXISTS(SELECT 1 FROM earn_payouts WHERE application_id=?)").bind(txId,app.creator_id,app.reward_coins,Number(creatorWallet?.balance||0)+Number(app.reward_coins||0),app.id,"Approved Earn Center task · "+app.title,app.creator_id,app.id),
     db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1").bind(app.reward_coins,app.reward_coins,app.creator_id),
-    db.prepare("UPDATE coin_wallets SET held_balance=MAX(0,held_balance-?),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1").bind(app.reward_coins,who.id,app.id),
-    db.prepare("UPDATE earn_campaigns SET budget_spent=budget_spent+?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND changes()=1").bind(app.reward_coins,app.campaign_id,app.id)
+    db.prepare("UPDATE coin_wallets SET held_balance=MAX(0,held_balance-?),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1").bind(app.reward_coins,who.id),
+    db.prepare("UPDATE earn_campaigns SET budget_spent=budget_spent+?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND changes()=1").bind(app.reward_coins,app.campaign_id)
    ]);
    if(!(batch[0]?.meta?.changes>0))return json({error:"This submission was already reviewed. Refresh the list."},409);
    return json({success:true,status:"APPROVED",reward_coins:app.reward_coins});
