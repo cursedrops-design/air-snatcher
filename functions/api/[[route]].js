@@ -940,7 +940,7 @@ if(route==="primary-admin/support-tickets"){
    }
    return json({error:"Method not allowed."},405);
   }
-  const ownerAccount=!!(await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first());
+  const ownerAccount=!!configuredPrimaryOwner||!!(await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first());
   const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && ownerAccount;
   if((user.role!=="USER"||ownerAccount)&&!ownerPreviewRead)return json({error:"This workspace action is read-only or unavailable for this account role."},403);
   if(route==="usage"&&request.method==="GET"){
