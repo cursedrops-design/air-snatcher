@@ -98,6 +98,8 @@ jobs:
         run: node scripts/check-integrated-release.mjs
       - name: Check creator marketplace workflows
         run: node scripts/check-marketplace.mjs
+      - name: Audit user navigation and local assets
+        run: node scripts/check-user-experience.mjs
       - name: Smoke-test deployed Pages, Firebase and D1
         if: github.event_name != 'pull_request'
         env:
