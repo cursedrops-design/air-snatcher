@@ -10,7 +10,16 @@ async function identity(request,env){
  return {id:account.localId,email:String(account.email||"").toLowerCase()};
 }
 async function schema(db){
- await db.prepare("CREATE TABLE IF NOT EXISTS social_bio_verifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS social_bio_verifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit','twitch')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
+ const schemaRow=await db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='social_bio_verifications'").first();
+ if(schemaRow?.sql&&!schemaRow.sql.includes("'twitch'")){
+  await db.batch([
+   db.prepare("CREATE TABLE social_bio_verifications_v2 (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit','twitch')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))"),
+   db.prepare("INSERT INTO social_bio_verifications_v2(id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at) SELECT id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at FROM social_bio_verifications"),
+   db.prepare("DROP TABLE social_bio_verifications"),
+   db.prepare("ALTER TABLE social_bio_verifications_v2 RENAME TO social_bio_verifications")
+  ]);
+ }
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_bio_review ON social_bio_verifications(status,created_at)").run();
  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_social_bio_code_unique ON social_bio_verifications(code_hash)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS reward_social_accounts (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL,handle TEXT NOT NULL,profile_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'MANUAL',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform))").run();
@@ -22,6 +31,7 @@ function normalizeProfile(platform,value){
  if(platform==="facebook"&&(host==="facebook.com"||host==="m.facebook.com")&&(/^\/[A-Za-z0-9.]+$/.test(path)||/^\/profile\.php$/.test(path)&&/^\?id=\d+$/.test(u.search)))return "https://www.facebook.com"+path+u.search;
  if(platform==="instagram"&&host==="instagram.com"&&/^\/[A-Za-z0-9._]+$/.test(path)&&!["p","reel","reels","stories","explore"].includes(path.split("/")[1]))return "https://www.instagram.com"+path+"/";
  if(platform==="reddit"&&(host==="reddit.com"||host==="old.reddit.com")&&(/^\/(user|u)\/[A-Za-z0-9_-]+$/.test(path)||/^\/r\/[A-Za-z0-9_]+$/.test(path)))return "https://www.reddit.com"+path+"/";
+ if(platform==="twitch"&&host==="twitch.tv"&&/^\/[A-Za-z0-9_]{1,25}$/.test(path)&&!["directory","downloads","jobs","p","settings","subscriptions","turbo"].includes(path.slice(1).toLowerCase()))return "https://www.twitch.tv"+path;
  return null;
 }
 async function isOwner(db,who,env){
@@ -64,9 +74,9 @@ export async function onRequest({request,env}){
   }
   if(route==="start"&&request.method==="POST"){
    const b=await request.json().catch(()=>null),platform=text(b?.platform,20).toLowerCase(),profile=normalizeProfile(platform,text(b?.profile_url,500));
-   if(!["facebook","instagram","reddit"].includes(platform))return json({error:"Choose Facebook, Instagram or Reddit."},400);
+   if(!["facebook","instagram","reddit","twitch"].includes(platform))return json({error:"Choose Facebook, Instagram, Reddit or Twitch."},400);
    if(!profile)return json({error:"Enter a valid public "+platform+" profile URL."},400);
-   const random=new Uint8Array(4);crypto.getRandomValues(random);const token=Array.from(random,x=>String(x%10)).join("");const code="AS-"+token;
+   const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const random=new Uint8Array(6);crypto.getRandomValues(random);const code=Array.from(random,x=>alphabet[x%alphabet.length]).join("");
    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code));const hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
    const existing=await db.prepare("SELECT id,status FROM social_bio_verifications WHERE user_id=? AND platform=?").bind(who.id,platform).first();
    if(existing?.status==="PENDING"||existing?.status==="VERIFIED")return json({error:existing.status==="PENDING"?"This profile is already awaiting Owner confirmation.":"This platform is already verified. Disconnect it before starting again."},409);
@@ -76,7 +86,7 @@ export async function onRequest({request,env}){
   }
   if(route==="verify"&&request.method==="POST"){
    const b=await request.json().catch(()=>null),platform=text(b?.platform,20).toLowerCase(),code=text(b?.code,40).toUpperCase(),profile=normalizeProfile(platform,text(b?.profile_url,500));
-   if(!["facebook","instagram","reddit"].includes(platform)||!profile||!/^AS-[0-9]{4}$/.test(code))return json({error:"Check the platform, public profile URL and six-character code."},400);
+   if(!["facebook","instagram","reddit"].includes(platform)||!profile||!/^[A-HJ-NP-Z2-9]{6}$/.test(code))return json({error:"Check the platform, public profile URL and six-character code."},400);
    const row=await db.prepare("SELECT * FROM social_bio_verifications WHERE user_id=? AND platform=?").bind(who.id,platform).first();if(!row||row.status!=="STARTED"||row.profile_url!==profile)return json({error:"Start the verification again with this exact profile URL."},409);
    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code)),hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
    if(hash!==row.code_hash)return json({error:"The code does not match. Copy the current Air Snatcher code and try again."},400);
