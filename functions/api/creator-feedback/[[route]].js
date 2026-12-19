@@ -82,7 +82,8 @@ export async function onRequest({request,env}){
    const pricing={THUMBNAIL_AB_TEST:30,SCRIPT_VIDEO_AUDIT:40,SHOUTOUT_COLLAB:50},cost=pricing[kind];
    if(!cost||title.length<5||description.length<20)return json({error:"Choose a request type, add a clear title and provide at least 20 characters of context."},400);
    if(kind==="THUMBNAIL_AB_TEST"&&(optionA.length<5||optionB.length<5))return json({error:"Add both thumbnail / title options (at least 5 characters each)."},400);
-   if((kind==="SCRIPT_VIDEO_AUDIT"||target)&&target){let u;try{u=new URL(target)}catch{return json({error:"Enter a valid public HTTPS URL."},400)}if(u.protocol!=="https:"||u.username||u.password||!u.hostname.includes("."))return json({error:"The reference URL must be public HTTPS."},400)}
+   if(kind==="SCRIPT_VIDEO_AUDIT"&&!target)return json({error:"Add the public video or script reference URL for this audit request."},400);
+   if(target){let u;try{u=new URL(target)}catch{return json({error:"Enter a valid public HTTPS URL."},400)}if(u.protocol!=="https:"||u.username||u.password||!u.hostname.includes("."))return json({error:"The reference URL must be public HTTPS."},400)}
    await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(user.id).run();
    const debit=await db.prepare("UPDATE coin_wallets SET balance=balance-?,total_spent=total_spent+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND balance>=?").bind(cost,cost,user.id,cost).run();
    if(!(debit.meta?.changes>0))return json({error:"You do not have enough AIR coins for this request. Earn more coins and try again.",code:"INSUFFICIENT_COINS",required_coins:cost},409);
