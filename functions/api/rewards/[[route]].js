@@ -59,7 +59,7 @@ async function schema(db){
  try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN campaign_id TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_reward_tasks_campaign ON reward_tasks(campaign_id,active,created_at DESC)").run();
- for(const c of categories)await db.prepare("INSERT OR IGNORE INTO reward_category_settings(category,display_name,active,default_timer_seconds) VALUES (?,?,1,30)").bind(c,c[0]+c.slice(1).toLowerCase()).run();
+ for(const c of categories)await db.prepare("INSERT OR IGNORE INTO reward_category_settings(category,display_name,active,default_timer_seconds) VALUES (?,?,1,30)").bind(c,c[0]+c.slice(1).toLowerCase()).run();\n await db.prepare("UPDATE reward_tasks SET active=0 WHERE upper(category) IN ('FOLLOW','LIKE','SUBSCRIBE','COMMENT','SHARE')").run();
  await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
 }
 async function releaseExpiredCampaignReservations(db){
@@ -123,18 +123,10 @@ async function notifyCreator(db,userId,title,message,category="UPDATE"){
 
 
 const ROADMAP_TASKS=[
- {key:"portfolio_complete",level:1,level_name:"Starter",title:"Complete your Creator Portfolio",description:"Add a headline, bio and public portfolio URL so brands can understand your creator identity.",coins:20,mode:"AUTO"},
- {key:"social_links_2",level:1,level_name:"Starter",title:"Add at least 2 public social profile links",description:"Save two different public social profile links in My accounts.",coins:15,mode:"AUTO"},
- {key:"verification_request",level:1,level_name:"Starter",title:"Submit Creator Verification request",description:"Send a public profile or portfolio link for Primary Super Admin review.",coins:25,mode:"AUTO"},
- {key:"follow_youtube",level:2,level_name:"Community Engagement",title:"Follow Air Snatcher on YouTube",description:"Follow the official Air Snatcher YouTube channel and submit a public proof link.",coins:15,mode:"MANUAL",platform:"YouTube",destination_url:"https://www.youtube.com/@TSHourglass"},
- {key:"follow_x",level:2,level_name:"Community Engagement",title:"Follow Air Snatcher on X",description:"Follow the official Air Snatcher X account and submit a public proof link.",coins:15,mode:"MANUAL",platform:"X",destination_url:"https://x.com/TSHourglass1"},
- {key:"follow_instagram",level:2,level_name:"Community Engagement",title:"Follow Air Snatcher on Instagram",description:"Follow the official Air Snatcher Instagram account and submit a public proof link.",coins:15,mode:"MANUAL",platform:"Instagram",destination_url:"https://www.instagram.com/devilismischief/"},
- {key:"follow_facebook",level:2,level_name:"Community Engagement",title:"Follow Air Snatcher on Facebook",description:"Follow the official Air Snatcher Facebook page and submit a public proof link.",coins:15,mode:"MANUAL",platform:"Facebook",destination_url:"https://www.facebook.com/TSHourglass"},
- {key:"share_x",level:2,level_name:"Community Engagement",title:"Share your portfolio on X",description:"Publish your public Air Snatcher portfolio link on X and submit the public post URL.",coins:30,mode:"MANUAL",platform:"X"},
- {key:"share_instagram",level:2,level_name:"Community Engagement",title:"Share your portfolio on Instagram",description:"Share your public Air Snatcher portfolio link on Instagram and submit proof.",coins:30,mode:"MANUAL",platform:"Instagram"},
- {key:"share_facebook",level:2,level_name:"Community Engagement",title:"Share your portfolio on Facebook",description:"Share your public Air Snatcher portfolio link on Facebook and submit the public post URL.",coins:30,mode:"MANUAL",platform:"Facebook"},
- {key:"first_collaboration",level:3,level_name:"Network & Collab",title:"Send your first Creator Collaboration invite",description:"Send your first invitation from Creator Hub → Collaborations.",coins:20,mode:"AUTO"},
- {key:"five_community_tasks",level:3,level_name:"Network & Collab",title:"Complete 5 community promotion tasks",description:"Earn five approved task submissions. Your bonus is added automatically.",coins:50,mode:"AUTO"}
+ {key:"portfolio_complete",level:1,level_name:"Creator Foundations",title:"Complete your Creator Portfolio",description:"Add a clear headline, bio and public portfolio URL.",coins:20,mode:"AUTO"},
+ {key:"social_accounts_2",level:1,level_name:"Creator Foundations",title:"Verify 2 Social Accounts",description:"Connect two supported social accounts or complete zero-API bio verification.",coins:30,mode:"AUTO"},
+ {key:"vote_3_thumbnails",level:2,level_name:"Creator Feedback",title:"Vote on 3 Thumbnails",description:"Compare three thumbnail/title pairs and leave useful one-sentence feedback.",coins:30,mode:"AUTO"},
+ {key:"first_content_audit",level:2,level_name:"Creator Feedback",title:"Complete First Content Audit",description:"Submit a constructive 2–3 line audit of a creator video or concept.",coins:35,mode:"AUTO"}
 ];
 async function awardRoadmap(db,userId,taskKey,verifiedBy="SYSTEM"){
  const task=ROADMAP_TASKS.find(x=>x.key===taskKey);if(!task)return false;
@@ -150,14 +142,12 @@ async function awardRoadmap(db,userId,taskKey,verifiedBy="SYSTEM"){
 async function syncRoadmapAuto(db,userId){
  const p=await db.prepare("SELECT headline,bio,portfolio_url FROM creator_profiles WHERE user_id=?").bind(userId).first();
  if(p&&String(p.headline||"").trim().length>=3&&String(p.bio||"").trim().length>=20&&String(p.portfolio_url||"").startsWith("https://"))await awardRoadmap(db,userId,"portfolio_complete");
- const links=await db.prepare("SELECT COUNT(DISTINCT lower(platform)) AS total FROM (SELECT platform FROM reward_social_accounts WHERE user_id=? UNION ALL SELECT provider AS platform FROM social_accounts WHERE user_id=?)").bind(userId,userId).first();
- if(Number(links?.total||0)>=2)await awardRoadmap(db,userId,"social_links_2");
- const ver=await db.prepare("SELECT id FROM creator_verification_requests WHERE user_id=? LIMIT 1").bind(userId).first();
- if(ver)await awardRoadmap(db,userId,"verification_request");
- const collab=await db.prepare("SELECT id FROM creator_collaboration_requests WHERE sender_id=? LIMIT 1").bind(userId).first();
- if(collab)await awardRoadmap(db,userId,"first_collaboration");
- const tasks=await db.prepare("SELECT COUNT(*) AS total FROM reward_submissions WHERE user_id=? AND status='VALID'").bind(userId).first();
- if(Number(tasks?.total||0)>=5)await awardRoadmap(db,userId,"five_community_tasks");
+ const links=await db.prepare("SELECT (SELECT COUNT(DISTINCT lower(provider)) FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','bluesky','mastodon'))+(SELECT COUNT(DISTINCT lower(platform)) FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED') AS total").bind(userId,userId).first();
+ if(Number(links?.total||0)>=2)await awardRoadmap(db,userId,"social_accounts_2");
+ const votes=await db.prepare("SELECT COUNT(DISTINCT test_id) AS total FROM creator_thumbnail_votes WHERE user_id=?").bind(userId).first();
+ if(Number(votes?.total||0)>=3)await awardRoadmap(db,userId,"vote_3_thumbnails");
+ const audit=await db.prepare("SELECT id FROM creator_feedback_submissions WHERE user_id=? AND kind='CONTENT_AUDIT' AND status='APPROVED' LIMIT 1").bind(userId).first();
+ if(audit)await awardRoadmap(db,userId,"first_content_audit");
 }
 
 export async function onRequest({request,env}){
