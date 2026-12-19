@@ -32,10 +32,12 @@ async function owner(db,who,env){
 }
 async function award(db,userId,amount,ref,description){
  await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(userId).run();
- const plan=await db.prepare("SELECT u.plan_key,e.plan_key AS entitlement_key,e.status,e.expires_at,p.limits_json FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=CASE WHEN e.status='ACTIVE' AND (e.expires_at IS NULL OR e.expires_at>CURRENT_TIMESTAMP) THEN e.plan_key ELSE u.plan_key END WHERE u.id=?").bind(userId).first();
- if(plan?.status==="ACTIVE"&&plan.expires_at&&Date.parse(plan.expires_at)<=Date.now()){await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(userId).run();await db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(userId).run();}
- let limits={};try{limits=JSON.parse(plan?.limits_json||"{}")}catch{}
- const planKey=String(plan?.status==="ACTIVE"&&(!plan.expires_at||Date.parse(plan.expires_at)>Date.now())?plan.entitlement_key:plan?.plan_key||"FREE").toUpperCase(),fallback={PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5},multiplier=Math.max(1,Math.min(10,Number(limits.coin_multiplier??fallback[planKey]??1))),awarded=Math.round(Number(amount)*multiplier),tx=id();
+ const plan=await db.prepare("SELECT u.plan_key,e.plan_key AS entitlement_key,e.status,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id WHERE u.id=?").bind(userId).first();
+ const active=!!plan&&plan.status==="ACTIVE"&&(!plan.expires_at||Date.parse(plan.expires_at)>Date.now());
+ let planKey=String(active?plan.entitlement_key:plan?.plan_key||"FREE").toUpperCase();
+ if(plan?.status==="ACTIVE"&&!active){await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(userId).run();await db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(userId).run();planKey="FREE";}
+ let limits={};try{const catalog=await db.prepare("SELECT limits_json FROM plan_catalog WHERE plan_key=?").bind(planKey).first();limits=JSON.parse(catalog?.limits_json||"{}")}catch{}
+ const fallback={PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5},multiplier=Math.max(1,Math.min(10,Number(limits.coin_multiplier??fallback[planKey]??1))),awarded=Math.round(Number(amount)*multiplier),tx=id();
  await db.batch([
   db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'CREATOR_FEEDBACK_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE user_id=? AND reference_id=?)").bind(tx,userId,awarded,awarded,ref,description+" · VIP multiplier applied",userId,userId,ref),
   db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS (SELECT 1 FROM coin_transactions WHERE id=?)").bind(awarded,awarded,userId,tx)
