@@ -450,6 +450,7 @@ $("twitchInsightsRefresh").onclick=loadTwitchInsights;
 $("twitchInsightsAccount").onchange=loadTwitchInsights;
 async function loadYoutubePublisher(){
  const accountSelect=$("youtubePublishAccount"),campaignSelect=$("youtubePublishCampaign"),status=$("youtubePublishNotice"),button=$("youtubePublishButton");
+ if($("youtubePublishPanel"))$("youtubePublishPanel").classList.add("hidden");if(button)button.disabled=true;if(status)status.textContent="Read-only YouTube connection: channel name, handle, avatar and subscriber count only. Publishing and uploads are disabled by the free youtube.readonly scope.";return;
  try{
   const d=await api("/api/social-auth/status"),accounts=(d.connected||[]).filter(x=>x.provider==="youtube");
   accountSelect.innerHTML=accounts.length?accounts.map(a=>'<option value="'+esc(a.id)+'" data-can-publish="'+(a.publishing_available?"1":"0")+'">'+esc(a.display_name||a.username||"YouTube channel")+(a.publishing_available?"":" · reconnect required")+'</option>').join(""):'<option value="">No connected YouTube channel</option>';
