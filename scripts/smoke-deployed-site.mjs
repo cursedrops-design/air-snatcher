@@ -26,7 +26,7 @@ const livePreview=await livePreviewResponse.json().catch(()=>({}));
 if(!livePreviewResponse.ok||!livePreview.preview_available||!livePreview.title||!livePreview.image_url)throw new Error("Deployed YouTube link preview did not return a real title and thumbnail: "+JSON.stringify(livePreview).slice(0,240));
 const {body:configBody}=await get("/api/config");
 const config=JSON.parse(configBody);
-for(const path of ["/api/campaigns","/api/primary-admin/users","/api/marketplace/campaigns","/api/marketplace/admin/campaigns"]){
+for(const path of ["/api/campaigns","/api/primary-admin/users","/api/marketplace/campaigns","/api/marketplace/admin/campaigns","/api/earn/campaigns","/api/earn/admin/overview"]){
  const response=await fetch(base+path,{method:"GET",cache:"no-store",signal:AbortSignal.timeout(5000)});
  if(response.status!==401)throw new Error(path+" must reject unauthenticated access with HTTP 401; received "+response.status+".");
  const body=await response.json().catch(()=>({}));
@@ -35,7 +35,7 @@ for(const path of ["/api/campaigns","/api/primary-admin/users","/api/marketplace
 for(const key of ["apiKey","authDomain","projectId","appId"]){
  if(!config.firebase?.[key])throw new Error("Production Firebase configuration is missing "+key+".");
 }
-for(const page of ["/","/login.html","/dashboard.html","/primary-admin.html","/admin.html","/connect-accounts.html","/rewards.html","/rewards-admin.html","/marketplace.html","/marketplace-admin.html","/creator.html"]){
+for(const page of ["/","/login.html","/dashboard.html","/primary-admin.html","/admin.html","/connect-accounts.html","/rewards.html","/rewards-admin.html","/marketplace.html","/marketplace-admin.html","/creator.html","/earn-center.html","/earn-center-admin.html"]){
  const {response}=await get(page);
  if(!response.ok)throw new Error(page+" did not return a successful response.");
 }
