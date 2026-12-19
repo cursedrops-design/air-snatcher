@@ -96,8 +96,8 @@ try{
  ok(r.status===200&&r.data.unread_count>=2,"Primary Owner reading global notifications does not mark the campaign owner's private inbox as read");
  r=await call(accounts.primary,"admin/overview");
  ok(r.data.notifications.filter(n=>n.event_type==="CREATOR_ACCEPTED"||n.event_type==="PROOF_SUBMITTED").every(n=>!!n.admin_read_at),"Owner inbox read state is tracked separately from each user's notification read state");
- r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"REJECTED",review_note:"Please add a clearer breakdown of the thumbnail feedback."});
- ok(r.status===200&&r.data.status==="REJECTED","campaign owner can request changes with a review note");
+ r=await call(accounts.advertiser,"applications/"+aid1+"/review","PATCH",{status:"CHANGES_REQUESTED",review_note:"Please add a clearer breakdown of the thumbnail feedback."});
+ ok(r.status===200&&r.data.status==="ACCEPTED"&&db.sqlite.prepare("SELECT status FROM earn_applications WHERE id=?").get(aid1).status==="ACCEPTED","change requests keep the creator assignment and budget slot reserved");
  r=await call(accounts.creator1,"notifications");
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CHANGES_REQUESTED"),"creator receives the change-request notification");
  r=await call(accounts.creator1,"applications/"+aid1+"/submit","POST",{proof_url:"https://example.com/proof-one-revised",proof_note:"Revised with a detailed thumbnail breakdown."});
@@ -122,7 +122,9 @@ try{
  r=await call(accounts.creator2,"applications/"+aid2+"/submit","POST",{proof_url:"https://example.com/proof-two",proof_note:"Completed the creator research task."});
  ok(r.status===200,"second creator can submit proof");
  r=await call(accounts.advertiser,"applications/"+aid2+"/review","PATCH",{status:"REJECTED",review_note:"Please add more sources."});
- ok(r.status===200,"owner can reject second submission and release the slot");
+ ok(r.status===200,"owner can finally reject the second submission and release its slot");
+ r=await call(accounts.creator2,"applications/"+aid2+"/submit","POST",{proof_url:"https://example.com/late-resubmit"});
+ ok(r.status===409,"a finally rejected creator cannot resubmit into an already released campaign slot");
  r=await call(accounts.advertiser,"campaigns/"+id1+"/close","POST",{});
  ok(r.status===200&&r.data.refunded_coins===2,"closing resolved campaign refunds unused escrow");
  r=await call(accounts.creator3,"campaigns/"+id1+"/accept","POST",{});
