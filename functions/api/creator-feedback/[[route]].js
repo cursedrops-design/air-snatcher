@@ -32,11 +32,12 @@ async function owner(db,who,env){
 }
 async function award(db,userId,amount,ref,description){
  await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(userId).run();
- const tx=id();
+ const plan=await db.prepare("SELECT plan_key FROM users WHERE id=?").bind(userId).first(),multipliers={PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5},awarded=Math.round(Number(amount)*Number(multipliers[String(plan?.plan_key||"FREE").toUpperCase()]||1)),tx=id();
  await db.batch([
-  db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'CREATOR_FEEDBACK_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE user_id=? AND reference_id=?)").bind(tx,userId,amount,amount,ref,description,userId,userId,ref),
-  db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS (SELECT 1 FROM coin_transactions WHERE id=?)").bind(amount,amount,userId,tx)
+  db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'CREATOR_FEEDBACK_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM coin_transactions WHERE user_id=? AND reference_id=?)").bind(tx,userId,awarded,awarded,ref,description+" · VIP multiplier applied",userId,userId,ref),
+  db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND EXISTS (SELECT 1 FROM coin_transactions WHERE id=?)").bind(awarded,awarded,userId,tx)
  ]);
+ return awarded;
 }
 export async function onRequest({request,env}){
  try{
@@ -56,13 +57,13 @@ export async function onRequest({request,env}){
     const item=await db.prepare("SELECT * FROM creator_feedback_submissions WHERE id=? AND status='PENDING'").bind(match[1]).first();if(!item)return json({error:"Pending submission not found."},404);
     if(status==="REJECTED"){await db.prepare("UPDATE creator_feedback_submissions SET status='REJECTED',review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(note,who.id,item.id).run();return json({success:true,status});}
     const coins=item.kind==="CONTENT_AUDIT"?20:25;
-    await db.prepare("UPDATE creator_feedback_submissions SET status='APPROVED',coins_awarded=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(coins,note,who.id,item.id).run();
-    await award(db,item.user_id,coins,"creator-feedback:"+item.id,item.kind==="CONTENT_AUDIT"?"Approved content audit":"Approved collaboration proof");
+    const awarded=await award(db,item.user_id,coins,"creator-feedback:"+item.id,item.kind==="CONTENT_AUDIT"?"Approved content audit":"Approved collaboration proof");
+    await db.prepare("UPDATE creator_feedback_submissions SET status='APPROVED',coins_awarded=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(awarded,note,who.id,item.id).run();
     if(item.kind==="CONTENT_AUDIT"){
      const p=await db.prepare("SELECT status FROM creator_roadmap_progress WHERE user_id=? AND task_key='first_content_audit'").bind(item.user_id).first();
      if(p?.status!=="COMPLETED"){await db.prepare("INSERT INTO creator_roadmap_progress(user_id,task_key,status,coins_awarded,verified_by,verified_at) VALUES (?,'first_content_audit','COMPLETED',35,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id,task_key) DO UPDATE SET status='COMPLETED',coins_awarded=35,verified_by=excluded.verified_by,verified_at=CURRENT_TIMESTAMP").bind(item.user_id,who.id).run();await award(db,item.user_id,35,"roadmap:first_content_audit","Creator Roadmap · Complete First Content Audit");}
     }
-    return json({success:true,status,coins_awarded:coins});
+    return json({success:true,status,coins_awarded:awarded});
    }
    return json({error:"Owner route not found."},404);
   }
