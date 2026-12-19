@@ -84,6 +84,7 @@ assert(creator.includes("✓ VERIFIED")&&creator.includes("subscribers"),"Public
 assert(marketplace.includes("SOCIAL_ACCOUNT_REQUIRED")&&marketplace.includes("compensation_type"),"Paid campaign applications must require at least one connected account.");
 assert(rewards.includes("before sending a Shoutout or Collaboration request"),"Shoutout collaboration requests must require at least one connected account.");
 assert(primary.includes("Creator Feedback & Social Verification")&&primary.includes("/creator-feedback.html"),"Primary Owner workspace must link to the feedback and verification review queues.");
+assert(primary.includes('document.body.classList.toggle("staff-gold",true)')&&primary.includes("body.staff-gold .owner-sidebar")&&primary.includes("body.staff-gold .owner-content"),"Primary Owner must use the champagne-gold and charcoal admin theme.");
 assert(dashboard.includes("Read-only YouTube connection")&&dashboard.includes("youtube.readonly"),"Dashboard must hide YouTube publishing under readonly-only OAuth.");
 assert(login.includes("connect-accounts.html")&&connect.includes("creator-onboarding.html")&&onboarding.includes("rewards.html"),"Post-login onboarding must route through account connection and creator verification into Creator Hub.");
 assert(!login.includes("<span>Facebook</span>")&&!login.includes("<span>Instagram</span>"),"Retired Meta networks must not be presented as supported sign-in or connection options.");
