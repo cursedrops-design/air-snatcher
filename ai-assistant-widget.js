@@ -30,7 +30,7 @@ export function mountAiCreator(api){
  const welcome=()=>{messages.innerHTML="";add("assistant","Hi! I’m your AIR SNATCHER AI Creator. I can help with captions, video ideas, hooks, scripts, hashtags, SEO, content plans and understanding campaign tasks.\n\nWhat are you creating today?");};
  const open=()=>{panel.classList.add("as-open");launcher.style.display="none";input.focus()};
  const close=()=>{panel.classList.remove("as-open");launcher.style.display="block"};
- launcher.addEventListener("click",open);panel.querySelector("#asAiClose").addEventListener("click",close);
+ launcher.addEventListener("click",open);document.querySelectorAll("[data-open-ai-creator]").forEach(button=>button.addEventListener("click",open));panel.querySelector("#asAiClose").addEventListener("click",close);
  panel.querySelector("#asAiNew").addEventListener("click",()=>{history=[];welcome();input.focus()});
  panel.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.prompt;form.requestSubmit()}));
  async function sendMessage(text){
