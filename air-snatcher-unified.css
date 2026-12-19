@@ -1308,3 +1308,31 @@ body.seasonal-eid:not(.primary-owner-emerald):not(.staff-gold){background:radial
 body.seasonal-eid:not(.primary-owner-emerald):not(.staff-gold) main>header{background:linear-gradient(110deg,#064e3b,#0f766e 55%,#c5a45b)!important}
 body.seasonal-new-year:not(.primary-owner-emerald):not(.staff-gold){background:radial-gradient(ellipse at 10% 0%,#e0e7ff 0,transparent 40%),linear-gradient(130deg,#f8fafc,#e0e7ff 55%,#fff)!important}
 body.seasonal-new-year:not(.primary-owner-emerald):not(.staff-gold) main>header{background:linear-gradient(110deg,#1e293b,#4338ca 55%,#c4b5fd)!important}
+
+/* Seasonal accents for the User workspace only. */
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) .navlink.active,
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) .tab.active{background:linear-gradient(115deg,#fff1f2,#fecdd3)!important;color:#881337!important;border-color:#e8aab4!important;box-shadow:0 6px 16px #9f12391a!important}
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) .campaign,
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) .form-card,
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) .summary-card{border-color:#edc1c8!important;box-shadow:0 12px 28px #88133710!important}
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) .btn.primary,
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) button.primary{background:linear-gradient(110deg,#9f1239,#be123c 60%,#e7a2a8)!important;border-color:#9f1239!important;color:#fff!important}
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) .chip,
+body.seasonal-santa:not(.primary-owner-emerald):not(.staff-gold) .pill{background:#fff1f2!important;border-color:#f0c4cb!important;color:#881337!important}
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) .navlink.active,
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) .tab.active{background:linear-gradient(115deg,#e0f2fe,#fef3c7)!important;color:#075985!important;border-color:#eabf57!important;box-shadow:0 6px 16px #07598518!important}
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) .campaign,
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) .form-card,
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) .summary-card{border-color:#e9d39a!important;box-shadow:0 12px 28px #07598510!important}
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) .btn.primary,
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) button.primary{background:linear-gradient(110deg,#075985,#0e7490 58%,#f59e0b)!important;border-color:#0e7490!important;color:#fff!important}
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) .chip,
+body.seasonal-kite:not(.primary-owner-emerald):not(.staff-gold) .pill{background:#fffbeb!important;border-color:#f2d28c!important;color:#075985!important}
+body.seasonal-holi:not(.primary-owner-emerald):not(.staff-gold) .navlink.active,
+body.seasonal-holi:not(.primary-owner-emerald):not(.staff-gold) .tab.active{background:linear-gradient(110deg,#fce7f3,#ede9fe)!important;color:#86198f!important;border-color:#d8b4fe!important}
+body.seasonal-holi:not(.primary-owner-emerald):not(.staff-gold) .btn.primary,
+body.seasonal-holi:not(.primary-owner-emerald):not(.staff-gold) button.primary{background:linear-gradient(110deg,#be185d,#7c3aed 60%,#0284c7)!important;color:#fff!important}
+body.seasonal-diwali:not(.primary-owner-emerald):not(.staff-gold) .navlink.active,
+body.seasonal-diwali:not(.primary-owner-emerald):not(.staff-gold) .tab.active{background:linear-gradient(110deg,#ffedd5,#fef3c7)!important;color:#7c2d12!important;border-color:#e7bd75!important}
+body.seasonal-diwali:not(.primary-owner-emerald):not(.staff-gold) .btn.primary,
+body.seasonal-diwali:not(.primary-owner-emerald):not(.staff-gold) button.primary{background:linear-gradient(110deg,#9a3412,#b45309 58%,#d4a64c)!important;color:#fff!important}
