@@ -48,7 +48,7 @@ for(const token of ["/api/marketplace/admin/campaigns","data-status","data-save"
 if(!dashboard.includes('href="/marketplace.html"'))throw new Error("User dashboard must link to Creator Marketplace.");
 if(!primary.includes('href="/marketplace-admin.html"'))throw new Error("Primary Super Admin panel must link to marketplace oversight.");
 const connect=read("connect-accounts.html"),social=read("functions/api/social-auth/[[route]].js");
-if(!connect.includes('const PROVIDERS=["youtube","twitch","bluesky","mastodon"]'))throw new Error("Facebook/Instagram must not appear in social account connection providers.");
-if(!social.includes('if(action==="facebook"||action==="instagram")return json({error:"Facebook and Instagram integrations are no longer supported by Air Snatcher."},410)'))throw new Error("Facebook/Instagram API routes must fail closed before any provider API request.");
+if(!connect.includes('const PROVIDERS=["youtube","bluesky","mastodon"]')||!connect.includes('BIO_PROVIDERS=[{id:"facebook"'))throw new Error("OAuth providers and zero-API bio-code providers must be separated.");
+if(!social.includes('if(action==="facebook"||action==="instagram"||action==="twitch"||action==="bluesky")'))throw new Error("Retired Meta, Twitch and legacy Bluesky API routes must fail closed before provider API requests.");
 if(social.includes("META_APP_ID")||social.includes("META_CLIENT_SECRET"))throw new Error("Meta app credentials must not be referenced by the social API.");
-console.log("Marketplace checks passed: API syntax, page modules, Firebase identity gate, creator application/submission workflow, owner moderation, navigation and Meta fail-closed policy.");
+console.log("Marketplace checks passed: API syntax, page modules, Firebase identity gate, creator application/submission workflow, owner moderation, navigation and separated social verification policy.");
