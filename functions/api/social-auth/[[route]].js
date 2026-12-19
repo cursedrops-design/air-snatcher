@@ -516,7 +516,7 @@ export async function onRequest({request,env}){
     return json({history});
    }
    if(action==="campaign"&&parts[1]==="analytics"&&request.method==="GET"){
-    if(owner||staff||user.role!=="USER")return json({error:"Publishing analytics are available only to standard User accounts."},403);
+    if((owner||staff||user.role!=="USER")&&!(owner&&request.method==="GET"))return json({error:"Publishing analytics are available only to standard User accounts."},403);
     await db.prepare("CREATE TABLE IF NOT EXISTS campaign_social_posts (id TEXT PRIMARY KEY,campaign_id TEXT,owner_id TEXT NOT NULL,platform TEXT NOT NULL,account_id TEXT NOT NULL,remote_post_id TEXT NOT NULL,post_url TEXT NOT NULL DEFAULT '',message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     const [historyRows,directRows,scheduleRows]=await Promise.all([
      db.prepare("SELECT h.id,h.campaign_id,COALESCE(c.name,'') AS campaign_name,h.provider,h.account_id,h.account_name,h.published,h.post_url,h.error,h.http_status,h.created_at FROM social_publish_history h LEFT JOIN campaigns c ON c.id=h.campaign_id AND c.owner_id=h.user_id WHERE h.user_id=? ORDER BY h.created_at DESC LIMIT 1000").bind(who.id).all(),
