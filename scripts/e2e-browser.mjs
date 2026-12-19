@@ -79,6 +79,8 @@ async function mockedWorkspace(browser,role){
   else if(path==="/api/me")data={user};
   else if(path==="/api/social-auth/status")data={policy_accepted:true,connected_count:1,onboarding_skipped:true};
   else if(path==="/api/rewards/onboarding")data={completed:true};
+  else if(path==="/api/marketplace/campaigns")data={campaigns:[{id:"e2e-campaign",title:"QA creator campaign",brand_name:"QA Brand",description:"A test campaign used to verify creator marketplace image rendering.",image_url:"https://invalid.example/missing-campaign-image.jpg",platforms:["YouTube"],deliverables:["One short video"],compensation_type:"GIFTED",compensation_amount:0,currency:"USD",slots:2,deadline:null,requirements:"",vip_only:0,status:"OPEN"}]};
+  else if(path==="/api/marketplace/mine")data={campaigns:[],applications:[],plan_key:"FREE",plan_limits:{campaigns:1,creator_slots:2,applications_monthly:2},monthly_applications:0};
   await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(data)});
  });
  const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.message));
@@ -92,6 +94,7 @@ async function mockedWorkspace(browser,role){
   for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),key=(h||"").slice(1);if(!titles[key])continue;await a.click();await wait(160);const active=await a.getAttribute("aria-current"),heading=(await p.locator("main>header h1").textContent().catch(()=>"")).trim();check(active==="page"&&heading===titles[key],"Simulated User section "+h+" opens independently (heading: "+heading+")");}
   await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Simulated User workspace fits 390px viewport");
   await p.setViewportSize({width:1440,height:900});await visit(p,"/primary-admin.html");await wait(900);const ownerGate=await p.locator("#loginPanel").isVisible().catch(()=>false),ownerPanel=await p.locator("#adminPanel").isVisible().catch(()=>false);check(ownerGate&&!ownerPanel,"User role is denied entry to the Primary Owner workspace");
+  await visit(p,"/marketplace.html");await p.waitForSelector("#campaignGrid .campaign",{timeout:30000}).catch(()=>{});const campaignImg=p.locator("#campaignGrid .campaign-cover").first();await campaignImg.waitFor({state:"attached",timeout:10000}).catch(()=>{});await p.waitForFunction(()=>{const img=document.querySelector("#campaignGrid .campaign-cover");return !!img&&img.src.endsWith("/assets/campaign-visual-fallback.svg")&&img.complete&&img.naturalWidth>0},{timeout:20000}).catch(()=>{});check(await campaignImg.count()===1&&await campaignImg.evaluate(img=>img.complete&&img.naturalWidth>0&&img.src.endsWith("/assets/campaign-visual-fallback.svg")).catch(()=>false),"Marketplace image failure loads the self-hosted visual fallback");
  }else{
   await visit(p,"/primary-admin.html");
   await p.waitForFunction(()=>{const el=document.querySelector("#loginPanel");return !!el&&!el.classList.contains("hidden")},{timeout:30000});
@@ -115,7 +118,7 @@ try{
  for(const v of [{name:"desktop",width:1440,height:900},{name:"mobile",width:390,height:844}]){
   const ctx=await browser.newContext({viewport:{width:v.width,height:v.height}}),p=await ctx.newPage(),errors=[],server=[];
   p.on("pageerror",e=>errors.push(e.message));p.on("response",r=>{if(r.url().startsWith(base)&&r.status()>=500)server.push(r.status()+" "+r.url())});
-  for(const path of ["/","/login.html","/terms.html","/privacy-policy.html","/about.html","/contact.html","/marketplace.html","/creator.html"]){try{const r=await visit(p,path);check(r&&r.status()<400,v.name+" "+path+" HTTP success")}catch(e){check(false,v.name+" "+path+" navigation: "+e.message)}}
+  for(const path of ["/","/login.html","/terms.html","/privacy-policy.html","/about.html","/contact.html","/marketplace.html","/creator.html"]){try{const r=await visit(p,path);check(r&&r.status()<400,v.name+" "+path+" HTTP success");if(path==="/"){const hero=p.locator(".hero-editorial");check(await hero.count()===1&&await hero.evaluate(img=>img.complete&&img.naturalWidth>0).catch(()=>false),v.name+" homepage self-hosted hero artwork loads")} }catch(e){check(false,v.name+" "+path+" navigation: "+e.message)}}
   await visit(p,"/login.html");check(await p.locator("#authForm").count()===1,v.name+" sign-in form renders");check(await p.locator("#email").isVisible()&&await p.locator("#password").isVisible(),v.name+" sign-in fields visible");check(await p.locator("#forgotBtn").isVisible(),v.name+" forgot-password control visible");
   check(!errors.length,v.name+" public pages have no uncaught JS errors"+(errors.length?": "+errors.join(" | "):""));check(!server.length,v.name+" public pages have no same-origin 5xx"+(server.length?": "+server.join(" | "):""));await ctx.close();
  }
