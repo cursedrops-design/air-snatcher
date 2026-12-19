@@ -32,6 +32,8 @@ assert(schemaTest.status===0,"Fresh/repeated D1 schema validation failed.\n"+(sc
 const social=read("functions/api/social-auth/[[route]].js");
 const bio=read("functions/api/social-verification/[[route]].js");
 const feedback=read("functions/api/creator-feedback/[[route]].js");
+const marketplaceApi=read("functions/api/marketplace/[[route]].js");
+const marketplacePage=read("marketplace.html");
 const rewards=read("functions/api/rewards/[[route]].js");
 const marketplace=read("functions/api/marketplace/[[route]].js");
 const creatorProfile=read("functions/api/creator-profile/[[route]].js");
@@ -84,6 +86,16 @@ assert(dashboard.includes("verifyBeforeUpdateEmail")&&dashboard.includes("reauth
 assert(primary.includes('id="ownerForgotPassword"')&&primary.includes('id="ownerEmailForm"')&&primary.includes('id="ownerPasswordForm"'),"Primary Owner must retain separate recovery, Change Email and Change Password controls.");
 const accountApi=read("functions/api/[[route]].js");
 assert(accountApi.includes("ACCOUNT_EMAIL_CHANGED")&&accountApi.includes("UPDATE users SET email=?")&&accountApi.includes("UPDATE primary_admins SET email=?"),"Verified email changes must sync to D1 and be audited.");
+assert(accountApi.includes("CREATE TABLE IF NOT EXISTS vip_payment_settings")&&accountApi.includes("CREATE TABLE IF NOT EXISTS membership_requests")&&accountApi.includes("status IN ('pending','approved','rejected')"),"VIP receiving settings and pending payment requests must be persisted in D1.");
+assert(accountApi.includes('route==="primary-admin/payment-settings"')&&accountApi.includes('action==="approve"')&&accountApi.includes("UPDATE users SET plan_key=?,plan_tier=?")&&accountApi.includes("VIP_MEMBERSHIP_ACTIVATED"),"Primary Owner payment configuration and one-step VIP activation must be server-side.");
+assert(accountApi.includes("coin_multiplier")&&accountApi.includes("creator_slots")&&accountApi.includes("applications_monthly"),"VIP plan catalog must define campaign, creator-slot, application and coin multiplier entitlements.");
+assert(primary.includes("Payment Receiving Details")&&primary.includes("vipPaymentSettingsForm")&&primary.includes("Approve & Activate VIP")&&primary.includes("data-vip-reject"),"Primary Owner must be able to configure receiving details and approve or reject VIP requests.");
+assert(dashboard.includes("membership-payment-settings")&&dashboard.includes("Payment Submitted · Pending Owner Verification")&&dashboard.includes("vipPlanBadge")&&dashboard.includes("renderVipMembershipBadges"),"User checkout must show Owner-configured payment instructions and pending / active VIP badges.");
+assert(marketplaceApi.includes("applications_monthly")&&marketplaceApi.includes("creator_slots")&&marketplaceApi.includes("planLimits"),"Marketplace API must enforce the active VIP campaign, creator slot and monthly application limits.");
+assert(marketplacePage.includes("marketVipBadge")&&marketplacePage.includes("VIP · "), "Marketplace must display the user's active VIP plan badge.");
+assert(rewards.includes("vipCoinMultiplier")&&rewards.includes("awarded_coins"),"Verified reward payouts and roadmap rewards must apply the active VIP coin multiplier.");
+assert(feedback.includes("VIP multiplier applied")&&feedback.includes("coin_multiplier"),"Creator feedback coin rewards must apply the active VIP multiplier.");
+
 assert(dashboard.includes('data-edit-campaign="')&&dashboard.includes('data-delete-campaign="')&&dashboard.includes("function renderCampaignAnalytics()"),"Existing campaign management and analytics must remain intact.");
 assert(accountApi.includes("primary-admin/campaign-reports")&&accountApi.includes("CAMPAIGN_REPORT_REVIEWED"),"Primary Owner campaign report moderation must remain intact.");
 assert(!/DROP\s+TABLE|DELETE\s+FROM\s+users/i.test(rewards),"Rewards migrations must not delete user records.");
