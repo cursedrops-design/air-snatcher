@@ -120,7 +120,7 @@ export async function onRequest({request,env}){
    const sentenceCount=(feedback.match(/[.!?](?:\s|$)/g)||[]).length;if(!["A","B"].includes(choice)||feedback.length<20||feedback.length>300||sentenceCount!==1)return json({error:"Choose A or B and leave exactly one useful sentence of at least 20 characters."},400);
    const test=await db.prepare("SELECT id FROM creator_thumbnail_tests WHERE id=? AND active=1").bind(testId).first();if(!test)return json({error:"This thumbnail test is no longer active."},404);
    try{await db.prepare("INSERT INTO creator_thumbnail_votes(id,test_id,user_id,choice,feedback) VALUES (?,?,?,?,?)").bind(id(),testId,user.id,choice,feedback).run()}catch(e){if(/UNIQUE/i.test(e.message||""))return json({error:"You have already voted on this thumbnail test."},409);throw e;}
-   await award(db,user.id,5,"thumbnail-vote:"+user.id+":"+testId,"Thumbnail A/B feedback reward");
+   try{await award(db,user.id,5,"thumbnail-vote:"+user.id+":"+testId,"Thumbnail A/B feedback reward")}catch(error){await db.prepare("DELETE FROM creator_thumbnail_votes WHERE test_id=? AND user_id=?").bind(testId,user.id).run();throw error;}
    const count=await db.prepare("SELECT COUNT(DISTINCT test_id) AS n FROM creator_thumbnail_votes WHERE user_id=?").bind(user.id).first();
    if(Number(count?.n||0)>=3){
     const old=await db.prepare("SELECT status FROM creator_roadmap_progress WHERE user_id=? AND task_key='vote_3_thumbnails'").bind(user.id).first();
