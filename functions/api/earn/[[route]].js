@@ -49,7 +49,7 @@ async function handleRequest({request,env}){
    const url=new URL(request.url),route=url.pathname.replace(/^\/api\/earn\/?/,"").replace(/\/$/,"");
    if(route==="admin/overview"&&request.method==="GET"){
     const configured=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(x=>String(x||"").toLowerCase().trim());
-    const primary=configuredPrimary||!!owner,staffAccess=await db.prepare("SELECT permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(who.id).first(),staffCanView=staffAccess?.status==="ACTIVE"&&JSON.parse(staffAccess.permissions_json||"[]").includes("earn.view");
+    const primary=configuredPrimary||!!owner;let staffCanView=false;if(!primary){const staffAccess=await db.prepare("SELECT permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();staffCanView=staffAccess?.status==="ACTIVE"&&JSON.parse(staffAccess.permissions_json||"[]").includes("earn.view")}
     if(!primary&&!staffCanView)return json({error:"Earn Center notification permission is required."},403);
     const [campaigns,submissions]=await Promise.all([
      db.prepare("SELECT c.*,u.email AS owner_email,u.display_name AS owner_name FROM earn_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all(),
@@ -60,7 +60,7 @@ async function handleRequest({request,env}){
     return json({campaigns:campaigns.results||[],submissions:submissions.results||[],notifications:notifications.results||[],summary:summary||{}});
    }
    if(route==="admin/notifications/read"&&request.method==="POST"){
-    const primary=configuredPrimary||!!owner,staffAccess=await db.prepare("SELECT permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(who.id).first(),staffCanView=staffAccess?.status==="ACTIVE"&&JSON.parse(staffAccess.permissions_json||"[]").includes("earn.view");
+    const primary=configuredPrimary||!!owner;let staffCanView=false;if(!primary){const staffAccess=await db.prepare("SELECT permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();staffCanView=staffAccess?.status==="ACTIVE"&&JSON.parse(staffAccess.permissions_json||"[]").includes("earn.view")}
     if(!primary&&!staffCanView)return json({error:"Earn Center notification permission is required."},403);
     const b=await request.json().catch(()=>null)||{};
     if(b.all===true){const r=await db.prepare("INSERT OR IGNORE INTO earn_admin_notification_reads(notification_id) SELECT id FROM earn_notifications").run();return json({success:true,marked_read:Number(r.meta?.changes||0)})}
