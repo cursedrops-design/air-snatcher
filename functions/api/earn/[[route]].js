@@ -89,7 +89,7 @@ async function handleRequest({request,env}){
   }
   if(route==="mine"&&request.method==="GET"){
    const [apps,campaigns,wallet]=await Promise.all([
-    db.prepare("SELECT a.*,c.title,c.brand_name,c.platform,c.category,c.brief,c.target_url,c.reward_coins,c.owner_id,u.display_name AS owner_name FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=c.owner_id WHERE a.creator_id=? ORDER BY a.updated_at DESC LIMIT 100").bind(who.id).all(),
+    db.prepare("SELECT a.*,c.title,c.brand_name,c.platform,c.category,c.brief,c.target_url,c.thumbnail_url,c.reward_coins,c.owner_id,u.display_name AS owner_name FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=c.owner_id WHERE a.creator_id=? ORDER BY a.updated_at DESC LIMIT 100").bind(who.id).all(),
     db.prepare("SELECT c.*,(SELECT COUNT(*) FROM earn_applications a WHERE a.campaign_id=c.id AND a.status IN ('ACCEPTED','SUBMITTED','APPROVED')) AS filled,(SELECT COUNT(*) FROM earn_applications a WHERE a.campaign_id=c.id AND a.status='SUBMITTED') AS pending FROM earn_campaigns c WHERE c.owner_id=? ORDER BY c.created_at DESC LIMIT 100").bind(who.id).all(),
     db.prepare("SELECT balance,held_balance,total_earned,total_spent FROM coin_wallets WHERE user_id=?").bind(who.id).first()
    ]);
