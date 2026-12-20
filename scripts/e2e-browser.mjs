@@ -7,7 +7,7 @@ async function visit(page,path){const r=await page.goto(base+path,{waitUntil:"do
 
 async function login(browser,email,password,role){
  const ctx=await browser.newContext({viewport:{width:1440,height:900}}),p=await ctx.newPage(),errors=[];
- p.on("pageerror",e=>errors.push(e.message));
+ p.on("pageerror",e=>errors.push(e.stack||e.message));
  if(role==="owner"){
   await visit(p,"/primary-admin.html");
   await p.waitForFunction(()=>{const el=document.querySelector("#loginPanel");return !!el&&!el.classList.contains("hidden")},{timeout:20000}).catch(()=>{});
@@ -89,7 +89,7 @@ async function mockedWorkspace(browser,role){
   else if(path==="/api/marketplace/admin/payments")data={payments:[]};
   await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(data)});
  });
- const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.message));
+ const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.stack||e.message));
  if(role==="user"){
   await visit(p,"/login.html");await p.locator("#email").fill("qa-user@example.test");await p.locator("#password").fill("qa-password-123");
   await p.locator("#policyAccept").check();await p.locator("#submitBtn").click();
@@ -137,7 +137,7 @@ try{
  await mockedWorkspace(browser,"owner");
  for(const v of [{name:"desktop",width:1440,height:900},{name:"mobile",width:390,height:844}]){
   const ctx=await browser.newContext({viewport:{width:v.width,height:v.height}}),p=await ctx.newPage(),errors=[],server=[];
-  p.on("pageerror",e=>errors.push(e.message));p.on("response",r=>{if(r.url().startsWith(base)&&r.status()>=500)server.push(r.status()+" "+r.url())});
+  p.on("pageerror",e=>errors.push(e.stack||e.message));p.on("response",r=>{if(r.url().startsWith(base)&&r.status()>=500)server.push(r.status()+" "+r.url())});
   for(const path of ["/","/login.html","/terms.html","/privacy-policy.html","/about.html","/contact.html","/marketplace.html","/creator.html"]){try{const r=await visit(p,path);check(r&&r.status()<400,v.name+" "+path+" HTTP success");if(path==="/"){const hero=p.locator(".hero-editorial");check(await hero.count()===1&&await hero.evaluate(img=>img.complete&&img.naturalWidth>0).catch(()=>false),v.name+" homepage self-hosted hero artwork loads")} }catch(e){check(false,v.name+" "+path+" navigation: "+e.message)}}
   await visit(p,"/login.html");check(await p.locator("#authForm").count()===1,v.name+" sign-in form renders");check(await p.locator("#email").isVisible()&&await p.locator("#password").isVisible(),v.name+" sign-in fields visible");check(await p.locator("#forgotBtn").isVisible(),v.name+" forgot-password control visible");
   check(!errors.length,v.name+" public pages have no uncaught JS errors"+(errors.length?": "+errors.join(" | "):""));check(!server.length,v.name+" public pages have no same-origin 5xx"+(server.length?": "+server.join(" | "):""));await ctx.close();
