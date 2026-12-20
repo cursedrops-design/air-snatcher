@@ -117,6 +117,13 @@ jobs:
         run: node scripts/check-media-social-sync.mjs
       - name: Exercise Earn Center escrow, approval, notifications and refunds against isolated D1
         run: node scripts/test-earn-center-e2e.mjs
+      - name: Upload Earn Center integration diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: earn-center-e2e-diagnostic
+          path: earn-center-e2e-diagnostic.txt
+          if-no-files-found: ignore
       - name: Test Gemini AI Assistant, multilingual context and free-tier quota safeguards
         run: node scripts/test-gemini-ai-assistant.mjs
       - name: Install Chromium for browser QA
