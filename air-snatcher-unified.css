@@ -1638,3 +1638,18 @@ main .empty-state,main [data-empty-state],main .empty{
 /* The rewards page previously used a two-column legacy grid; the shared rail replaces it. */
 body:has(.as-compact-rail) .app{display:block!important;width:100%;min-height:100vh}
 body:has(.as-compact-rail) .app>.main{width:100%;min-width:0;max-width:none}
+
+/* Keep the app content beside the fixed rail even on pages with max-width wrappers. */
+body:has(.as-compact-rail){padding-left:0!important}
+body:has(.as-compact-rail)>*:not(.as-compact-rail){
+  margin-left:248px!important;margin-right:auto!important;width:calc(100% - 248px)!important;
+}
+body:has(.as-compact-rail.collapsed)>*:not(.as-compact-rail){
+  margin-left:68px!important;width:calc(100% - 68px)!important;
+}
+@media(max-width:760px){
+  body:has(.as-compact-rail)>*:not(.as-compact-rail),
+  body:has(.as-compact-rail.collapsed)>*:not(.as-compact-rail){
+    margin-left:60px!important;width:calc(100% - 60px)!important;
+  }
+}
