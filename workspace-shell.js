@@ -99,7 +99,7 @@ async function refreshNotifications(){
   list.innerHTML="";
   if(!rows.length){list.textContent="No notifications yet."}
   else rows.forEach(n=>{
-   const article=document.createElement("article"),strong=document.createElement("b"),p=document.createElement("p"),small=document.createElement("small"),action=document.createElement("span");
+   const article=document.createElement("article"),strong=document.createElement("b"),p=document.createElement("p"),small=document.createElement("small"),action=document.createElement("a");
    const route=notificationRoute(n),isRead=!!n.read_at;
    article.className="as-global-notice"+(isRead?" is-read":" is-unread");
    article.tabIndex=0;article.setAttribute("role","button");
