@@ -20,7 +20,7 @@ export async function mountAiCreatorForCurrentUser(){
     const identity=await response.json().catch(()=>({}));
     if(!response.ok)return;
     const profile=identity.user||{};
-    if(profile.role!=="USER"||profile.staff_role||profile.is_primary_super_admin)return;
+    const isPrimaryOwner=profile.is_primary_super_admin===true||profile.role==="PRIMARY_SUPER_ADMIN";\n     if(!isPrimaryOwner&&(profile.role!=="USER"||profile.staff_role))return;
     const api=async(path,options={})=>{
      const current=auth.currentUser;
      if(!current)throw Error("Please sign in again.");
@@ -42,9 +42,9 @@ export function mountAiCreator(api){
  #asAiLauncher .as-ai-spark{font-size:19px;line-height:1}
  .as-ai-task-fill{margin-top:10px;border:1px solid #cbd5e1;border-radius:10px;background:#26384c;color:#fff;padding:9px 13px;font-size:12px;font-weight:850;cursor:pointer}
  .as-ai-task-fill:hover{background:#40556e}
- #asAiBackdrop{position:fixed;inset:0;z-index:1300;background:#11182770;backdrop-filter:blur(2px);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
+ #asAiBackdrop{position:fixed;inset:0;z-index:1300;background:rgba(15,23,42,.13);backdrop-filter:blur(1px);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
  #asAiBackdrop.as-open{opacity:1;visibility:visible}
- #asAiPanel{position:fixed;right:0;top:0;bottom:0;z-index:1301;width:min(560px,100vw);height:100dvh;display:flex;flex-direction:column;overflow:hidden;border:0;border-left:1px solid #c3ceda;border-radius:22px 0 0 22px;background:linear-gradient(145deg,#fff,#f1f5f9);box-shadow:-18px 0 65px #17283b38;color:#26384c;transform:translateX(105%);transition:transform .28s cubic-bezier(.2,.75,.2,1);visibility:hidden}
+ #asAiPanel{position:fixed;right:0;top:0;bottom:0;z-index:1301;width:min(410px,calc(100vw - 24px));max-width:410px;height:100dvh;display:flex;flex-direction:column;overflow:hidden;border:0;border-left:1px solid #c3ceda;border-radius:22px 0 0 22px;background:linear-gradient(145deg,#fff,#f1f5f9);box-shadow:-18px 0 65px #17283b38;color:#26384c;transform:translateX(105%);transition:transform .28s cubic-bezier(.2,.75,.2,1);visibility:hidden}
  #asAiPanel.as-open{transform:translateX(0);visibility:visible}
  #asAiPanel header{padding:19px 20px;background:linear-gradient(115deg,#24364b,#50647c 58%,#8998a9);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:10px}
  #asAiPanel header button{border:1px solid #ffffff55;border-radius:10px;padding:7px 11px;color:white;background:#ffffff18}
@@ -61,7 +61,7 @@ export function mountAiCreator(api){
  #asAiInput{min-width:0;flex:1;resize:none;min-height:48px;max-height:140px;border:1px solid #c5ced8;border-radius:13px;padding:12px;font-size:13px;color:#26384c;background:#f8fafc}
  #asAiSend{border:0;border-radius:12px;padding:0 18px;background:linear-gradient(120deg,#26384c,#718096);color:#fff;font-weight:850}\n #asAiMic{border:1px solid #c5ced8;border-radius:12px;min-width:46px;background:#f1f5f9;color:#334155;font-size:19px;cursor:pointer}\n #asAiMic.as-recording{background:#fee2e2;border-color:#ef4444;color:#b91c1c}\n .as-ai-meta{display:inline-flex;gap:6px;align-items:center;margin-bottom:7px;font-size:10px;font-weight:850;color:#526276}\n .as-ai-badge{padding:3px 7px;border-radius:999px;background:#e8eef5;border:1px solid #d4deea}\n .as-ai-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px;width:min(100%,520px)}\n .as-ai-option{min-width:0;padding:7px;border:1px solid #d5dde6;border-radius:11px;background:#fff;display:flex;flex-direction:column;gap:5px}\n .as-ai-option>strong{font-size:11px;color:#26384c}\n .as-ai-option-style{font-size:9px;line-height:1.3;color:#64748b;min-height:24px}\n .as-ai-image{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:7px;border:1px solid #d7dee7}\n .as-ai-source{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}\n .as-ai-hook-toggle{font-size:9px;display:flex;align-items:center;gap:3px;color:#475569}\n .as-ai-option .as-ai-download,.as-ai-option .as-ai-use{display:block;margin:2px 0 0;padding:7px 4px;text-align:center;font-size:9px;white-space:normal}\n @media(max-width:430px){.as-ai-options{grid-template-columns:1fr}.as-ai-option .as-ai-image{max-height:190px}}\n .as-ai-download{display:inline-block;margin-top:8px;padding:7px 10px;border-radius:8px;background:#334155;color:white;text-decoration:none;font-size:11px;font-weight:800}\n .as-ai-use{display:inline-block;margin:8px 0 0 7px;padding:7px 10px;border:1px solid #b8c5d4;border-radius:8px;background:#fff;color:#334155;font-size:11px;font-weight:800;cursor:pointer}
  #asAiFoot{font-size:10px;color:#64748b;padding:0 15px 12px;background:#fff}
- @media(max-width:560px){#asAiPanel{width:100vw;border-radius:0}#asAiPanel header{padding-top:max(17px,env(safe-area-inset-top))}#asAiForm{padding-bottom:max(13px,env(safe-area-inset-bottom))}#asAiLauncher{padding:0 11px;min-height:40px}}
+ @media(max-width:560px){#asAiPanel{width:100vw;max-width:100vw;border-radius:0}#asAiPanel header{padding-top:max(17px,env(safe-area-inset-top))}#asAiForm{padding-bottom:max(13px,env(safe-area-inset-bottom))}#asAiLauncher{padding:0 11px;min-height:40px}}
  @media(prefers-reduced-motion:reduce){#asAiPanel,#asAiBackdrop{transition:none}}
  `;document.head.appendChild(style);
  const panel=document.createElement("section");panel.id="asAiPanel";panel.setAttribute("aria-label","AIR SNATCHER AI Creator assistant");panel.setAttribute("aria-hidden","true");
@@ -135,11 +135,45 @@ export function mountAiCreator(api){
  trigger.addEventListener("click",open);panel.querySelector("#asAiClose").addEventListener("click",close);
  panel.querySelector("#asAiNew").addEventListener("click",()=>{history=[];welcome();input.focus()});
  panel.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.prompt;form.requestSubmit()}));
- async function sendMessage(text,voiceBlob=null){
+
+ const localReply=(message,ctx)=>{
+  const q=String(message||"").toLowerCase(),page=ctx.page||"your workspace",section=ctx.section||"this section",platform=ctx.platform&&ctx.platform!=="auto"?ctx.platform:"your chosen platform";
+  const note="\n\nLive AI generation is temporarily busy, so I’ve prepared this local guide instead. You can keep working here and retry live generation later.";
+  const intro="Here’s a practical starting point for "+section+" in "+page+".";
+  if(/create product listing|product listing|product description|listing copy/.test(q)){
+   return "PRODUCT LISTING TEMPLATE\n\nPlatform: "+platform+"\nProduct name: [Enter product name]\nSEO title: [Brand + product + main benefit]\nShort description: [One clear sentence explaining the product and who it helps]\n\nKey features\n1. [Feature] — [customer benefit]\n2. [Feature] — [customer benefit]\n3. [Feature] — [customer benefit]\n\nDetailed description\n[Describe the product, materials/specifications, use cases, sizing or compatibility, what is included, and care or warranty details. Use only verified product facts.]\n\nSearch keywords: [Primary keyword], [secondary keyword], [use-case keyword]\nTags: [Category], [audience], [feature]\nImage alt text: [Product name + visible colour/style + angle]\nCall to action: [Choose / Add to cart / Enquire]\n\nShare the product name, features, price and target customer and I can help you fill this in."+note;
+  }
+  if(/campaign brief|campaign/.test(q)){
+   return "CAMPAIGN BRIEF\n\nCampaign title: [Clear outcome-led title]\nObjective: [Awareness / traffic / leads / sales]\nTarget audience: [Who should respond]\nCore message: [One memorable promise]\nOffer or CTA: [What the audience should do]\nCreator profile: [Niche, audience fit and required platform]\nDeliverables: [Content format, quantity, links or proof required]\nGuidelines: [Required talking points, disclosures and brand-safe limits]\nTimeline: [Start date, submission deadline, review window]\nSuccess measures: [Reach, clicks, qualified leads or conversions]\n\nBefore publishing, confirm the budget, eligibility, usage rights and review process."+note;
+  }
+  if(/youtube seo|youtube|video title|tags and keywords/.test(q)){
+   return "YOUTUBE SEO PACK\n\nTitle option 1: [Main search phrase] — [clear viewer benefit]\nTitle option 2: [Curiosity or outcome] | [topic]\nTitle option 3: [Specific question] answered\n\nDescription\n[Opening 1–2 lines: topic + reason to watch]\nIn this video: [3–5 points covered]\nUseful links: [Verified links]\nCall to action: [Subscribe / comment / visit]\n\nKeywords: [Primary topic], [specific variation], [audience question]\nTags: [5–10 relevant phrases; avoid unrelated tags]\nHashtags: #[Topic] #[Audience] #[Series]\nThumbnail hook: [2–5 words, readable on mobile]\nChapters: 00:00 Introduction · [add real timestamps after editing]\n\nTell me the video topic, audience and key takeaway to tailor this pack."+note;
+  }
+  if(/what should i do next|next step|next on this page/.test(q)){
+   let steps;
+   if(/planner|publishing|content/.test((page+" "+section).toLowerCase()))steps=["Choose the channel and content format.","Add one audience-focused topic and the main takeaway.","Draft a hook, outline and call to action.","Set a realistic publish date and review the preview before scheduling."];
+   else if(/campaign|earn|marketplace/.test((page+" "+section).toLowerCase()))steps=["Confirm the campaign objective and audience.","Review eligibility, deliverables and proof requirements.","Complete the brief and submit it for review or publish when ready.","Track responses and follow up on outstanding submissions."];
+   else if(/owner|control|admin/.test((page+" "+section).toLowerCase()))steps=["Review the current status and any pending alerts.","Open the relevant control section from the navigation.","Check the affected records and permissions before making changes.","Save the change and verify the audit/status result."];
+   else steps=["Review the information shown in this section.","Choose the single outcome you want to achieve.","Complete the required fields and check your details.","Save or submit, then verify the confirmation/status."];
+   return intro+"\n\nSuggested next steps\n"+steps.map((x,i)=>(i+1)+". "+x).join("\n")+note;
+  }
+  if(/explain this section|explain this page|how does this work/.test(q)){
+   return "SECTION GUIDE: "+section+"\n\n"+intro+"\n\n1. Start by reviewing the information and available actions shown on this page.\n2. Complete the main fields or choose the relevant item.\n3. Check that the selected account, platform and details are correct.\n4. Save, submit or schedule only after reviewing the result.\n\nI can help with a specific button, field or task if you tell me what you are trying to do."+note;
+  }
+  if(/help me complete|help with this task|stuck|error/.test(q)){
+   return "Absolutely — I can walk you through "+section+".\n\nFirst, identify the result you want from this page. Then check the required fields, selected platform/account and any on-screen validation message. Avoid submitting until the details look correct.\n\nWhat are you trying to complete, and which field or step is stopping you?"+note;
+  }
+  if(/^(hi|hey|hello|hii|good morning|good afternoon|good evening)[!. ]*$/.test(q)){
+   return "Hey! 👋 Welcome to "+page+(ctx.section?" · "+ctx.section:"")+". I can help you understand this page, plan your next step, or draft content. Try “Explain this section” or tell me what you’re working on."+note;
+  }
+  return intro+"\n\nI can help you plan the next step, organise your content, draft a campaign or product listing, or prepare a YouTube SEO pack.\n\nTo get started, tell me your goal, the audience you want to reach and the platform you’re using. I’ll shape the guidance around "+section+"."+note;
+ };
+ const isProviderFailure=message=>/both free ai text engines|quota|rate.?limit|provider.*unavailable|temporarily unavailable|service unavailable|429|502|503/i.test(String(message||""));
+\n async function sendMessage(text,voiceBlob=null){
   const content=String(text||"").trim();if((!content&&!voiceBlob)||busy)return;
   busy=true;send.disabled=true;input.disabled=true;panel.querySelector("#asAiMic").disabled=true;if(content){add("user",content);history.push({role:"user",content})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{let payload;if(voiceBlob){payload=new FormData();payload.append("audio",voiceBlob,"voice.webm");payload.append("messages",JSON.stringify(history.slice(-10)));payload.append("page_context",JSON.stringify(pageContext()))}else payload=JSON.stringify({messages:history.slice(-10),page_context:pageContext()});const result=await api("/api/ai-assistant/chat",{method:"POST",body:payload});const reply=String(result.reply||"").trim();if(!reply)throw Error("AI returned an empty response.");if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.image_engine,images:result.images||[],imagePrompt:result.image_prompt,imageError:result.image_error})}else{pending.remove();add("assistant",reply,{engine:result.engine||"AI",imageEngine:result.image_engine,images:result.images||[],imagePrompt:result.image_prompt,imageError:result.image_error})}history.push({role:"assistant",content:reply})}
-  catch(error){pending.textContent=error.message||"AI Creator is temporarily unavailable. Please try again later.";if(history[history.length-1]?.role==="user")history.pop();}
+  catch(error){const raw=String(error?.message||"");pending.remove();const ctx=pageContext();const fallback=localReply(content||"Help me with this task",ctx);add("assistant",fallback,{engine:"Local guide"});history.push({role:"assistant",content:fallback});if(isProviderFailure(raw))console.info("AIR SNATCHER live AI is busy; local guidance was used.");}
   finally{busy=false;send.disabled=false;input.disabled=false;panel.querySelector("#asAiMic").disabled=false;input.focus();messages.scrollTop=messages.scrollHeight;}
  }
  panel.querySelector("#asAiMic").addEventListener("click",async()=>{const mic=panel.querySelector("#asAiMic");if(busy)return;if(mediaRecorder&&mediaRecorder.state==="recording"){mediaRecorder.stop();mic.textContent="🎙";mic.classList.remove("as-recording");mic.title="Record voice message";return}if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==="undefined"){add("assistant","Voice recording is not supported in this browser. Please use text chat.");return}try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});audioChunks=[];mediaRecorder=new MediaRecorder(stream);mediaRecorder.ondataavailable=e=>{if(e.data.size)audioChunks.push(e.data)};mediaRecorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());const blob=new Blob(audioChunks,{type:mediaRecorder.mimeType||"audio/webm"});sendMessage("",blob)};mediaRecorder.start();mic.textContent="■";mic.classList.add("as-recording");mic.title="Stop recording and send";add("assistant","Recording… Tap the red stop button when you’re finished.");}catch(e){add("assistant","Microphone permission was not granted. Allow microphone access in your browser and try again.");}});
