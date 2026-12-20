@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS coin_transactions (
   metadata_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_creator_feedback_reward_once
+CREATE UNIQUE INDEX IF NOT EXISTS idx_creator_feedback_coin_once
   ON coin_transactions(user_id, reference_id)
   WHERE transaction_type = 'CREATOR_FEEDBACK_REWARD';
 
