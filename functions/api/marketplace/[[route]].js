@@ -284,6 +284,7 @@ export async function onRequest({request,env}){
   if(payoutMatch&&request.method==="POST"){
    const aid=payoutMatch[1],app=await db.prepare("SELECT id,creator_id,status FROM marketplace_applications WHERE id=?").bind(aid).first();if(!app||app.creator_id!==user.id)return json({error:"Application not found."},404);
    if(!["ACCEPTED","SHORTLISTED"].includes(app.status))return json({error:"Payout details can only be added after acceptance."},409);
+   const payoutLocked=await db.prepare("SELECT 1 AS ok FROM marketplace_submissions WHERE application_id=? AND status='APPROVED' UNION SELECT 1 AS ok FROM marketplace_payment_records WHERE application_id=? LIMIT 1").bind(aid,aid).first();if(payoutLocked)return json({error:"Payout details are locked after proof approval. Contact Primary Super Admin if a correction is required."},409);
    const b=await request.json().catch(()=>({})),country=text(b.country_code,2).toUpperCase(),method=text(b.method,20).toUpperCase(),details=b.details&&typeof b.details==="object"?b.details:{};
    if(!/^[A-Z]{2}$/.test(country)||!["UPI","BANK","PAYPAL","WISE","IBAN_SWIFT","GLOBAL_HANDLE"].includes(method))return json({error:"Choose a valid country and payout method."},400);
    const clean={};for(const [k,v] of Object.entries(details)){if(typeof v==="string"&&v.trim().length<=256)clean[k]=v.trim();}
