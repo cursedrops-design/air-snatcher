@@ -79,22 +79,19 @@ $("myTasks").onclick=async e=>{const b=e.target.closest("[data-withdraw]");if(!b
 $("myTasks").onsubmit=async e=>{const f=e.target.closest(".proofForm");if(!f)return;e.preventDefault();const b=f.querySelector("button");b.disabled=true;try{const data=Object.fromEntries(new FormData(f));await api("applications/"+f.dataset.app+"/submit",{method:"POST",body:JSON.stringify(data)});note("Proof submitted. The campaign owner will review it.");await loadMine()}catch(x){note(x.message)}finally{b.disabled=false}};
 function fillTaskFromAi(detail={}){
  const text=String(detail.text||"").trim(),form=$("createForm");if(!form)return;
- const clean=value=>String(value||"").replace(/^\\s*[-*#]+\\s*/gm,"").replace(/\\*\\*/g,"").trim();
- const titleMatch=text.match(/^\\s*(?:\\*\\*)?(?:Task\\s+Title|Title)(?:\\*\\*)?\\s*[:—-]\\s*(.+)$/im);
- const briefMatch=text.match(/(?:Task\\s+Instructions|Instructions|Description|Task\\s+Brief|Brief)(?:\\*\\*)?\\s*[:—-]\\s*([\\s\\S]*?)(?=\\n\\s*(?:\\*\\*)?(?:Thumbnail|Hook|Platform|Reward|Task\\s+Title|Title)\\b|$)/i);
+ const clean=value=>String(value||"").replace(/^\s*[-*#]+\s*/gm,"").replace(/\*\*/g,"").trim();
+ const titleMatch=text.match(/^\s*(?:\*\*)?(?:Task\s+Title|Title)(?:\*\*)?\s*[:—-]\s*(.+)$/im);
+ const briefMatch=text.match(/(?:Task\s+Instructions|Instructions|Description|Task\s+Brief|Brief)(?:\*\*)?\s*[:—-]\s*([\s\S]*?)(?=\n\s*(?:\*\*)?(?:Thumbnail|Hook|Platform|Reward|Task\s+Title|Title)\b|$)/i);
  let title=titleMatch?clean(titleMatch[1]):"",brief=briefMatch?clean(briefMatch[1]):"";
- if(!title){const lines=text.split(/\\r?\\n/).map(clean).filter(Boolean);title=(lines.find(line=>line.length>=5&&line.length<=120)||"").replace(/^(Task title|Title)\\s*[:—-]\\s*/i,"")}
- if(!brief&&text){const start=titleMatch?text.indexOf(titleMatch[0])+titleMatch[0].length:0;brief=clean(text.slice(start).replace(/^\\s*[\\r\\n]+/,""))}
+ if(!title){const lines=text.split(/\r?\n/).map(clean).filter(Boolean);title=(lines.find(line=>line.length>=5&&line.length<=120)||"").replace(/^(Task title|Title)\s*[:—-]\s*/i,"")}
+ if(!brief&&text){const offset=titleMatch?text.indexOf(titleMatch[0])+titleMatch[0].length:0;brief=clean(text.slice(offset).replace(/^\s*[\r\n]+/,""))}
  if(title)form.elements.title.value=title.slice(0,120);
  if(brief.length>=30)form.elements.brief.value=brief.slice(0,3000);
  const image=Array.isArray(detail.images)?detail.images[0]:null;
  if(image?.image){
   const preview=$("targetMediaPreview"),img=$("targetMediaImage"),status=$("targetMediaStatus"),titleNode=$("targetMediaTitle"),platform=$("targetMediaPlatform");
-  if(image.image.startsWith("https://")){
-   form.elements.target_url.value=image.image;form.elements.target_url.dispatchEvent(new Event("input",{bubbles:true}));
-  }else{
-   img.src=image.image;img.classList.remove("hidden");preview.classList.remove("hidden");titleNode.textContent=image.title||"AI-generated thumbnail";platform.textContent="AI IMAGE";$("targetMediaOpen").classList.add("hidden");status.textContent="Generated image preview loaded. Download it and upload it to a permanent image host before publishing so the task thumbnail remains available.";
-  }
+  if(image.image.startsWith("https://")){form.elements.target_url.value=image.image;form.elements.target_url.dispatchEvent(new Event("input",{bubbles:true}))}
+  else{img.src=image.image;img.classList.remove("hidden");preview.classList.remove("hidden");titleNode.textContent=image.title||"AI-generated thumbnail";platform.textContent="AI IMAGE";$("targetMediaOpen").classList.add("hidden");status.textContent="Generated image preview loaded. Download it and upload it to a permanent image host before publishing so the task thumbnail remains available."}
  }
  validateCreateForm();$("createForm").scrollIntoView({behavior:"smooth",block:"center"});
 }
