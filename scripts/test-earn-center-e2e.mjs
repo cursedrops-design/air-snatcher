@@ -69,7 +69,7 @@ const ok=(condition,message)=>{assert.ok(condition,message);checks++;console.log
 try{
  let r=await call(accounts.advertiser,"mine");
  ok(r.status===200&&r.data.wallet.balance===10,"first Earn Center access grants the configured one-time 10-coin signup bonus");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"Review our creator video",brand_name:"Test Brand",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Review the video structure, clarity, pacing and thumbnail. Submit a detailed written review with actionable improvements.",target_url:"https://example.com/video",thumbnail_url:"https://img.youtube.com/vi/DvkGHodgWEA/hqdefault.jpg",reward_coins:2,slots:2});
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Review our creator video",brand_name:"Test Brand",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Review the video structure, clarity, pacing and thumbnail. Submit a detailed written review with actionable improvements.",target_url:"https://example.com/video",thumbnail_url:"https://img.youtube.com/vi/DvkGHodgWEA/hqdefault.jpg",reward_coins:2,slots:2});
  ok(r.status===201&&r.data.budget_held===4,"campaign creation atomically holds the full creator budget");
  ok(db.sqlite.prepare("SELECT balance,held_balance FROM coin_wallets WHERE user_id='advertiser'").get().balance===6&&db.sqlite.prepare("SELECT held_balance FROM coin_wallets WHERE user_id='advertiser'").get().held_balance===4,"escrow updates available and held wallet balances");
  const id1=r.data.campaign_id;
@@ -163,23 +163,23 @@ try{
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CAMPAIGN_CLOSED"),"campaign owner receives the refund and closure notification");
  const finalWallet=db.sqlite.prepare("SELECT balance,held_balance,total_spent FROM coin_wallets WHERE user_id='advertiser'").get();
  ok(finalWallet.balance===8&&finalWallet.held_balance===0&&finalWallet.total_spent===2,"refund restores available balance without erasing the actual paid spend");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"Buy watch time",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Pay creators to watch this video for two hours and increase channel watch time artificially.",reward_coins:1,slots:1});
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Buy watch time",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Pay creators to watch this video for two hours and increase channel watch time artificially.",reward_coins:1,slots:1});
  ok(r.status===400,"server blocks paid watch-time and artificial engagement campaigns");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"Pay for 500 followers",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Pay for 500 followers and subscribers to inflate this channel's audience as the deliverable.",reward_coins:1,slots:1});
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Pay for 500 followers",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Pay for 500 followers and subscribers to inflate this channel's audience as the deliverable.",reward_coins:1,slots:1});
  ok(r.status===400,"server also blocks paid likes, followers and subscriber-growth tasks");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"Impossible date test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2026-02-30"});
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Impossible date test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2026-02-30"});
  ok(r.status===400,"server rejects impossible calendar dates");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"Past deadline test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2020-01-01"});
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Past deadline test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2020-01-01"});
  ok(r.status===400,"server rejects expired campaign deadlines before reserving coins");
  r=await call(accounts.staff,"campaigns");
  ok(r.status===403,"staff and management accounts cannot use User earning actions");
  r=await call(accounts.creator1,"admin/overview");
  ok(r.status===403,"ordinary users cannot access Primary Owner global oversight");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"Insufficient budget test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with specific, actionable recommendations.",reward_coins:100,slots:2});
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Insufficient budget test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with specific, actionable recommendations.",reward_coins:100,slots:2});
  ok(r.status===409,"campaign creation refuses insufficient available wallet balance");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"Bad",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback.",reward_coins:1,slots:1});
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Bad",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback.",reward_coins:1,slots:1});
  ok(r.status===400&&r.data.status==="FAILED","invalid campaign creation is recorded with FAILED status before any coin hold");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"Unreachable target test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback.",target_url:"https://unreachable.example.com/video",reward_coins:1,slots:1});
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Unreachable target test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback.",target_url:"https://unreachable.example.com/video",reward_coins:1,slots:1});
  ok(r.status===400&&r.data.status==="FAILED","server rejects unreachable public target URLs before reserving any coins");
  ok(db.sqlite.prepare("SELECT COUNT(*) AS n FROM earn_campaign_failures WHERE owner_id='advertiser' AND status='FAILED'").get().n>=4,"failed creation attempts are persisted for the user and Owner oversight");
  const availableBeforeRefund=db.sqlite.prepare("SELECT balance,held_balance FROM coin_wallets WHERE user_id='advertiser'").get();
@@ -188,7 +188,7 @@ try{
  const failedAttempt=r.data.campaign_failures[0];
  r=await call(accounts.advertiser,"failures/"+failedAttempt.id+"/refund-request","POST",{reason:"The task creation validation showed an incorrect error."});
  ok(r.status===200&&r.data.status==="PENDING","user can report a failed creation attempt to the Owner");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"Manual refund test campaign",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Create a detailed review of the video with actionable creator feedback and a short summary.",reward_coins:1,slots:2});
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Manual refund test campaign",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Create a detailed review of the video with actionable creator feedback and a short summary.",reward_coins:1,slots:2});
  ok(r.status===201,"second campaign is funded for manual refund tests");
  const refundCampaignId=r.data.campaign_id;
  r=await call(accounts.creator2,"campaigns/"+refundCampaignId+"/accept","POST",{});
@@ -215,7 +215,7 @@ try{
  ok(db.sqlite.prepare("SELECT COUNT(*) AS n FROM admin_refund_logs WHERE admin_id='primary'").get().n>=3,"campaign and direct refunds write durable admin_refund_logs audit records");
  r=await call(accounts.creator3,"notifications");
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="ADMIN_MANUAL_REFUND"),"manual user refund appears in the recipient's notification inbox");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"User cancellation refund test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Prepare a thoughtful written review with specific recommendations and a clear summary.",reward_coins:1,slots:1});
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"User cancellation refund test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Prepare a thoughtful written review with specific recommendations and a clear summary.",reward_coins:1,slots:1});
  const cancelId=r.data.campaign_id;
  const cancelWalletBefore=db.sqlite.prepare("SELECT balance,held_balance FROM coin_wallets WHERE user_id='advertiser'").get();
  r=await call(accounts.advertiser,"campaigns/"+cancelId+"/refund","POST",{});
