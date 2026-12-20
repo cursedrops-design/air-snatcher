@@ -1695,3 +1695,6 @@ body:has(.as-compact-rail) main.max-w-3xl>section{width:100%;max-width:none}
  .as-utility-wallet{font-size:11px;padding:7px 9px}
  .as-global-notifications{left:0;right:auto;width:min(410px,calc(100vw - 84px))}
 }
+
+/* The unified top bar is the single visible AI entry point; its click forwards to the widget launcher. */
+#asAiLauncher{display:none!important}
