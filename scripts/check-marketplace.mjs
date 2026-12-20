@@ -49,6 +49,7 @@ if(!api.includes("minimum_followers:2000")||!api.includes("verified_count||0)>=2
 if(!api.includes("datetime('now','+48 hours')")||!api.includes("due_at<=datetime('now')")||!api.includes("RESTRICTED_OVERDUE")||!api.includes("RESTRICTED_DISPUTE"))throw new Error("Paid creator proof approval must start a 48-hour SLA and restrict brands with overdue or disputed payments.");
 if(!marketplacePage.includes("routing_number")||!marketplacePage.includes("sort_code")||!marketplacePage.includes("screenshot_url")||!marketplacePage.includes("Open screenshot proof"))throw new Error("Creator payout setup must support international routing details and both live-link and screenshot proof.");
 if(!ownerPage.includes("data-payment-resolve")||!ownerPage.includes("data-audience-approve")||!ownerPage.includes("data-payment-status=\"SETTLED\""))throw new Error("Primary Owner must be able to review creator eligibility and resolve payment disputes.");
+if(!marketplacePage.includes("p.transaction_reference")||!marketplacePage.includes("UTR / transaction reference")||!marketplacePage.includes("creator confirmation is pending"))throw new Error("Creator must see the brand's UTR and payment timestamp before confirming receipt.");
 
 
 
