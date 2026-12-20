@@ -913,6 +913,7 @@ if(route==="primary-admin/support-tickets"){
      if(action==="reject"){
       const result=await db.prepare("UPDATE membership_requests SET status='rejected',review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(String(b?.review_note||"").trim().slice(0,1000),user.id,id).run();
       if(!(result.meta?.changes>0))return json({error:"This request was already processed. Refresh the list."},409);
+      await db.prepare("UPDATE membership_payment_attempts SET status='rejected',review_note=? WHERE request_id=? AND attempt_no=(SELECT MAX(attempt_no) FROM membership_payment_attempts WHERE request_id=?)").bind(String(b?.review_note||"").trim().slice(0,1000),id,id).run();
       await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"VIP_MEMBERSHIP_REQUEST_REJECTED","MEMBERSHIP_REQUEST",id,JSON.stringify({user_id:existing.user_id,plan_key:existing.plan_key})).run();
       return json({success:true,id,status:"rejected"});
      }
@@ -925,6 +926,7 @@ if(route==="primary-admin/support-tickets"){
       db.prepare("UPDATE user_entitlements SET plan_key=?,status='ACTIVE',starts_at=CURRENT_TIMESTAMP,expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(existing.plan_key,expiresAt,existing.user_id),
       db.prepare("UPDATE users SET plan_key=?,plan_tier=?,plan_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(existing.plan_key,existing.plan_key,expiresAt,existing.user_id),
       db.prepare("UPDATE membership_requests SET status='approved',review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(String(b?.review_note||"").trim().slice(0,1000),user.id,id),
+      db.prepare("UPDATE membership_payment_attempts SET status='approved',review_note=? WHERE request_id=? AND attempt_no=(SELECT MAX(attempt_no) FROM membership_payment_attempts WHERE request_id=?)").bind(String(b?.review_note||"").trim().slice(0,1000),id,id),
       db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"VIP_MEMBERSHIP_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({request_id:id,plan_key:existing.plan_key,amount:existing.amount,payment_method:existing.payment_method,coin_multiplier:multiplier,expires_at:expiresAt})),
       db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),existing.user_id,"VIP_MEMBERSHIP_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({request_id:id,plan_key:existing.plan_key,plan_name:existing.plan_name,expires_at:expiresAt}))
      ]);
