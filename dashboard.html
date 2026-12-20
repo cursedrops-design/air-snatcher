@@ -592,7 +592,7 @@ async function loadMultiAccountPublisher(){
   }
   updateCount();button.disabled=!accounts.some(a=>a.publishing_available!==false);
   notice.textContent="Choose any combination of accounts. Platform-specific edits are optional.";
- }catch(e){wrap.textContent=e.message;notice.textContent="Could not load connected accounts.";button.disabled=true}
+ }catch(e){wrap.innerHTML='<div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Connected publishing accounts could not be loaded. Please refresh or reconnect your social account.<button type="button" id="retryMultiAccountLoad" class="ml-2 underline font-bold">Retry</button></div>';notice.textContent="Could not load connected accounts.";button.disabled=true;if(count)count.textContent="Connection status unavailable";$("retryMultiAccountLoad")?.addEventListener("click",loadMultiAccountPublisher)}
 }
 $("multiAccountPublishForm").onsubmit=async e=>{
  e.preventDefault();const button=$("multiAccountPublishButton"),notice=$("multiAccountPublishNotice"),results=$("multiAccountPublishResults");
