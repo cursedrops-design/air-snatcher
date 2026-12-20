@@ -25,7 +25,7 @@
 <section id="campaigns" class="hidden"><h2 class="text-2xl font-black mb-1">My campaigns</h2><p class="muted text-sm mb-4">Review creator submissions and approve payment from your held budget.</p><div id="myCampaigns" class="space-y-4"></div></section>
 </div>
 <script type="module">
-import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";import{mountAiCreatorForCurrentUser}from"/ai-assistant-widget.js";
+import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";import{mountAiCreatorForCurrentUser}from"/ai-assistant-widget.js?v=3";
 const $=id=>document.getElementById(id);let auth,user,token="",discoverRows=[],walletBalance=0,walletReady=false,mediaPreview={thumbnail_url:"",title:"",platform:"",url:""},mediaTimer=0;
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function note(s){const raw=String(s||"");const technical=["Promise.all","join is not a function","TypeError","ReferenceError","SyntaxError","Unhandled","stack trace","Cannot read properties","is not a function","undefined is not","null is not","Unexpected token","Failed to execute","Maximum call stack"].some(x=>raw.includes(x));$("notice").textContent=technical?"Something went wrong while loading Earn Center. Please refresh and try again.":raw;$("notice").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"})}
