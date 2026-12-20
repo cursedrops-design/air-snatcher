@@ -120,7 +120,7 @@ try{
  r=await call(accounts.staff,"admin/notifications/read","POST",{all:true});
  ok(r.status===200,"permission-enabled staff can mark Earn Center notifications read");
  r=await call(accounts.creator1,"campaigns");
- ok(r.status===200&&r.data.campaigns.length===1,"another user can discover the published earning task");
+ ok(r.status===200&&r.data.campaigns.some(c=>c.id===id1),"another user can discover the published earning task alongside other active campaigns");
  r=await call(accounts.creator1,"campaigns/"+id1+"/accept","POST",{});
  ok(r.status===201&&r.data.status==="ACCEPTED","creator can accept an open campaign");
  r=await call(accounts.creator1,"notifications");
