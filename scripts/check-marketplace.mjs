@@ -41,6 +41,13 @@ if(!api.includes("const status=Number.isInteger(e.status)?e.status:500;")||api.i
 if(api.includes("deadline=b.deadline")||api.includes("validDate("))throw new Error("Marketplace must not validate or enforce application deadlines.");
 if(!api.includes("const platforms=new Set(")||!api.includes("Flipkart")||!api.includes("Pinterest")||!api.includes("LinkedIn"))throw new Error("Marketplace platform validation list is incomplete.");
 if(!api.includes("Creator slots cannot be lower than the number of creators already accepted.")||!api.includes("UPDATE marketplace_campaigns SET title=?,brand_name=?,description=?,platforms_json=?"))throw new Error("Brand campaign edits must validate every campaign field and preserve accepted creator capacity.");
+if(!api.includes("PAYOUT_ENCRYPTION_KEY")||!api.includes('name:"AES-GCM"')||!api.includes("marketplace_creator_payouts")||!api.includes("payout_ciphertext")||!api.includes("payout_iv"))throw new Error("Creator payout details must be encrypted at rest with AES-GCM and never stored as plaintext.");
+if(!api.includes('route==="admin/health"')||!api.includes("Payout encryption self-test failed")||!owner.includes("/api/marketplace/admin/health")||!owner.includes("systemHealth"))throw new Error("Primary Owner marketplace workspace must verify D1 and payout encryption readiness without exposing secrets.");
+if(!api.includes("minimum_followers:2000")||!api.includes("verified_count||0)>=2000")||!api.includes("admin/audience-verifications")||!owner.includes("audienceQueue"))throw new Error("Free creator marketplace access must require Primary Owner approval of 2,000+ followers/subscribers.");
+if(!api.includes("datetime('now','+48 hours')")||!api.includes("due_at<=datetime('now')")||!api.includes("RESTRICTED_OVERDUE")||!api.includes("RESTRICTED_DISPUTE"))throw new Error("Paid creator proof approval must start a 48-hour SLA and restrict brands with overdue or disputed payments.");
+if(!page.includes("routing_number")||!page.includes("sort_code")||!page.includes("screenshot_url")||!page.includes("Open screenshot proof"))throw new Error("Creator payout setup must support international routing details and both live-link and screenshot proof.");
+if(!owner.includes("data-payment-resolve")||!owner.includes("data-audience-approve")||!owner.includes("data-payment-status=\"SETTLED\""))throw new Error("Primary Owner must be able to review creator eligibility and resolve payment disputes.");
+
 
 
 const page=read("marketplace.html"),owner=read("marketplace-admin.html"),dashboard=read("dashboard.html"),primary=read("primary-admin.html");
