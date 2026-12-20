@@ -48,6 +48,7 @@ globalThis.fetch=async (url,options={})=>{
   const body=JSON.parse(options.body||"{}"),account=tokenMap.get(body.idToken);
   return new Response(JSON.stringify({users:account?[{localId:account.id,email:account.email,emailVerified:true}]:[]}),{status:account?200:400,headers:{"Content-Type":"application/json"}});
  }
+ if(String(url).startsWith("https://example.com/")&&options.method==="HEAD")return new Response(null,{status:200});
  return originalFetch(url,options);
 };
 const env={AIR_SNATCHER_DB:db,FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"test-key",OWNER_EMAIL:accounts.primary.email};
