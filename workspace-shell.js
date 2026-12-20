@@ -5,7 +5,7 @@ document.documentElement.dataset.asShell="1";
 const owner=!!document.querySelector(".owner-sidebar");
 const existing=[...document.querySelectorAll(owner?".owner-nav":".workspace-nav-list .navlink")];
 const defaults=[
-["Dashboard & Rewards",[["Overview","/dashboard.html#overview"],["Creator rewards","/rewards.html"],["VIP Plans","/dashboard.html#plans"]]],
+["Dashboard & Rewards",[["Overview","/dashboard.html#overview"],["Creator rewards","/rewards.html"],["Creator feedback","/creator-feedback.html"],["VIP Plans","/dashboard.html#plans"]]],
 ["Campaigns & Marketplace",[["Campaigns","/dashboard.html#campaigns"],["Earn Center","/earn-center.html"],["Creator marketplace","/marketplace.html"]]],
 ["Publishing Studio",[["Content planner","/dashboard.html#contentPlanner"],["Publishing studio","/dashboard.html#multiAccountPublishPanel"],["Publishing schedule","/dashboard.html#scheduledPublishingPanel"],["Publishing history","/dashboard.html#publishingHistory"]]],
 ["Analytics & Reports",[["Analytics","/dashboard.html#advancedAnalytics"],["Reports","/dashboard.html#campaignReportPanel"]]],
