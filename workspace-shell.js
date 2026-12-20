@@ -35,8 +35,91 @@ noticeButton.addEventListener("click",()=>{panel.hidden=!panel.hidden;noticeButt
 async function json(path,token,opts={}){const r=await fetch(path,{...opts,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",...(opts.headers||{})},cache:"no-store"}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed");return d}
 let user=null;
 async function refreshWallet(){if(!user){walletNode.textContent="Wallet • unavailable";return}try{const d=await json("/api/rewards/wallet",await user.getIdToken()),w=d.wallet||d,balance=Number(w.balance??0);walletNode.textContent="Wallet • "+balance.toLocaleString()+" coins";window.AIR_SNATCHER_USER_STATE={...(window.AIR_SNATCHER_USER_STATE||{}),wallet:w}}catch{walletNode.textContent="Wallet · unavailable"}}
-async function refreshNotifications(){if(!user){list.textContent="Sign in to view notifications.";return}list.textContent="Loading notifications…";try{let d;try{d=await json("/api/notifications",await user.getIdToken())}catch{d=await json("/api/earn/notifications",await user.getIdToken())}const rows=d.notifications||[],unread=Number(d.unread_count||0);countNode.textContent=String(unread);list.innerHTML="";if(!rows.length){list.textContent="No notifications yet."}else rows.forEach(n=>{const article=document.createElement("article"),strong=document.createElement("b"),p=document.createElement("p"),small=document.createElement("small");article.className="as-global-notice";strong.textContent=n.title||"Update";p.textContent=n.message||"";small.textContent=n.created_at?new Date(n.created_at).toLocaleString():"";article.append(strong,p,small);list.append(article)});window.AIR_SNATCHER_USER_STATE={...(window.AIR_SNATCHER_USER_STATE||{}),notifications:rows,unread_count:unread}}catch{list.textContent="Notifications are temporarily unavailable. Please refresh to try again.";countNode.textContent="—"}}
+function notificationRoute(n){
+ const raw=[n.type,n.category,n.title,n.subject,n.message,n.details].filter(Boolean).join(" ").toLowerCase();
+ if(owner){
+  if(/creator.?verif|verification/.test(raw))return {href:"/primary-admin.html#rewardSection",action:"Review Proof"};
+  if(/support|ticket/.test(raw))return {href:"/primary-admin.html#ownerSupportTicketsSection",action:"Review Ticket"};
+  if(/campaign|moderation/.test(raw))return {href:"/primary-admin.html#ownerCampaignSection",action:"Review Campaign"};
+  if(/earn.?proof|creator.?feedback/.test(raw))return {href:n.href||"/earn-center-admin.html",action:"Review Submission"};
+  return {href:n.href||"/primary-admin.html#requestInboxSection",action:"Open Request"};
+ }
+ if(/reward|coin|wallet/.test(raw))return {href:"/rewards.html#tab-wallet",action:"View Wallet"};
+ if(/task|earn.?center|proof submission/.test(raw))return {href:"/earn-center.html",action:"View Task"};
+ if(/campaign/.test(raw))return {href:"/dashboard.html#campaigns",action:"View Campaign"};
+ if(/support|ticket/.test(raw))return {href:"/dashboard.html#supportCentre",action:"View Support"};
+ return {href:n.href||"/dashboard.html#overview",action:"View Update"};
+}
+async function openNotification(n,article){
+ const route=notificationRoute(n),token=await user.getIdToken();
+ try{
+  if(owner){
+   await json("/api/primary-admin/request-inbox",token,{method:"POST",body:JSON.stringify({id:n.id,type:n.type})});
+   n.read_at=n.read_at||new Date().toISOString();
+  }else{
+   await json("/api/notifications/read",token,{method:"POST",body:JSON.stringify({id:n.id})});
+   n.read_at=n.read_at||new Date().toISOString();
+  }
+  article?.classList.add("is-read");
+  article?.querySelector(".as-global-unread")?.remove();
+ }catch(error){console.warn("Notification read state could not be saved:",error.message)}
+ if(owner&&route.href.includes("#rewardSection")){
+  const target="/primary-admin.html#rewardSection";
+  if(location.pathname.endsWith("/primary-admin.html")||location.pathname==="/primary-admin.html"){
+   if(location.hash!=="#rewardSection")location.hash="rewardSection";
+   else window.dispatchEvent(new HashChangeEvent("hashchange"));
+   document.querySelector('[data-owner-reward-tab="verifications"]')?.click();
+   requestAnimationFrame(()=>window.focusCreatorVerificationRequest?.({requestId:n.id,userId:n.user_id}));
+   setTimeout(()=>window.focusCreatorVerificationRequest?.({requestId:n.id,userId:n.user_id}),80);
+  }else location.assign(target);
+ }else{
+  const target=new URL(route.href,location.href);
+  if(target.origin===location.origin&&target.pathname===location.pathname&&target.hash){
+   location.hash=target.hash;
+  }else location.assign(target.href);
+ }
+}
+async function refreshNotifications(){
+ if(!user){list.textContent="Sign in to view notifications.";return}
+ list.textContent="Loading notifications…";
+ try{
+  let rows=[],unread=0;
+  if(owner){
+   const d=await json("/api/primary-admin/request-inbox",await user.getIdToken());
+   rows=(d.items||[]).map(item=>({...item,title:item.subject||item.title||"Owner request",message:item.details||item.message||"Open the relevant review workspace.",category:item.type}));
+   unread=Number(d.unread_count??rows.filter(item=>!item.read_at).length);
+  }else{
+   let d;
+   try{d=await json("/api/notifications",await user.getIdToken())}
+   catch{d=await json("/api/earn/notifications",await user.getIdToken())}
+   rows=d.notifications||[];
+   unread=Number(d.unread_count||0);
+  }
+  countNode.textContent=String(unread);
+  list.innerHTML="";
+  if(!rows.length){list.textContent="No notifications yet."}
+  else rows.forEach(n=>{
+   const article=document.createElement("article"),strong=document.createElement("b"),p=document.createElement("p"),small=document.createElement("small"),action=document.createElement("span");
+   const route=notificationRoute(n),isRead=!!(n.read_at||n.read_at===0);
+   article.className="as-global-notice"+(isRead?" is-read":" is-unread");
+   article.tabIndex=0;article.setAttribute("role","button");
+   article.setAttribute("aria-label",(n.title||"Notification")+". "+route.action);
+   strong.textContent=n.title||"Update";p.textContent=n.message||"";
+   small.textContent=n.created_at?new Date(n.created_at).toLocaleString():"";
+   action.className="as-global-notice-action";action.textContent=route.action+" →";
+   if(!isRead){const dot=document.createElement("span");dot.className="as-global-unread";dot.setAttribute("aria-label","Unread");article.append(dot)}
+   article.append(strong,p,small,action);article.addEventListener("click",()=>openNotification(n,article));
+   article.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();openNotification(n,article)}});
+   list.append(article);
+  });
+  window.AIR_SNATCHER_USER_STATE={...(window.AIR_SNATCHER_USER_STATE||{}),notifications:rows,unread_count:unread};
+ }catch(error){list.textContent="Notifications are temporarily unavailable. Please refresh to try again.";countNode.textContent="—"}
+}
 (async()=>{try{const c=await fetch("/api/config",{cache:"no-store"}).then(r=>r.json());if(!c.firebase?.apiKey)throw Error();const [am,um]=await Promise.all([import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js")]),app=am.getApps()[0]||am.initializeApp(c.firebase),auth=um.getAuth(app);user=auth.currentUser||await new Promise(resolve=>{const stop=um.onAuthStateChanged(auth,u=>{stop();resolve(u)})});if(user){await Promise.allSettled([refreshWallet(),refreshNotifications()]);window.addEventListener("focus",()=>Promise.allSettled([refreshWallet(),refreshNotifications()]));document.addEventListener("visibilitychange",()=>{if(!document.hidden)Promise.allSettled([refreshWallet(),refreshNotifications()])});setInterval(()=>{if(!document.hidden)Promise.allSettled([refreshWallet(),refreshNotifications()])},60000)}}catch{walletNode.textContent="Wallet · unavailable";list.textContent="Sign in to view notifications."}})();
+
+const notificationStyle=document.createElement("style");
+notificationStyle.textContent=".as-global-notification-list{display:grid;gap:9px}.as-global-notice{position:relative;display:grid;gap:6px;padding:13px 14px;border:1px solid #dbe3e8;border-radius:13px;background:#fff;cursor:pointer;text-align:left;transition:background .18s,border-color .18s,box-shadow .18s,transform .18s}.as-global-notice:hover,.as-global-notice:focus-visible{background:#f0fdf4;border-color:#10b981;box-shadow:0 6px 20px #064e3b14;transform:translateY(-1px);outline:2px solid transparent}.as-global-notice strong{color:#173b30;font-size:13px;font-weight:850}.as-global-notice p{margin:0;color:#64748b;font-size:12px;line-height:1.55;white-space:pre-wrap}.as-global-notice small{color:#94a3b8;font-size:10px}.as-global-notice-action{color:#047857;font-size:12px;font-weight:900}.as-global-notice.is-unread{border-left:4px solid #059669;background:#f0fdf7}.as-global-notice.is-read{opacity:.82}.as-global-unread{position:absolute;right:13px;top:13px;width:8px;height:8px;border-radius:50%;background:#059669}@media(prefers-reduced-motion:reduce){.as-global-notice{transition:none}}";
+document.head.append(notificationStyle);
 main.insertBefore(bar,main.firstChild);window.addEventListener("hashchange",updateTitle);window.addEventListener("popstate",updateTitle);if(heading)new MutationObserver(updateTitle).observe(heading,{childList:true,subtree:true,characterData:true});
 document.querySelectorAll('a[href="/dashboard.html"],a[href="/dashboard.html#overview"]').forEach(a=>{if(/back to dashboard|dashboard/i.test(a.textContent||""))a.classList.add("as-hide-redundant")});
 })();
