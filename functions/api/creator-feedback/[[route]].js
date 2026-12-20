@@ -10,11 +10,11 @@ async function whoFrom(request,env){
 }
 function fallbackMediaImage(imageValue,sourceValue){
  if(imageValue)return imageValue;
- try{const u=new URL(String(sourceValue||""));if(u.protocol!=="https:")return "";const host=u.hostname.toLowerCase().replace(/^www\\./,""),parts=u.pathname.split("/").filter(Boolean);let video="";
+ try{const u=new URL(String(sourceValue||""));if(u.protocol!=="https:")return "";const rawHost=u.hostname.toLowerCase(),host=rawHost.startsWith("www.")?rawHost.slice(4):rawHost,parts=u.pathname.split("/").filter(Boolean);let video="";
  if(host==="youtu.be")video=parts[0]||"";
  else if(["youtube.com","m.youtube.com","music.youtube.com","youtube-nocookie.com"].includes(host))video=u.searchParams.get("v")||(["shorts","embed","live","v"].includes(parts[0])?parts[1]||"":"");
  if(/^[A-Za-z0-9_-]{11}$/.test(video))return "https://img.youtube.com/vi/"+video+"/hqdefault.jpg";
- if(/\\.(png|jpe?g|webp|gif|avif)$/i.test(u.pathname))return u.href;
+ if([".png",".jpg",".jpeg",".webp",".gif",".avif"].some(ext=>u.pathname.toLowerCase().endsWith(ext)))return u.href;
  }catch{}return "";
 }
 async function schema(db){
