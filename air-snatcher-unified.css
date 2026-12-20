@@ -1525,3 +1525,6 @@ body:has(.as-compact-rail) .workspace-nav-shell,body:has(.as-compact-rail) .owne
 .as-compact-rail.expanded .as-rail-nav{align-items:stretch}
 .as-compact-rail.expanded .as-rail-button{width:100%;display:flex;justify-content:flex-start;padding-left:12px}
 .as-compact-rail.expanded .as-rail-button:after{content:attr(title);font-size:11px;font-weight:800;margin-left:10px}
+
+/* Closed AI assistant backdrop must never block workspace navigation. */
+#asAiBackdrop{pointer-events:none}#asAiBackdrop.as-open{pointer-events:auto}
