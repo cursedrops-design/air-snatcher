@@ -70,7 +70,8 @@ async function handleRequest({request,env}){
     const summary=await db.prepare("SELECT COUNT(*) AS campaigns,(SELECT COUNT(*) FROM earn_applications WHERE status='SUBMITTED') AS pending_submissions,(SELECT COUNT(*) FROM earn_applications WHERE status='APPROVED') AS approved_tasks,(SELECT COUNT(*) FROM earn_notifications n WHERE NOT EXISTS(SELECT 1 FROM earn_admin_notification_reads ar WHERE ar.notification_id=n.id)) AS unread_notifications FROM earn_campaigns").first();
     const failures=await db.prepare("SELECT f.*,u.email AS owner_email,u.display_name AS owner_name,0 AS budget_spent,0 AS budget_on_hold,0 AS reward_coins,0 AS slots,'FAILED' AS campaign_status,1 AS is_failure_attempt FROM earn_campaign_failures f JOIN users u ON u.id=f.owner_id ORDER BY f.created_at DESC LIMIT 100").all();
     const refundRequests=await db.prepare("SELECT r.*,u.email AS owner_email,u.display_name AS owner_name,COALESCE(c.title,f.title) AS campaign_title FROM earn_refund_requests r JOIN users u ON u.id=r.owner_id LEFT JOIN earn_campaigns c ON c.id=r.campaign_id LEFT JOIN earn_campaign_failures f ON f.id=r.failure_id ORDER BY CASE r.status WHEN 'PENDING' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 150").all();
-    return json({campaigns:campaigns.results||[],failed_attempts:failures.results||[],submissions:submissions.results||[],notifications:notifications.results||[],refund_requests:refundRequests.results||[],summary:summary||{}});
+    const refundLogs=await db.prepare("SELECT l.*,admin.email AS admin_email,target.email AS user_email,target.display_name AS user_name,c.title AS campaign_title FROM admin_refund_logs l JOIN users admin ON admin.id=l.admin_id JOIN users target ON target.id=l.user_id LEFT JOIN earn_campaigns c ON c.id=l.campaign_id ORDER BY l.created_at DESC LIMIT 200").all();
+    return json({campaigns:campaigns.results||[],failed_attempts:failures.results||[],submissions:submissions.results||[],notifications:notifications.results||[],refund_requests:refundRequests.results||[],refund_logs:refundLogs.results||[],summary:summary||{}});
    }
    if(route==="admin/notifications/read"&&request.method==="POST"){
     const primary=configuredPrimary||!!owner;if(!primary&&!staff)return json({error:"Earn Center notification permission is required."},403);let staffCanView=false;if(!primary){const staffAccess=await db.prepare("SELECT permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();staffCanView=staffAccess?.status==="ACTIVE"&&JSON.parse(staffAccess.permissions_json||"[]").includes("earn.view")}
@@ -106,7 +107,7 @@ async function handleRequest({request,env}){
     if(!isPrimaryOwner)return json({error:"Primary Super Admin access required."},403);
     const b=await request.json().catch(()=>null)||{},lookup=txt(b.user_email_or_id,254).toLowerCase(),amount=Number(b.amount),reason=txt(b.reason,500);
     if(!lookup||!Number.isSafeInteger(amount)||amount<=0||amount>10000000||reason.length<5)return json({error:"Enter a user email or ID, a positive whole-coin amount and a reason of at least 5 characters."},400);
-    const target=await db.prepare("SELECT id,email,display_name FROM users WHERE id=? OR lower(email)=? LIMIT 1").bind(lookup,lookup).first();
+    const target=await db.prepare("SELECT id,email,display_name FROM users WHERE (id=? OR lower(email)=?) AND role='USER' AND status='ACTIVE' LIMIT 1").bind(lookup,lookup).first();
     if(!target)return json({error:"No user account matches that email or ID."},404);
     await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(target.id).run();
     const logId=id(),txId=id(),notice="[Admin Manual Refund] +"+amount+" AIR Coins refunded to "+target.email+" — Reason: "+reason;
