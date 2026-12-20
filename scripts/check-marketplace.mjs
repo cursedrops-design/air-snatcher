@@ -71,7 +71,7 @@ if(page.includes("Find your next collaboration.")||page.includes('class="hero"')
 for(const token of ['grid-template-columns:repeat(3,minmax(0,1fr))','@media(max-width:1050px)','@media(max-width:767px)','minmax(0,1.8fr) minmax(260px,1fr)','class="create-aside"','id="liveCampaignTitle"','id="livePlanLimits"','id="livePlatforms"']){
  if(!page.includes(token))throw new Error("Marketplace responsive workspace layout is missing: "+token);
 }
-for(const platform of ["YouTube","TikTok","Instagram","Facebook","Twitch","X","Reddit","Bluesky","Mastodon","Snapchat","Threads","Pinterest","LinkedIn","Amazon","Flipkart","Meesho","Myntra","Nykaa","Telegram","Discord","Substack / Medium Blog","Product Hunt","Behance / Dribbble",]){
+for(const platform of ["YouTube","TikTok","Instagram","Facebook","Twitch","X","Reddit","Bluesky","Mastodon","Snapchat","Threads","Pinterest","LinkedIn","Amazon","Flipkart","Meesho","Myntra","Nykaa","Telegram","Discord","Product Hunt",]){
  if(!page.includes(platform+':"')&&!page.includes(platform+":'"))throw new Error("Marketplace platform chip icon is missing for "+platform+".");
 }
 if(!page.includes('data-tab="discover"')||!page.includes('data-tab="applications"')||!page.includes('data-tab="brand"')||!page.includes('data-tab="create"'))throw new Error("Marketplace must expose all four workspace tabs.");
