@@ -6,14 +6,20 @@ class Statement{constructor(db,sql,args=[]){this.db=db;this.sql=sql;this.args=ar
 class D1{constructor(){this.sqlite=new DatabaseSync(":memory:");this.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT,status TEXT);INSERT INTO users VALUES ('user-1','USER','ACTIVE')")}prepare(sql){return new Statement(this.sqlite,sql)}}
 const db=new D1(),project="gemini-test",user={id:"user-1",email:"creator@example.test"};
 const payload=Buffer.from(JSON.stringify({aud:project,iss:"https://securetoken.google.com/"+project,sub:user.id})).toString("base64url"),token="h."+payload+".s";
-const originalFetch=globalThis.fetch;let providerMode="success",providerCalls=0,lastGeminiRequest=null;
+const originalFetch=globalThis.fetch;let providerMode="success",providerCalls=0,lastGeminiRequest=null,lastImageRequest=null;
 globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("identitytoolkit.googleapis.com"))return new Response(JSON.stringify({users:[{localId:user.id,email:user.email,emailVerified:true}]}),{status:200});
  if(String(url).includes("generativelanguage.googleapis.com")){
   providerCalls++;lastGeminiRequest={url:String(url),headers:options.headers||{},body:JSON.parse(options.body||"{}")};
   if(providerMode==="quota")return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
+  if(providerMode==="image")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"image",reply_text:"Thumbnail generate kar raha hoon.",image_prompt:"Cinematic 16:9 mysterious robber YouTube thumbnail, dramatic lighting, no text."})}]}}],usageMetadata:{totalTokenCount:64}}),{status:200});
   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon."}]}}],usageMetadata:{totalTokenCount:58}}),{status:200});
  }
+ if(String(url).includes("image.pollinations.ai/prompt/")){
+  lastImageRequest={url:String(url),headers:options.headers||{}};
+  return new Response(new Uint8Array([137,80,78,71,13,10,26,10]),{status:200,headers:{"Content-Type":"image/png"}});
+ }
+ if(String(url).includes("gen.pollinations.ai"))throw Error("Paid/credit-based Pollinations endpoint must never be called in strict zero-cost mode.");
  return originalFetch(url,options);
 };
 const baseEnv={AIR_SNATCHER_DB:db,FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"firebase-test",GEMINI_API_KEY:"gemini-test-secret",GEMINI_FREE_TIER_CONFIRMED:"true"};
@@ -35,6 +41,12 @@ try{
  ok(system.includes("Section: Create a task")&&system.includes("marketplace")&&system.includes("YouTube")&&/Hinglish/.test(system),"Gemini receives selected section, creation mode, platform and Hinglish language instructions");
  ok(lastGeminiRequest.body.contents[0].parts[0].text==="kya karna he","latest user message is included in Gemini contents");
  ok(db.sqlite.prepare("SELECT neurons FROM ai_assistant_daily_usage").get().neurons===58,"Gemini token usage is tracked against the daily safety cap");
+ providerMode="image";
+ r=await call(baseEnv,{messages:[{role:"user",content:"concept he ek robber jo kabhi nahi pakda gaya iska image genrate karo yotube k liye thumbnail"}],page_context:{page:"AI Creator",content_mode:"thumbnail",platform:"YouTube"}});
+ ok(r.status===200&&r.data.image?.startsWith("data:image/png;base64,"),"Hinglish/typo thumbnail request returns an actual image payload");
+ ok(r.data.image_engine==="Pollinations Free (no API key)","strict zero-cost Pollinations route is reported");
+ ok(lastImageRequest.url.includes("width=768&height=432")&&lastImageRequest.url.includes("nologo=true"),"free Pollinations endpoint requests a 16:9 image without logo");
+ ok(!("Authorization" in lastImageRequest.headers)&&!lastImageRequest.url.includes("POLLINATIONS_API_KEY"),"strict zero-cost Pollinations request sends no API key or paid-credit authorization");
  providerMode="quota";
  r=await call(baseEnv);
  ok(r.status===429&&r.data.paused===true,"Gemini quota response pauses requests until the next UTC reset");
