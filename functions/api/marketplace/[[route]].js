@@ -93,7 +93,7 @@ export async function onRequest({request,env}){
     const changed=await db.prepare("UPDATE creator_audience_verifications SET status=?,verified_count=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(status,status==="APPROVED"?count:0,text(b.note,1000),who.id,audienceAdmin[1]).run();if(!(changed.meta?.changes>0))return json({error:"Verification request not found."},404);return json({success:true});
    }
    if(route==="admin/payments"&&request.method==="GET"){
-    const rows=await db.prepare("SELECT p.*,bu.display_name AS brand_name,bu.email AS brand_email,cu.display_name AS creator_name,cu.email AS creator_email,c.title AS campaign_title FROM marketplace_payment_records p JOIN users bu ON bu.id=p.brand_id JOIN users cu ON cu.id=p.creator_id JOIN marketplace_applications a ON a.id=p.application_id JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE p.status IN ('OVERDUE','DISPUTED') ORDER BY p.updated_at DESC LIMIT 300").all();return json({payments:rows.results||[]});
+    const rows=await db.prepare("SELECT p.*,bu.display_name AS brand_name,cu.display_name AS creator_name,c.title AS campaign_title FROM marketplace_payment_records p JOIN users bu ON bu.id=p.brand_id JOIN users cu ON cu.id=p.creator_id JOIN marketplace_applications a ON a.id=p.application_id JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE p.status IN ('OVERDUE','DISPUTED') ORDER BY p.updated_at DESC LIMIT 300").all();return json({payments:rows.results||[]});
    }
    const paymentAdmin=route.match(/^admin\/payments\/([a-f0-9-]+)$/i);
    if(paymentAdmin&&request.method==="PATCH"){
