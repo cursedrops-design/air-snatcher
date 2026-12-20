@@ -60,7 +60,7 @@ const ownerRoutes=[...primary.matchAll(/<a class="owner-nav" href="#([^"]+)"/g)]
 assert(ownerRoutes.length===18&&new Set(ownerRoutes).size===18,"Primary Owner workspace must expose 18 unique section routes.");
 for(const route of ownerRoutes)assert(primary.includes('id="'+route+'"')&&primary.includes(route+':"'),"Primary Owner route must map to a dedicated section: "+route);
 assert(primary.includes("primary-admin/request-inbox")&&primary.includes("function loadOwnerRequestInbox")&&primary.includes("requestInboxSection:\"requests\"")&&primary.includes("ownerRequestInboxBadge")&&read("admin.html").includes("requests.view")&&read("admin.html").includes("function loadStaffRequestInbox"),"Owner and permission-enabled staff workspaces must expose the connected pending request inbox.");
-assert(accountApi.includes('"requests.view"')&&accountApi.includes("staffPermissions.includes(\"requests.view\")"),"Request inbox permission must be accepted and enforced server-side for staff accounts.");
+assert(read("functions/api/[[route]].js").includes('"requests.view"')&&read("functions/api/[[route]].js").includes('staffPermissions.includes("requests.view")'),"Request inbox permission must be accepted and enforced server-side for staff accounts.");
 
 
 assert(social.includes('const PROVIDERS=["youtube","bluesky","mastodon"]'),"OAuth provider allowlist must exclude retired Meta and Twitch integrations.");
