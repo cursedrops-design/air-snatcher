@@ -201,6 +201,7 @@ export async function onRequest({request,env}){
    const vipOnly=b.vip_only===undefined?Number(current.vip_only||0):(b.vip_only===true||b.vip_only==="true"?1:0);
    if(vipOnly&&String(user.plan_key||"FREE").toUpperCase()==="FREE")return json({error:"Upgrade your Brand plan to publish VIP-exclusive creator campaigns.",code:"VIP_EXCLUSIVE_CAMPAIGN_REQUIRED",upgrade_required:true},403);
    const accepted=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE campaign_id=? AND status IN ('ACCEPTED','COMPLETED')").bind(cid).first();
+   if(Number(accepted?.n||0)>0&&(type!==current.compensation_type||amount!==Number(current.compensation_amount)||currency!==current.currency))return json({error:"Compensation type, amount and currency are locked after creators are accepted. Create a new campaign to offer different terms."},409);
    if(slots<Number(accepted?.n||0))return json({error:"Creator slots cannot be lower than the number of creators already accepted."},409);
    const plan=String(user.plan_key||"FREE").toUpperCase(),slotCap=Number(planLimits.creator_slots??2);
    if(slots>slotCap)return json({error:"Your "+plan+" plan allows up to "+slotCap+" creator slots per campaign. Upgrade to increase this limit.",code:"VIP_CREATOR_SLOT_LIMIT",upgrade_required:true,limit:slotCap},403);
