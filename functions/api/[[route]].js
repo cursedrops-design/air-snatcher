@@ -1073,7 +1073,9 @@ if(route==="primary-admin/support-tickets"){
      if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==raw)return json({error:"Expiry must be a valid date."},400);
      expiresAt=parsed.toISOString();
     }
-    await db.prepare("UPDATE users SET plan_key=?,plan_tier=?,plan_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(planKey,planKey,expiresAt,userId).run();
+    if(status==="ACTIVE"&&planKey!=="FREE"&&expiresAt&&Date.parse(expiresAt)<=Date.now())return json({error:"An active paid plan must have an expiry date in the future."},400);
+    const effectiveUserPlan=status==="ACTIVE"&&(!expiresAt||Date.parse(expiresAt)>Date.now())?planKey:"FREE";
+    await db.prepare("UPDATE users SET plan_key=?,plan_tier=?,plan_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(effectiveUserPlan,effectiveUserPlan,effectiveUserPlan==="FREE"?null:expiresAt,userId).run();
     const entitlementUpdate=await db.prepare("UPDATE user_entitlements SET plan_key=?,status=?,starts_at=CURRENT_TIMESTAMP,expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(planKey,status,expiresAt,userId).run();
     if(!(entitlementUpdate.meta?.changes>0))await db.prepare("INSERT INTO user_entitlements (user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP)").bind(userId,planKey,status,expiresAt).run();
     const auditDetails={plan_key:planKey,status,expires_at:expiresAt,grant_type:grantType,reason:grantType==="COMPLIMENTARY"?grantReason:null};
