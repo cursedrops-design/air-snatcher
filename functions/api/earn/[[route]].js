@@ -236,11 +236,11 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
    }
    const txId=id();
    const batch=await db.batch([
-    db.prepare("UPDATE earn_applications SET status='APPROVED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED'").bind(note,app.id),
+    db.prepare("UPDATE earn_applications SET status='APPROVED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='SUBMITTED' AND EXISTS(SELECT 1 FROM earn_campaigns c JOIN coin_wallets ow ON ow.user_id=c.owner_id JOIN coin_wallets cw ON cw.user_id=earn_applications.creator_id WHERE c.id=earn_applications.campaign_id AND c.budget_on_hold>=? AND ow.held_balance>=?)").bind(note,app.id,app.reward_coins,app.reward_coins),
     db.prepare("INSERT OR IGNORE INTO earn_payouts(application_id,campaign_id,creator_id,owner_id,amount) SELECT ?,?,?,?,? WHERE changes()=1").bind(app.id,app.campaign_id,app.creator_id,who.id,app.reward_coins||0),
     db.prepare("INSERT OR IGNORE INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_TASK_REWARD',?,balance+?,?,? FROM coin_wallets WHERE user_id=? AND EXISTS(SELECT 1 FROM earn_payouts WHERE application_id=?)").bind(txId,app.creator_id,app.reward_coins,app.reward_coins,app.id,"Approved Earn Center task · "+app.title,app.creator_id,app.id),
     db.prepare("UPDATE coin_wallets SET balance=balance+?,total_earned=total_earned+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1").bind(app.reward_coins,app.reward_coins,app.creator_id),
-    db.prepare("UPDATE coin_wallets SET held_balance=MAX(0,held_balance-?),total_spent=total_spent+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1").bind(app.reward_coins,app.reward_coins,who.id),
+    db.prepare("UPDATE coin_wallets SET held_balance=held_balance-?,total_spent=total_spent+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1 AND held_balance>=?").bind(app.reward_coins,app.reward_coins,who.id,app.reward_coins),
     db.prepare("UPDATE earn_campaigns SET budget_spent=budget_spent+?,budget_on_hold=MAX(0,budget_on_hold-?),updated_at=CURRENT_TIMESTAMP WHERE id=? AND changes()=1").bind(app.reward_coins,app.reward_coins,app.campaign_id)
    ]);
    if(!(batch[0]?.meta?.changes>0))return json({error:"This submission was already reviewed. Refresh the list."},409);
@@ -294,20 +294,19 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
   }
   const close=route.match(/^campaigns\/([a-f0-9-]{36})\/close$/i);
   if(close&&request.method==="POST"){
-   const campaign=await db.prepare("SELECT id,title,owner_id,budget_total,budget_spent,status FROM earn_campaigns WHERE id=? AND owner_id=?").bind(close[1],who.id).first();
+   const campaign=await db.prepare("SELECT id,title,owner_id,budget_total,budget_spent,budget_on_hold,status,lifecycle_status FROM earn_campaigns WHERE id=? AND owner_id=?").bind(close[1],who.id).first();
    if(!campaign)return json({error:"Campaign not found in your workspace."},404);
    if(campaign.status==="CLOSED")return json({error:"This campaign is already closed."},409);
    const active=await db.prepare("SELECT COUNT(*) AS total FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED')").bind(campaign.id).first();
    if(Number(active?.total||0)>0)return json({error:"Review submitted work and resolve all accepted creator tasks before closing this campaign. This protects creators who have already accepted the work."},409);
    const tx=id();
    const result=await db.batch([
-    db.prepare("UPDATE earn_campaigns SET status='CLOSED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND status<>'CLOSED' AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED'))").bind(campaign.id,who.id,campaign.id),
-    db.prepare("UPDATE coin_wallets SET balance=balance+MAX(0,(SELECT budget_total-budget_spent FROM earn_campaigns WHERE id=?)),held_balance=MAX(0,held_balance-MAX(0,(SELECT budget_total-budget_spent FROM earn_campaigns WHERE id=?))),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1").bind(campaign.id,campaign.id,who.id),
-    db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_REFUND',MAX(0,c.budget_total-c.budget_spent),w.balance,?,? FROM coin_wallets w JOIN earn_campaigns c ON c.id=? WHERE w.user_id=? AND changes()=1").bind(tx,who.id,"earn-campaign-refund:"+campaign.id,"Unused Earn Center campaign budget refunded · "+campaign.title,campaign.id,who.id)
+    db.prepare("UPDATE earn_campaigns SET status='CLOSED',lifecycle_status='CLOSED',budget_refunded=budget_refunded+budget_on_hold,budget_on_hold=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND status<>'CLOSED' AND EXISTS(SELECT 1 FROM coin_wallets WHERE user_id=earn_campaigns.owner_id AND held_balance>=earn_campaigns.budget_on_hold) AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED'))").bind(campaign.id,who.id,campaign.id),
+    db.prepare("UPDATE coin_wallets SET balance=balance+?,held_balance=held_balance-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1 AND held_balance>=?").bind(campaign.budget_on_hold,campaign.budget_on_hold,who.id,campaign.budget_on_hold),
+    db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_REFUND',?,w.balance,?,? FROM coin_wallets w WHERE w.user_id=? AND changes()=1 AND ?>0").bind(tx,who.id,campaign.budget_on_hold,"earn-campaign-refund:"+campaign.id,"Unused Earn Center campaign budget refunded · "+campaign.title,who.id,campaign.budget_on_hold)
    ]);
    if(!(result[0]?.meta?.changes>0))return json({error:"Campaign status changed or active creator work remains. Refresh and resolve outstanding tasks."},409);
-   const settled=await db.prepare("SELECT budget_total,budget_spent FROM earn_campaigns WHERE id=?").bind(campaign.id).first();
-   const refund=Math.max(0,Number(settled?.budget_total||0)-Number(settled?.budget_spent||0));
+   const refund=Math.max(0,Number(campaign.budget_on_hold||0));
    await notify(db,who.id,"CAMPAIGN_CLOSED","Campaign closed",refund+" unused AIR Coins were refunded.",campaign.id);await notifyManagement(db,env,"CAMPAIGN_CLOSED","Earning campaign closed",campaign.title+" was closed. "+refund+" unused AIR Coins were refunded.",campaign.id);
    return json({success:true,status:"CLOSED",refunded_coins:refund});
   }
