@@ -83,6 +83,15 @@ export async function onRequest({request,env}){
    const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
    if(!owner)return json({error:"Primary Super Admin access is required."},403);
    await ensureSchema(db);
+   if(route==="admin/audience-verifications"&&request.method==="GET"){
+    const rows=await db.prepare("SELECT v.*,u.display_name,u.email FROM creator_audience_verifications v JOIN users u ON u.id=v.user_id ORDER BY CASE v.status WHEN 'PENDING' THEN 0 ELSE 1 END,v.updated_at DESC LIMIT 300").all();return json({verifications:rows.results||[]});
+   }
+   const audienceAdmin=route.match(/^admin\/audience-verifications\/([a-f0-9-]+)$/i);
+   if(audienceAdmin&&request.method==="PATCH"){
+    const b=await request.json().catch(()=>({})),status=String(b.status||"");if(!["APPROVED","REJECTED"].includes(status))return json({error:"Choose APPROVED or REJECTED."},400);
+    const count=Number(b.verified_count);if(status==="APPROVED"&&(!Number.isInteger(count)||count<2000||count>1000000000))return json({error:"Approved follower count must be at least 2,000."},400);
+    const changed=await db.prepare("UPDATE creator_audience_verifications SET status=?,verified_count=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(status,status==="APPROVED"?count:0,text(b.note,1000),who.id,audienceAdmin[1]).run();if(!(changed.meta?.changes>0))return json({error:"Verification request not found."},404);return json({success:true});
+   }
    if(route==="admin/campaigns"&&request.method==="GET"){
     const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,u.email AS owner_email,(SELECT COUNT(*) FROM marketplace_applications a WHERE a.campaign_id=c.id) AS applicant_count FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all();
     return json({campaigns:(rows.results||[]).map(safeCampaign)});
@@ -107,8 +116,20 @@ export async function onRequest({request,env}){
   else if(entitlement&&entitlement.status==="ACTIVE"&&entitlement.expires_at&&Date.parse(entitlement.expires_at)<=Date.now()){await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(user.id).run();await db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id).run();user.plan_key="FREE";}
   let configuredPlanLimits={};try{const catalog=await db.prepare("SELECT limits_json FROM plan_catalog WHERE plan_key=? AND active=1").bind(String(user.plan_key||"FREE").toUpperCase()).first();configuredPlanLimits=JSON.parse(catalog?.limits_json||"{}")}catch{}
   const planLimits={...(planDefaults[String(user.plan_key||"FREE").toUpperCase()]||planDefaults.FREE),...configuredPlanLimits};
+  const isVipCreator=String(user.plan_key||"FREE").toUpperCase()!=="FREE";
+  const audience=await db.prepare("SELECT status,verified_count,claimed_count,profile_url,review_note FROM creator_audience_verifications WHERE user_id=?").bind(user.id).first();
+  const audienceEligible=isVipCreator||(audience?.status==="APPROVED"&&Number(audience.verified_count||0)>=2000);
+  if(route==="eligibility"&&request.method==="GET")return json({vip:isVipCreator,minimum_followers:2000,verified_followers:Number(audience?.verified_count||0),claimed_followers:Number(audience?.claimed_count||0),verification_status:audience?.status||"NOT_SUBMITTED",profile_url:audience?.profile_url||"",eligible:audienceEligible,review_note:audience?.review_note||""});
+  if(route==="audience-verification"&&request.method==="POST"){
+   const b=await request.json().catch(()=>({})),profile=text(b.profile_url,500),count=Number(b.follower_count);
+   if(!validHttps(profile)||!Number.isInteger(count)||count<0||count>1000000000)return json({error:"Submit a public HTTPS profile URL and a valid follower/subscriber count."},400);
+   await db.prepare("INSERT INTO creator_audience_verifications(user_id,profile_url,claimed_count,verified_count,status,review_note,reviewed_by,reviewed_at,updated_at) VALUES(?,?,?,0,'PENDING','','',NULL,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET profile_url=excluded.profile_url,claimed_count=excluded.claimed_count,verified_count=0,status='PENDING',review_note='',reviewed_by=NULL,reviewed_at=NULL,updated_at=CURRENT_TIMESTAMP").bind(user.id,profile,count).run();
+   return json({success:true,status:"PENDING"},201);
+  }
+
   if(route==="campaigns"&&request.method==="GET"){
    const q=text(new URL(request.url).searchParams.get("q"),100);
+   if(!audienceEligible)return json({campaigns:[],eligibility:{eligible:false,minimum_followers:2000,verified_followers:Number(audience?.verified_count||0),status:audience?.status||"NOT_SUBMITTED",vip:false}});
    const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,COALESCE(u.plan_key,'FREE') AS owner_plan_key,CASE WHEN c.owner_id=? THEN 1 ELSE 0 END AS is_own FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' AND (COALESCE(c.vip_only,0)=0 OR ?<>'FREE') AND (?='' OR c.title LIKE ? OR c.brand_name LIKE ? OR c.description LIKE ? OR c.requirements LIKE ?) ORDER BY CASE COALESCE(u.plan_key,'FREE') WHEN 'PREMIUM_PLUS_PLUS' THEN 0 WHEN 'ULTRA_ULTIMATE_PREMIUM' THEN 1 WHEN 'ULTIMATE_PREMIUM' THEN 2 WHEN 'PREMIUM_PLUS' THEN 3 WHEN 'PREMIUM' THEN 4 ELSE 5 END ASC,c.created_at DESC LIMIT 100").bind(user.id,String(user.plan_key||"FREE").toUpperCase(),q,"%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%").all();
    const campaigns=(rows.results||[]).map(({owner_id,...row})=>safeCampaign(row));
    return json({campaigns});
@@ -124,6 +145,8 @@ export async function onRequest({request,env}){
   if(route==="campaigns"&&request.method==="POST"){
    const b=await request.json().catch(()=>null);if(!b||typeof b!=="object")return json({error:"A valid campaign form is required."},400);
    const title=text(b.title,120),brand=text(b.brand_name||user.display_name||user.email.split("@")[0],100),description=text(b.description,5000),requirements=text(b.requirements,3000),imageUrl=text(b.image_url,1000);
+   if(b.payment_terms_accepted!==true)return json({error:"Accept the direct-payment and 48-hour payment terms before publishing."},400);
+   const compliance=await db.prepare("SELECT status,reason FROM marketplace_brand_compliance WHERE brand_id=?").bind(user.id).first();if(compliance&&compliance.status!=="CLEAR")return json({error:"Your brand account is restricted due to an overdue or disputed creator payment. Resolve the outstanding case before publishing campaigns.",code:compliance.status,reason:compliance.reason},403);
    if(imageUrl&&!validHttps(imageUrl))return json({error:"Campaign image must be a public HTTPS image URL."},400);
    const ps=Array.isArray(b.platforms)?[...new Set(b.platforms.map(x=>text(x,30)))]:[],ds=Array.isArray(b.deliverables)?[...new Set(b.deliverables.map(x=>text(x,80)))]:[];
    const type=["PAID","GIFTED","COMMISSION","NEGOTIABLE"].includes(b.compensation_type)?b.compensation_type:"PAID";
@@ -136,6 +159,7 @@ export async function onRequest({request,env}){
    if(title.length<4||description.length<20||!ps.length||ps.some(p=>!platforms.has(p))||!ds.length||ds.some(d=>d.length<2)||!Number.isFinite(amount)||amount<0||amount>10000000||(type==="PAID"&&amount<=0)||!Number.isInteger(slots)||slots<1||slots>10000||!/^[A-Z]{3}$/.test(currency))return json({error:"Please complete the title, description, platforms, deliverables, compensation and creator slots correctly."},400);
    const cid=id();
    await db.prepare("INSERT INTO marketplace_campaigns (id,owner_id,title,brand_name,description,platforms_json,deliverables_json,compensation_type,compensation_amount,currency,slots,requirements,vip_only,image_url,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'OPEN')").bind(cid,user.id,title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,requirements,vipOnly,imageUrl).run();
+   await db.prepare("INSERT INTO marketplace_campaign_terms(campaign_id,brand_id,terms_version) VALUES(?,?,?)").bind(cid,user.id,"DIRECT-PAYMENT-48H-v1").run();
    const row=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first();
    return json({campaign:safeCampaign(row)},201);
   }
@@ -166,6 +190,7 @@ export async function onRequest({request,env}){
    const campaign=await db.prepare("SELECT id,owner_id,status,slots,vip_only,compensation_type FROM marketplace_campaigns WHERE id=?").bind(cid).first();
    if(!campaign||campaign.status!=="OPEN")return json({error:"This campaign is not accepting applications."},409);
    if(campaign.owner_id===user.id)return json({error:"You cannot apply to your own campaign."},403);
+   if(!audienceEligible)return json({error:"Free creators need at least 2,000 verified followers/subscribers. Submit your public profile for verification or upgrade to VIP.",code:"FOLLOWER_THRESHOLD_REQUIRED",minimum_followers:2000,verified_followers:Number(audience?.verified_count||0),verification_status:audience?.status||"NOT_SUBMITTED"},403);
    if(String(campaign.compensation_type||"").toUpperCase()==="PAID"){
     const connected=await db.prepare("SELECT (SELECT COUNT(*) FROM social_accounts a JOIN social_oauth_tokens t ON t.account_id=a.id WHERE a.user_id=? AND a.provider IN ('youtube','mastodon'))+(SELECT COUNT(*) FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED') AS total").bind(user.id,user.id).first();
     if(Number(connected?.total||0)<1)return json({error:"Connect and verify at least one social account before applying to paid brand campaigns.",code:"SOCIAL_ACCOUNT_REQUIRED"},403);
@@ -208,8 +233,8 @@ export async function onRequest({request,env}){
    const aid=submissionCreate[1],b=await request.json().catch(()=>({})),app=await db.prepare("SELECT a.*,c.status AS campaign_status FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
    if(!app||app.creator_id!==user.id)return json({error:"Accepted application not found in your account."},404);
    if(!["ACCEPTED","SHORTLISTED"].includes(app.status)||app.campaign_status==="CLOSED")return json({error:"Only shortlisted or accepted creators can submit campaign work."},409);
-   const proof=text(b.proof_url,1000),note=text(b.note,2000);if(!validHttps(proof))return json({error:"Enter a valid HTTPS URL for your published work or proof."},400);
-   const sid=id();const inserted=await db.prepare("INSERT INTO marketplace_submissions (id,application_id,creator_id,proof_url,note) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM marketplace_submissions WHERE application_id=? AND status='PENDING')").bind(sid,aid,user.id,proof,note,aid).run();
+   const proof=text(b.proof_url,1000),screenshot=text(b.screenshot_url,1000),note=text(b.note,2000);if(!validHttps(proof)||!validHttps(screenshot))return json({error:"Both live post URL and screenshot proof URL must be valid HTTPS links."},400);
+   const sid=id();const inserted=await db.prepare("INSERT INTO marketplace_submissions (id,application_id,creator_id,proof_url,screenshot_url,note) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM marketplace_submissions WHERE application_id=? AND status='PENDING')").bind(sid,aid,user.id,proof,screenshot,note,aid).run();
    if(!(inserted.meta?.changes>0))return json({error:"You already have a submission awaiting brand review. Wait for the brand response before submitting again."},409);
    return json({submission:await db.prepare("SELECT * FROM marketplace_submissions WHERE id=?").bind(sid).first()},201);
   }
@@ -229,8 +254,63 @@ export async function onRequest({request,env}){
    if(row.submission_status!=="PENDING"||row.application_status==="COMPLETED")return json({error:"This submission has already been reviewed or the application is complete."},409);
    const changed=await db.prepare("UPDATE marketplace_submissions SET status=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(status,text(b.note,1000),user.id,sid).run();
    if(!(changed.meta?.changes>0))return json({error:"This submission has already been reviewed. Refresh the page."},409);
-   if(status==="APPROVED")await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACCEPTED','SHORTLISTED')").bind(row.application_id).run();
+   if(status==="APPROVED"){
+    const details=await db.prepare("SELECT a.creator_id,c.owner_id,c.compensation_type,c.compensation_amount,c.currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(row.application_id).first();
+    if(String(details?.compensation_type||"").toUpperCase()==="PAID"){
+     const pid=id();await db.prepare("INSERT OR IGNORE INTO marketplace_payment_records(id,application_id,brand_id,creator_id,amount,currency,status,approved_at,due_at) VALUES(?,?,?,?,?,?,'AWAITING_PAYMENT',datetime('now'),datetime('now','+48 hours'))").bind(pid,row.application_id,details.owner_id,details.creator_id,Number(details.compensation_amount||0),details.currency||"USD").run();
+     const payment=await db.prepare("SELECT id FROM marketplace_payment_records WHERE application_id=?").bind(row.application_id).first();if(payment)await addPaymentEvent(db,payment.id,user.id,"PROOF_APPROVED",{submission_id:sid,due_hours:48});
+    }else{await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACCEPTED','SHORTLISTED')").bind(row.application_id).run();}
+   }
    return json({submission:await db.prepare("SELECT * FROM marketplace_submissions WHERE id=?").bind(sid).first()});
+  }
+
+  const payoutMatch=route.match(/^applications\/([a-f0-9-]+)\/payout$/i);
+  if(payoutMatch&&request.method==="POST"){
+   const aid=payoutMatch[1],app=await db.prepare("SELECT id,creator_id,status FROM marketplace_applications WHERE id=?").bind(aid).first();if(!app||app.creator_id!==user.id)return json({error:"Application not found."},404);
+   if(!["ACCEPTED","SHORTLISTED"].includes(app.status))return json({error:"Payout details can only be added after acceptance."},409);
+   const b=await request.json().catch(()=>({})),country=text(b.country_code,2).toUpperCase(),method=text(b.method,20).toUpperCase(),details=b.details&&typeof b.details==="object"?b.details:{};
+   if(!/^[A-Z]{2}$/.test(country)||!["UPI","BANK","PAYPAL","WISE","IBAN_SWIFT","GLOBAL_HANDLE"].includes(method))return json({error:"Choose a valid country and payout method."},400);
+   const clean={};for(const [k,v] of Object.entries(details)){if(typeof v==="string"&&v.trim().length<=256)clean[k]=v.trim();}
+   if(method==="UPI"&&(!/^[A-Za-z0-9._-]{2,100}@[A-Za-z][A-Za-z0-9.-]{1,63}$/.test(clean.upi_id||"")))return json({error:"Enter a valid-format UPI ID."},400);
+   if(method==="BANK"&&(!clean.account_holder||!clean.account_number||!/^[A-Z]{4}0[A-Z0-9]{6}$/.test((clean.ifsc||"").toUpperCase())))return json({error:"Enter account holder, account number and IFSC."},400);
+   if(method==="PAYPAL"&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean.paypal_email||""))return json({error:"Enter a valid PayPal email."},400);
+   if(method==="WISE"&&!clean.wise_email&&!clean.wise_tag)return json({error:"Enter a Wise email or tag."},400);
+   if(method==="IBAN_SWIFT"&&(!clean.iban||!clean.swift))return json({error:"Enter IBAN and SWIFT/BIC."},400);
+   if(method==="GLOBAL_HANDLE"&&!clean.handle)return json({error:"Enter your payout handle."},400);
+   const encrypted=await encryptPayout(env,{country_code:country,method,details:clean});
+   await db.prepare("INSERT INTO marketplace_creator_payouts(application_id,creator_id,country_code,method,payout_ciphertext,payout_iv) VALUES(?,?,?,?,?,?) ON CONFLICT(application_id) DO UPDATE SET country_code=excluded.country_code,method=excluded.method,payout_ciphertext=excluded.payout_ciphertext,payout_iv=excluded.payout_iv,updated_at=CURRENT_TIMESTAMP").bind(aid,user.id,country,method,encrypted.ciphertext,encrypted.iv).run();return json({success:true,encrypted:true});
+  }
+  const payoutGet=route.match(/^applications\/([a-f0-9-]+)\/payout$/i);
+  if(payoutGet&&request.method==="GET"){
+   const aid=payoutGet[1],app=await db.prepare("SELECT a.creator_id,c.owner_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();if(!app||![app.creator_id,app.owner_id].includes(user.id))return json({error:"Payout details unavailable."},404);
+   const row=await db.prepare("SELECT * FROM marketplace_creator_payouts WHERE application_id=?").bind(aid).first();if(!row)return json({configured:false});
+   if(user.id===app.creator_id)return json({configured:true,country_code:row.country_code,method:row.method,masked:true});
+   const approved=await db.prepare("SELECT 1 AS ok FROM marketplace_submissions WHERE application_id=? AND status='APPROVED' LIMIT 1").bind(aid).first();if(!approved)return json({configured:true,locked:true});
+   return json({configured:true,payout:await decryptPayout(env,row)});
+  }
+  const paymentGet=route.match(/^applications\/([a-f0-9-]+)\/payment$/i);
+  if(paymentGet&&request.method==="GET"){
+   const aid=paymentGet[1],row=await db.prepare("SELECT p.*,a.creator_id,c.owner_id FROM marketplace_payment_records p JOIN marketplace_applications a ON a.id=p.application_id JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE p.application_id=?").bind(aid).first();if(!row||![row.creator_id,row.owner_id].includes(user.id))return json({error:"Payment record not found."},404);
+   const ev=await db.prepare("SELECT event_type,details_json,created_at FROM marketplace_payment_events WHERE payment_id=? ORDER BY created_at ASC").bind(row.id).all();return json({payment:row,events:ev.results||[]});
+  }
+  const payAction=route.match(/^payments\/([a-f0-9-]+)\/(mark-paid|confirm|dispute)$/i);
+  if(payAction&&request.method==="POST"){
+   const pid=payAction[1],action=payAction[2],row=await db.prepare("SELECT * FROM marketplace_payment_records WHERE id=?").bind(pid).first();if(!row)return json({error:"Payment record not found."},404);
+   const b=await request.json().catch(()=>({}));
+   if(action==="mark-paid"){
+    if(row.brand_id!==user.id)return json({error:"Only the brand can mark payment."},403);const ref=text(b.transaction_reference,120);if(ref.length<4)return json({error:"Enter UTR or transaction reference."},400);
+    const changed=await db.prepare("UPDATE marketplace_payment_records SET status='PAID_MARKED',transaction_reference=?,paid_marked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('AWAITING_PAYMENT','OVERDUE')").bind(ref,pid).run();if(!(changed.meta?.changes>0))return json({error:"Payment cannot be marked paid now."},409);
+    await addPaymentEvent(db,pid,user.id,"BRAND_MARKED_PAID",{transaction_reference:ref});return json({success:true});
+   }
+   if(action==="confirm"){
+    if(row.creator_id!==user.id)return json({error:"Only creator can confirm receipt."},403);const changed=await db.prepare("UPDATE marketplace_payment_records SET status='SETTLED',creator_confirmed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PAID_MARKED'").bind(pid).run();if(!(changed.meta?.changes>0))return json({error:"Brand has not marked this payment paid."},409);
+    await addPaymentEvent(db,pid,user.id,"CREATOR_CONFIRMED_RECEIPT");await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.application_id).run();await refreshPaymentCompliance(db);return json({success:true,status:"SETTLED"});
+   }
+   if(action==="dispute"){
+    if(![row.brand_id,row.creator_id].includes(user.id))return json({error:"Only campaign participants can dispute."},403);const reason=text(b.reason,1500);if(reason.length<10)return json({error:"Explain the dispute (at least 10 characters)."},400);
+    const changed=await db.prepare("UPDATE marketplace_payment_records SET status='DISPUTED',disputed_at=CURRENT_TIMESTAMP,dispute_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('SETTLED','DISPUTED')").bind(reason,pid).run();if(!(changed.meta?.changes>0))return json({error:"Payment is already settled or disputed."},409);
+    await addPaymentEvent(db,pid,user.id,"PAYMENT_DISPUTED",{reason});await refreshPaymentCompliance(db);return json({success:true,status:"DISPUTED"});
+   }
   }
   return json({error:"Marketplace route not found."},404);
  }catch(e){const status=Number.isInteger(e.status)?e.status:500;const message=status===503?e.message:"Marketplace request failed.";return json({error:message||"Marketplace request failed."},status)}
