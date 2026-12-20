@@ -47,7 +47,9 @@ async function standardUser(db,who,allowOwnerRead=false){
  if(staff||(owner&&!allowOwnerRead)||(!owner&&allowOwnerRead))throw Object.assign(new Error("Owner preview is read-only; use a standard User account for marketplace actions."),{status:403});
  return user;
 }
-const safeCampaign=row=>({...row,platforms:JSON.parse(row.platforms_json||"[]"),deliverables:JSON.parse(row.deliverables_json||"[]"),platforms_json:undefined,deliverables_json:undefined});
+function youtubeVideoId(value){try{const u=new URL(String(value||"")),host=u.hostname.toLowerCase().replace(/^www\\./,""),parts=u.pathname.split("/").filter(Boolean);let video="";if(host==="youtu.be")video=parts[0]||"";else if(["youtube.com","m.youtube.com","music.youtube.com","youtube-nocookie.com"].includes(host))video=u.searchParams.get("v")||(["shorts","embed","live"].includes(parts[0])?parts[1]||"":"");return /^[A-Za-z0-9_-]{11}$/.test(video)?video:""}catch{return ""}}
+function resolveTaskThumbnail(task){const saved=text(task?.thumbnail_url||task?.image_url,2048),video=youtubeVideoId(task?.reference_url||task?.target_url||saved);if(video&&/(youtube\\.com|youtu\\.be)/i.test(saved))return "https://img.youtube.com/vi/"+video+"/hqdefault.jpg";if(saved&&validHttps(saved)){try{const host=new URL(saved).hostname.toLowerCase();if(!/(^|\\.)(instagram|facebook|tiktok|x|twitter|reddit)\\.com$/.test(host))return saved}catch{}}return video?"https://img.youtube.com/vi/"+video+"/hqdefault.jpg":""}
+const safeCampaign=row=>({...row,thumbnail_url:resolveTaskThumbnail(row),platforms:JSON.parse(row.platforms_json||"[]"),deliverables:JSON.parse(row.deliverables_json||"[]"),platforms_json:undefined,deliverables_json:undefined});
 export async function onRequest({request,env}){
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":new URL(request.url).origin,"Access-Control-Allow-Methods":"GET,POST,PATCH,OPTIONS","Access-Control-Allow-Headers":"Authorization,Content-Type"}});
  if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 binding AIR_SNATCHER_DB is not configured."},503);
