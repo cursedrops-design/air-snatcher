@@ -542,6 +542,14 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    if(route==="primary-admin/request-inbox"){
     const staffCanView=staffAccess?.status==="ACTIVE"&&staffPermissions.includes("requests.view");
     if(!ownerAccess&&!staffCanView)return json({error:"Request inbox permission is required."},403);
+    await db.prepare("CREATE TABLE IF NOT EXISTS primary_admin_request_reads (user_id TEXT NOT NULL,request_type TEXT NOT NULL,request_id TEXT NOT NULL,read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,request_type,request_id))").run();
+    if(request.method==="POST"){
+     let body={};try{body=await request.json()}catch{return json({error:"Invalid request body."},400)}
+     const id=String(body.id||"").trim(),type=String(body.type||"").trim().toUpperCase();
+     if(!id||id.length>128||!["ACCOUNT_CLOSURE","SUPPORT_TICKET","VIP_MEMBERSHIP","MEMBERSHIP_ENQUIRY","CREATOR_VERIFICATION","CREATOR_FEEDBACK","EARN_PROOF"].includes(type))return json({error:"Choose a valid request notification."},400);
+     await db.prepare("INSERT INTO primary_admin_request_reads (user_id,request_type,request_id) VALUES (?,?,?) ON CONFLICT(user_id,request_type,request_id) DO UPDATE SET read_at=CURRENT_TIMESTAMP").bind(user.id,type,id).run();
+     return json({success:true,read:true});
+    }
     if(request.method!=="GET")return json({error:"Method not allowed."},405);
     await ensureMembershipEnquirySchema(db);
     await db.prepare("CREATE TABLE IF NOT EXISTS account_closure_requests (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),reason TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING',review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -558,7 +566,10 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      collect("EARN_PROOF","Earn Center proof submission","/earn-center-admin.html","SELECT a.id,a.creator_id AS user_id,u.email,u.display_name,a.submitted_at AS created_at,c.title AS subject,a.proof_url||' · '||a.proof_note AS details,a.status FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=a.creator_id WHERE a.status='SUBMITTED' ORDER BY a.submitted_at DESC LIMIT 100")
     ]);
     items.sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")));
-    return json({items:items.slice(0,400),pending_count:items.length,generated_at:new Date().toISOString(),can_review:!!ownerAccess});
+    const reads=await db.prepare("SELECT request_type,request_id,read_at FROM primary_admin_request_reads WHERE user_id=?").bind(user.id).all();
+    const readMap=new Map((reads.results||[]).map(row=>[row.request_type+"|"+row.request_id,row.read_at]));
+    for(const item of items)item.read_at=readMap.get(String(item.type)+"|"+String(item.id))||null;
+    return json({items:items.slice(0,400),pending_count:items.length,unread_count:items.filter(item=>!item.read_at).length,generated_at:new Date().toISOString(),can_review:!!ownerAccess});
    }
    if(route==="primary-admin/seasonal-theme"){
  if(!ownerAccess)return json({error:"Seasonal theme controls are reserved for the Primary Super Admin."},403);
