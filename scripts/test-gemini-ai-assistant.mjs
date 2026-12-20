@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 const source=(await import("node:fs")).readFileSync("functions/api/ai-assistant/[[route]].js","utf8");
+const widgetSource=(await import("node:fs")).readFileSync("ai-assistant-widget.js","utf8");
 const {onRequest}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 class Statement{constructor(db,sql,args=[]){this.db=db;this.sql=sql;this.args=args}bind(...args){return new Statement(this.db,this.sql,args)}run(){const r=this.db.prepare(this.sql).run(...this.args);return {meta:{changes:Number(r.changes||0)}}}first(){return this.db.prepare(this.sql).get(...this.args)||null}}
 class D1{constructor(){this.sqlite=new DatabaseSync(":memory:");this.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT,status TEXT);INSERT INTO users VALUES ('user-1','USER','ACTIVE')")}prepare(sql){return new Statement(this.sqlite,sql)}}
@@ -46,6 +47,7 @@ try{
  ok(r.status===200&&r.data.image?.startsWith("data:image/png;base64,"),"Hinglish/typo thumbnail request returns an actual image payload");
  ok(r.data.image_engine==="Pollinations Free (no API key)","strict zero-cost Pollinations route is reported");
  ok(lastImageRequest.url.includes("width=768&height=432")&&lastImageRequest.url.includes("nologo=true"),"free Pollinations endpoint requests a 16:9 image without logo");
+ ok(widgetSource.includes("canvas.width=1920")&&widgetSource.includes("canvas.height=1080")&&widgetSource.includes("imageSmoothingQuality=\"high\"")&&widgetSource.includes("Download Full HD Thumbnail"),"frontend exports a 1920x1080 PNG thumbnail using high-quality browser upscaling");
  ok(!("Authorization" in lastImageRequest.headers)&&!lastImageRequest.url.includes("POLLINATIONS_API_KEY"),"strict zero-cost Pollinations request sends no API key or paid-credit authorization");
  providerMode="quota";
  r=await call(baseEnv);
