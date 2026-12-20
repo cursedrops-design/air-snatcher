@@ -217,7 +217,7 @@ try{
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CAMPAIGN_CANCELLED")&&r.data.notifications.some(n=>n.event_type==="CAMPAIGN_FAILED")&&r.data.notifications.some(n=>n.event_type==="ADMIN_MANUAL_REFUND"),"Owner Global notifications records failed, cancelled and manual refund events");
  
  r=await call(accounts.creator3,"notifications");
- ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="TASK_ACCEPTED")&&r.data.notifications.some(n=>n.event_type==="TASK_WITHDRAWN")&&r.data.notifications.every(n=>["TASK_ACCEPTED","TASK_WITHDRAWN"].includes(n.event_type)),"user notification inbox contains only that user's own Earn Center activity");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="TASK_ACCEPTED")&&r.data.notifications.some(n=>n.event_type==="TASK_WITHDRAWN")&&r.data.notifications.some(n=>n.event_type==="ADMIN_MANUAL_REFUND")&&r.data.notifications.every(n=>["TASK_ACCEPTED","TASK_WITHDRAWN","ADMIN_MANUAL_REFUND"].includes(n.event_type)),"user notification inbox contains only that user's own Earn Center activity and their direct refund notice");
  console.log("Earn Center isolated D1 integration tests passed: "+checks+" assertions.");
 }catch(e){console.error(e);process.exitCode=1}
 finally{globalThis.fetch=originalFetch;db.sqlite.close()}
