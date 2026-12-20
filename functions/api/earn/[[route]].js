@@ -199,7 +199,7 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
   if(route==="campaigns"&&request.method==="POST"){
    const b=await request.json().catch(()=>null)||{},title=txt(b.title,120),brand=txt(b.brand_name,100),category=txt(b.category,40),platform=txt(b.platform,30),brief=txt(b.brief,3000),target=txt(b.target_url,1000),thumbnail=txt(b.thumbnail_url,2048),reward=Number(b.reward_coins),slots=Number(b.slots),boostToTop=b.boost_to_top===true||b.boost_to_top==="true"||b.boost_to_top===1;
     const planKey=await effectivePlan(db,who.id),free=planKey==="FREE",activeCount=await db.prepare("SELECT COUNT(*) AS total FROM earn_campaigns WHERE owner_id=? AND status IN ('OPEN','PAUSED') AND COALESCE(lifecycle_status,'')<>'FAILED'").bind(who.id).first(),activeTasks=Number(activeCount?.total||0);
-    const proCategories=["CREATOR_RESEARCH","UGC_CREATION","THUMBNAIL_FEEDBACK","COLLABORATION","PRIORITY_FEATURED"];
+    const proCategories=["THUMBNAIL_FEEDBACK","COLLABORATION","PRIORITY_FEATURED"];
     const limitError=(message,limit)=>json({error:"FREE_TIER_LIMIT_REACHED",code:"FREE_TIER_LIMIT_REACHED",message,plan_key:planKey,limit,upgrade_required:true},403);
     if(free&&activeTasks>=1)return limitError("Free accounts can run 1 active task at a time. Upgrade to Premium for unlimited active tasks and higher creator slots.","active_tasks");
     if(free&&slots>3)return limitError("Free tier is capped at 3 creator slots per task. Upgrade to Premium to unlock up to 100 slots.","creator_slots");
