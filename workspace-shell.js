@@ -86,7 +86,7 @@ async function refreshNotifications(){
   let rows=[],unread=0;
   if(owner){
    const d=await json("/api/primary-admin/request-inbox",await user.getIdToken());
-   rows=(d.items||[]).map(item=>({...item,title:item.subject||item.title||"Owner request",message:item.details||item.message||"Open the relevant review workspace.",category:item.type}));
+   rows=(d.items||[]).map(item=>{const type=String(item.type||"").toUpperCase();if(type==="CREATOR_VERIFICATION")return {...item,title:"Creator verification needs review",message:(item.display_name||"A creator")+" submitted a verification request. Open the Primary Super Admin Creator Verification workspace to review the proof.",category:type};return {...item,title:item.subject||item.title||"Owner request",message:(item.display_name?item.display_name+" · ":"")+(item.details||item.message||"Open the relevant review workspace."),category:type};});
    unread=Number(d.unread_count??rows.filter(item=>!item.read_at).length);
   }else{
    let d;
