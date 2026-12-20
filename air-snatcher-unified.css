@@ -1634,3 +1634,7 @@ main .empty-state,main [data-empty-state],main .empty{
 @media(prefers-reduced-motion:reduce){
   .as-compact-rail,body:has(.as-compact-rail),main .card,main .panel,main .glass,main .stat,main .taskcard{transition:none!important}
 }
+
+/* The rewards page previously used a two-column legacy grid; the shared rail replaces it. */
+body:has(.as-compact-rail) .app{display:block!important;width:100%;min-height:100vh}
+body:has(.as-compact-rail) .app>.main{width:100%;min-width:0;max-width:none}
