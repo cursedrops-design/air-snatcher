@@ -49,6 +49,7 @@ globalThis.fetch=async (url,options={})=>{
   return new Response(JSON.stringify({users:account?[{localId:account.id,email:account.email,emailVerified:true}]:[]}),{status:account?200:400,headers:{"Content-Type":"application/json"}});
  }
  if(String(url).startsWith("https://example.com/")&&options.method==="HEAD")return new Response(null,{status:200});
+ if(String(url).startsWith("https://unreachable.example.com/")&&options.method==="HEAD")return new Response(null,{status:503});
  return originalFetch(url,options);
 };
 const env={AIR_SNATCHER_DB:db,FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"test-key",OWNER_EMAIL:accounts.primary.email};
@@ -178,6 +179,8 @@ try{
  ok(r.status===409,"campaign creation refuses insufficient available wallet balance");
  r=await call(accounts.advertiser,"campaigns","POST",{title:"Bad",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback.",reward_coins:1,slots:1});
  ok(r.status===400&&r.data.status==="FAILED","invalid campaign creation is recorded with FAILED status before any coin hold");
+ r=await call(accounts.advertiser,"campaigns","POST",{title:"Unreachable target test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback.",target_url:"https://unreachable.example.com/video",reward_coins:1,slots:1});
+ ok(r.status===400&&r.data.status==="FAILED","server rejects unreachable public target URLs before reserving any coins");
  ok(db.sqlite.prepare("SELECT COUNT(*) AS n FROM earn_campaign_failures WHERE owner_id='advertiser' AND status='FAILED'").get().n>=4,"failed creation attempts are persisted for the user and Owner oversight");
  const availableBeforeRefund=db.sqlite.prepare("SELECT balance,held_balance FROM coin_wallets WHERE user_id='advertiser'").get();
  r=await call(accounts.advertiser,"mine");
