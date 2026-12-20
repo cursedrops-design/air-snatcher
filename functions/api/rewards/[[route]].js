@@ -55,7 +55,9 @@ async function schema(db){
  "CREATE INDEX IF NOT EXISTS idx_creator_feedback_review ON creator_feedback_submissions(status,created_at)"
  ];
  for(const sql of statements)await db.prepare(sql).run();
- try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN awarded_coins INTEGER NOT NULL DEFAULT 0").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+ for(const [table,column,definition] of [["users","onboarding_completed","INTEGER NOT NULL DEFAULT 0"],["reward_submissions","awarded_coins","INTEGER NOT NULL DEFAULT 0"]]){
+  try{await db.prepare("ALTER TABLE "+table+" ADD COLUMN "+column+" "+definition).run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+ }
  try{await db.prepare("ALTER TABLE creator_profiles ADD COLUMN show_social_accounts INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN campaign_budget_reserved INTEGER NOT NULL DEFAULT 0").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  try{await db.prepare("ALTER TABLE reward_submissions ADD COLUMN session_state TEXT NOT NULL DEFAULT 'ACTIVE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
@@ -190,22 +192,18 @@ export async function onRequest({request,env}){
   if(isManagementRoute&&!isPrimaryOwner)return json({error:"Primary Owner access is required."},403);
   const ownerPreviewRead=isPrimaryOwner&&request.method==="GET"&&!isManagementRoute;if(!isManagementRoute&&(staffRecord||(isPrimaryOwner&&!ownerPreviewRead)))return json({error:"Owner and staff accounts can only preview Creator Hub data; User actions require a standard User account."},403);
   const user=await ensureUser(db,who,!isPrimaryOwner);
-  const verificationProfile=await db.prepare("SELECT verification_status FROM creator_profiles WHERE user_id=?").bind(user.id).first();
-  const creatorVerified=String(verificationProfile?.verification_status||"UNVERIFIED").toUpperCase()==="VERIFIED";
-  const verificationGateRoutes=["onboarding","verification"];
-  if(!isPrimaryOwner&&!verificationGateRoutes.includes(route)&&!creatorVerified)return json({error:"Complete Creator Verification and wait for Primary Super Admin approval before using Creator Rewards.",code:"CREATOR_VERIFICATION_REQUIRED",verification_status:verificationProfile?.verification_status||"UNVERIFIED"},403);
   if(route==="onboarding"&&request.method==="GET"){
    await db.prepare("INSERT OR IGNORE INTO creator_onboarding_status(user_id) VALUES (?)").bind(user.id).run();
    const row=await db.prepare("SELECT completed_at,skipped FROM creator_onboarding_status WHERE user_id=?").bind(user.id).first();
-   const profile=await db.prepare("SELECT verification_status FROM creator_profiles WHERE user_id=?").bind(user.id).first();
-   const status=String(profile?.verification_status||"UNVERIFIED").toUpperCase();
-   return json({completed:!!row?.completed_at&&status==="VERIFIED",skipped:false,verification_status:status});
+   const profile=await db.prepare("SELECT onboarding_completed FROM users WHERE id=?").bind(user.id).first();
+   return json({completed:Number(profile?.onboarding_completed||0)===1||!!row?.completed_at,skipped:!!row?.skipped,onboarding_completed:Number(profile?.onboarding_completed||0)===1});
   }
   if(route==="onboarding"&&request.method==="POST"){
-   const profile=await db.prepare("SELECT verification_status FROM creator_profiles WHERE user_id=?").bind(user.id).first();
-   if(String(profile?.verification_status||"UNVERIFIED").toUpperCase()!=="VERIFIED")return json({error:"Creator Verification must be approved by the Primary Super Admin before Creator Hub access is unlocked.",code:"CREATOR_VERIFICATION_REQUIRED"},403);
-   await db.prepare("INSERT INTO creator_onboarding_status(user_id,completed_at,skipped,updated_at) VALUES (?,CURRENT_TIMESTAMP,0,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET completed_at=CURRENT_TIMESTAMP,skipped=0,updated_at=CURRENT_TIMESTAMP").bind(user.id).run();
-   return json({success:true,completed:true,skipped:false});
+   await db.batch([
+    db.prepare("UPDATE users SET onboarding_completed=1 WHERE id=?").bind(user.id),
+    db.prepare("INSERT INTO creator_onboarding_status(user_id,completed_at,skipped,updated_at) VALUES (?,CURRENT_TIMESTAMP,0,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET completed_at=COALESCE(completed_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP").bind(user.id)
+   ]);
+   return json({success:true,completed:true,onboarding_completed:1});
   }
   if(route==="roadmap"&&request.method==="GET"){
    if(!isPrimaryOwner)await syncRoadmapAuto(db,user.id);
