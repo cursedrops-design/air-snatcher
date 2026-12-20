@@ -1515,3 +1515,13 @@ body:has(.as-compact-rail.as-user),body:has(.as-compact-rail.as-owner){padding-l
 body:has(.as-compact-rail) .workspace-nav-shell,body:has(.as-compact-rail) .owner-sidebar{display:none!important}
 @media(max-width:700px){.as-compact-rail{width:60px;padding:9px 6px}.as-rail-brand,.as-rail-button{width:42px;height:42px}.as-rail-flyout{left:66px;max-height:75vh;overflow:auto}.as-workspace-utility{padding:9px;gap:6px}.as-utility-title{width:100%}body:has(.as-compact-rail.as-user),body:has(.as-compact-rail.as-owner){padding-left:60px!important}}
 @media(prefers-reduced-motion:reduce){.as-rail-button,.as-rail-flyout{transition:none!important}}
+
+.as-rail-button.active{background:#e7eff9;color:#1e5a94;border-radius:12px}
+.as-owner .as-rail-button.active{background:linear-gradient(120deg,#d8f3e4,#f3e5bd);color:#064e3b}
+.as-rail-flyout{transition:opacity .16s ease,transform .16s ease}
+.as-rail-flyout.open{transform:translateX(0)}
+.as-rail-button svg{display:block;width:22px;height:22px}
+.as-compact-rail.expanded{width:220px;align-items:stretch}
+.as-compact-rail.expanded .as-rail-nav{align-items:stretch}
+.as-compact-rail.expanded .as-rail-button{width:100%;display:flex;justify-content:flex-start;padding-left:12px}
+.as-compact-rail.expanded .as-rail-button:after{content:attr(title);font-size:11px;font-weight:800;margin-left:10px}
