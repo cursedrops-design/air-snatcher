@@ -82,3 +82,98 @@ CREATE TABLE IF NOT EXISTS facility_usage (
   PRIMARY KEY (user_id, facility_key, window_start)
 );
 CREATE INDEX IF NOT EXISTS idx_facility_usage_state ON facility_usage(user_id, access_state);
+
+
+-- Creator Feedback Hub: live requests, thumbnail tests, unique votes and wallet ledger.
+CREATE TABLE IF NOT EXISTS coin_wallets (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  balance INTEGER NOT NULL DEFAULT 0 CHECK(balance >= 0),
+  held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance >= 0),
+  total_earned INTEGER NOT NULL DEFAULT 0,
+  total_spent INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS coin_transactions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  transaction_type TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  balance_after INTEGER NOT NULL,
+  reference_id TEXT,
+  description TEXT NOT NULL DEFAULT '',
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_creator_feedback_reward_once
+  ON coin_transactions(user_id, reference_id)
+  WHERE transaction_type = 'CREATOR_FEEDBACK_REWARD';
+
+CREATE TABLE IF NOT EXISTS creator_roadmap_progress (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  task_key TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','COMPLETED','REJECTED')),
+  proof_url TEXT NOT NULL DEFAULT '',
+  proof_note TEXT NOT NULL DEFAULT '',
+  coins_awarded INTEGER NOT NULL DEFAULT 0,
+  verified_by TEXT,
+  verified_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id, task_key)
+);
+CREATE TABLE IF NOT EXISTS creator_thumbnail_tests (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  context TEXT NOT NULL,
+  option_a TEXT NOT NULL,
+  option_b TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  option_a_image_url TEXT NOT NULL DEFAULT '',
+  option_b_image_url TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS creator_feedback_requests (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  target_url TEXT NOT NULL DEFAULT '',
+  option_a TEXT NOT NULL DEFAULT '',
+  option_b TEXT NOT NULL DEFAULT '',
+  coin_cost INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PUBLISHED',
+  option_a_url TEXT NOT NULL DEFAULT '',
+  option_b_url TEXT NOT NULL DEFAULT '',
+  option_a_image_url TEXT NOT NULL DEFAULT '',
+  option_b_image_url TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_creator_feedback_requests_feed
+  ON creator_feedback_requests(status, created_at DESC);
+CREATE TABLE IF NOT EXISTS creator_thumbnail_votes (
+  id TEXT PRIMARY KEY,
+  test_id TEXT NOT NULL REFERENCES creator_thumbnail_tests(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  choice TEXT NOT NULL CHECK(choice IN ('A','B')),
+  feedback TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(test_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS creator_feedback_submissions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('CONTENT_AUDIT','COLLAB_PROOF')),
+  target_url TEXT NOT NULL DEFAULT '',
+  proof_url TEXT NOT NULL DEFAULT '',
+  feedback TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),
+  coins_awarded INTEGER NOT NULL DEFAULT 0,
+  review_note TEXT NOT NULL DEFAULT '',
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_creator_feedback_review
+  ON creator_feedback_submissions(status, created_at);
