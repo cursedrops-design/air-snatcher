@@ -1245,7 +1245,7 @@ if(route==="primary-admin/support-tickets"){
    const counts=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=? AND status='ACTIVE'").bind(user.id).first();
    if(campaignLimit!==null&&Number(counts?.total||0)>=campaignLimit)return json({error:"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:Number(counts?.total||0),plan:effectivePlan},409);
    if(taskRows.length&&taskLimit!==null){
-    const taskCount=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?").bind(user.id).first();
+    const taskCount=await db.prepare("SELECT (SELECT COUNT(*) FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?) + (SELECT COUNT(*) FROM reward_tasks rt INNER JOIN campaigns c ON c.id=rt.campaign_id WHERE c.owner_id=?) AS total").bind(user.id,user.id).first();
     if(Number(taskCount?.total||0)+taskRows.length>taskLimit)return json({error:"Copying these tasks would exceed your plan limit of "+taskLimit+" total tasks.",limit:taskLimit,used:Number(taskCount?.total||0),requested:taskRows.length,plan:effectivePlan},409);
    }
    const campaignUsage=await reserveFacilityUsage(db,user.id,"campaigns");
@@ -1362,7 +1362,7 @@ if(route==="primary-admin/support-tickets"){
     let taskLimit=null;
     try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured;}catch{}
     if(taskLimit!==null){
-     const totalTasks=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?").bind(user.id).first();
+     const totalTasks=await db.prepare("SELECT (SELECT COUNT(*) FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?) + (SELECT COUNT(*) FROM reward_tasks rt INNER JOIN campaigns c ON c.id=rt.campaign_id WHERE c.owner_id=?) AS total").bind(user.id,user.id).first();
      if((totalTasks?.total||0)>=taskLimit)return json({error:"You have reached your plan limit of "+taskLimit+" total tasks.",limit:taskLimit,used:totalTasks?.total||0,plan:effectivePlan},409);
     }
     const usageReservation=await reserveFacilityUsage(db,user.id,"tasks");
