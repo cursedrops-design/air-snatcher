@@ -16,7 +16,8 @@
    if(!payload||!Array.isArray(payload.schedules))throw new Error("Theme schedule response is invalid.");
    const today=todayLocal();
    const active=payload.schedules.filter(item=>isEnabled(item.enabled)&&/^\d{4}-\d{2}-\d{2}$/.test(String(item.start_date||""))&&/^\d{4}-\d{2}-\d{2}$/.test(String(item.end_date||""))&&String(item.start_date)<=today&&String(item.end_date)>=today).sort((a,b)=>String(b.start_date).localeCompare(String(a.start_date)))[0];
-   const key=active?(LEGACY[String(active.theme_key||"")]||String(active.theme_key||"")):"LUXURY_SILVER";
+   const configured=String(payload.active_theme_key||"AUTO");
+   const key=configured!=="AUTO"?configured:(active?(LEGACY[String(active.theme_key||"")]||String(active.theme_key||"")):"LUXURY_SILVER");
    const catalog=Array.isArray(window.AIR_SNATCHER_SEASONAL_THEMES)?window.AIR_SNATCHER_SEASONAL_THEMES:[];
    const theme=catalog.find(item=>item.key===key);
    body.dataset.userTheme=theme?theme.key:"LUXURY_SILVER";
