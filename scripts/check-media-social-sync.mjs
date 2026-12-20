@@ -22,7 +22,7 @@ must(accounts.includes("googleoauth2:\"youtube\"")&&accounts.includes("const bio
 must(accounts.includes("cache:\"no-store\"")&&accounts.includes("await render(d)"),"Social account status must be freshly fetched and rendered after OAuth return");
 must(socialApi.includes("WHEN 'google' THEN 'youtube'")&&socialApi.includes("'youtubeoauth'"),"Social status API must include legacy Google/YouTube provider keys");
 const temp=path.join(os.tmpdir(),"air-snatcher-media-social-check.mjs");
-for(const [file,source] of [["creator-feedback-page",feedback.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1]||""],["social-accounts-page",accounts.match(/<script type="module">([\\s\\S]*?)<\\/script>/)?.[1]||""]]){
+for(const [file,source] of [["creator-feedback-page",feedback.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1]||""],["social-accounts-page",accounts.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1]||""]]){
  try{if(!source)throw Error("module script missing");fs.writeFileSync(temp,source);execFileSync(process.execPath,["--check",temp],{stdio:"pipe"});}catch(e){fail.push(file+" JavaScript syntax: "+(e.stderr?.toString()||e.message));}
 }
 try{execFileSync(process.execPath,["--check",path.join(root,"functions/api/creator-feedback/[[route]].js")],{stdio:"pipe"});execFileSync(process.execPath,["--check",path.join(root,"functions/api/social-auth/[[route]].js")],{stdio:"pipe"});execFileSync(process.execPath,["--check",path.join(root,"functions/api/earn/[[route]].js")],{stdio:"pipe"});}catch(e){fail.push("Cloudflare function syntax: "+(e.stderr?.toString()||e.message))}
