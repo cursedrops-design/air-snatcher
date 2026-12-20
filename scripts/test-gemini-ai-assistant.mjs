@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+const source=(await import("node:fs")).readFileSync("functions/api/ai-assistant/[[route]].js","utf8");
+const {onRequest}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+class Statement{constructor(db,sql,args=[]){this.db=db;this.sql=sql;this.args=args}bind(...args){return new Statement(this.db,this.sql,args)}run(){const r=this.db.prepare(this.sql).run(...this.args);return {meta:{changes:Number(r.changes||0)}}}first(){return this.db.prepare(this.sql).get(...this.args)||null}}
+class D1{constructor(){this.sqlite=new DatabaseSync(":memory:");this.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT,status TEXT);INSERT INTO users VALUES ('user-1','USER','ACTIVE')")}prepare(sql){return new Statement(this.sqlite,sql)}}
+const db=new D1(),project="gemini-test",user={id:"user-1",email:"creator@example.test"};
+const payload=Buffer.from(JSON.stringify({aud:project,iss:"https://securetoken.google.com/"+project,sub:user.id})).toString("base64url"),token="h."+payload+".s";
+const originalFetch=globalThis.fetch;let providerMode="success",providerCalls=0,lastGeminiRequest=null;
+globalThis.fetch=async(url,options={})=>{
+ if(String(url).includes("identitytoolkit.googleapis.com"))return new Response(JSON.stringify({users:[{localId:user.id,email:user.email,emailVerified:true}]}),{status:200});
+ if(String(url).includes("generativelanguage.googleapis.com")){
+  providerCalls++;lastGeminiRequest={url:String(url),body:JSON.parse(options.body||"{}")};
+  if(providerMode==="quota")return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
+  return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon."}]}}],usageMetadata:{totalTokenCount:58}}),{status:200});
+ }
+ return originalFetch(url,options);
+};
+const baseEnv={AIR_SNATCHER_DB:db,FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"firebase-test",GEMINI_API_KEY:"gemini-test-secret",GEMINI_FREE_TIER_CONFIRMED:"true"};
+async function call(env,body={messages:[{role:"user",content:"kya karna he"}],page_context:{page:"Earn Center",section:"Create a task",content_mode:"marketplace",platform:"YouTube"}}){
+ const req=new Request("https://air-snatcher.test/api/ai-assistant/chat",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const res=await onRequest({request:req,env});return {status:res.status,data:await res.json()};
+}
+let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;console.log("PASS "+m)};
+try{
+ let r=await call({...baseEnv,GEMINI_API_KEY:undefined});
+ ok(r.status===503&&/fresh deployment/i.test(r.data.error),"missing Gemini key returns clear Cloudflare fresh-deployment guidance");
+ r=await call({...baseEnv,GEMINI_FREE_TIER_CONFIRMED:"false"});
+ ok(r.status===503&&/free-tier/i.test(r.data.error),"Gemini requests remain blocked until free-tier use is explicitly confirmed");
+ r=await call(baseEnv,{messages:[{role:"user",content:"kya karna he"}],page_context:{page:"Earn Center",section:"Create a task",content_mode:"marketplace",platform:"YouTube"}});
+ ok(r.status===200&&/Hinglish/.test(r.data.reply),"Gemini reply is returned to the client");
+ ok(providerCalls===1&&lastGeminiRequest.url.includes("models/gemini-2.5-flash:generateContent"),"backend calls Gemini 2.5 Flash directly");
+ ok(lastGeminiRequest.url.includes("key=gemini-test-secret")&&!JSON.stringify(r.data).includes("gemini-test-secret"),"Gemini API key is sent server-side and never returned in the response");
+ const system=lastGeminiRequest.body.systemInstruction.parts.map(p=>p.text).join(" ");
+ ok(system.includes("Section: Create a task")&&system.includes("marketplace")&&system.includes("YouTube")&&/Hinglish/.test(system),"Gemini receives selected section, creation mode, platform and Hinglish language instructions");
+ ok(lastGeminiRequest.body.contents[0].parts[0].text==="kya karna he","latest user message is included in Gemini contents");
+ ok(db.sqlite.prepare("SELECT neurons FROM ai_assistant_daily_usage").get().neurons===58,"Gemini token usage is tracked against the daily safety cap");
+ providerMode="quota";
+ r=await call(baseEnv);
+ ok(r.status===429&&r.data.paused===true,"Gemini quota response pauses requests until the next UTC reset");
+ const callsBefore=providerCalls;
+ r=await call(baseEnv);
+ ok(r.status===429&&providerCalls===callsBefore,"paused Gemini quota does not call the provider again");
+ console.log("Gemini AI Assistant tests passed: "+checks+" assertions.");
+}catch(e){console.error(e);process.exitCode=1}
+finally{globalThis.fetch=originalFetch;db.sqlite.close()}
