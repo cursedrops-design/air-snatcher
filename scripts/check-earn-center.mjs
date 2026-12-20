@@ -26,8 +26,6 @@ must(api.includes("earn_admin_notification_reads")&&api.includes("admin_read_at"
 must(api.includes('/(pause|resume)$/i')&&api.includes("Campaign status changed"),"Owner pause/resume campaign routes are missing");
 must(api.includes("AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND status IN (\'ACCEPTED\',\'SUBMITTED\'))")&&api.includes("AND EXISTS(SELECT 1 FROM earn_campaigns WHERE id=? AND status=\'OPEN\' AND owner_id<>?)"),"Campaign accept/close transitions must be guarded against concurrent state changes");
 must(api.includes("total_spent=total_spent+?")&&api.includes("c.status IN ('OPEN','PAUSED')"),"Payout spend accounting or accepted-work submission during pause is missing");
-must(api.includes("Choose a real calendar deadline"),"Campaign deadlines must reject impossible calendar dates");
-must(api.includes("Deadline must be today or a future date")&&page.includes("elements.deadline.min"),"Expired campaign deadlines must be rejected in the API and form");
 must(page.includes("Find tasks")&&page.includes("My Tasks")&&page.includes("Create a task")&&page.includes("My campaigns"),"Earn Center UI sections are incomplete");
 must(page.includes("Approve & pay")&&page.includes("Submit for review"),"Creator submit / advertiser review UI is missing");
 must(page.includes("data-decision=\"CHANGES_REQUESTED\"")&&page.includes("Reject submission")&&page.includes("creator slot is released"),"Request-changes and final-rejection actions must be distinct");
@@ -44,6 +42,8 @@ must(admin.includes("setInterval")&&admin.includes("window.addEventListener(\"fo
 must(admin.includes("#ecfdf5")&&admin.includes("#047857")&&page.includes('class="user-luxury-silver"'),"Earn Center must preserve Emerald Green Owner and Luxury Silver User role themes");
 must(page.includes('data-state="pause"')&&page.includes('data-state="resume"')&&page.includes("Existing accepted creators can still submit"),"Campaign pause/resume controls and accepted creator protection are missing");
 must(!/WATCH_TIME|PAID_VIEW|PAID_LIKE|PAID_FOLLOW|SUBSCRIBE_REWARD/i.test(api),"Disallowed paid metric manipulation task types found");
+must(!page.includes("name=\"deadline\"")&&!api.includes("deadline=txt(b.deadline"),"Earn Center task creation must be deadline-free");
+must(api.includes("\"Instagram\"")&&api.includes("\"Facebook\"")&&page.includes("<option>Instagram</option>")&&page.includes("<option>Facebook</option>"),"Earn Center must support Instagram and Facebook task filters and creation");
 const tmp=path.join(os.tmpdir(),"air-snatcher-earn-center-check.mjs");
 try{const m=[...page.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].map(x=>x[1]);must(m.length===1,"Earn Center page must contain exactly one module script");if(m[0]){fs.writeFileSync(tmp,m[0]);execFileSync(process.execPath,["--check",tmp],{stdio:"pipe"});}execFileSync(process.execPath,["--check",path.join(root,"functions/api/earn/[[route]].js")],{stdio:"pipe"});}catch(e){fail.push("Earn Center JavaScript syntax check failed: "+(e.stderr?.toString()||e.message));}finally{try{fs.unlinkSync(tmp)}catch{}}
 const ownerModule=admin.split('<script type="module">').slice(1).map(x=>x.split("</script>")[0]),ownerTmp=path.join(os.tmpdir(),"air-snatcher-earn-center-admin-check.mjs");
