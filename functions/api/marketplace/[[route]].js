@@ -84,6 +84,16 @@ export async function onRequest({request,env}){
    if(!owner)return json({error:"Primary Super Admin access is required."},403);
    await ensureSchema(db);
    await refreshPaymentCompliance(db);
+   if(route==="admin/health"&&request.method==="GET"){
+    try{
+     const probe={probe:"AIR-SNATCHER-PAYOUT-KEY-CHECK",created_at:new Date().toISOString()};
+     const encrypted=await encryptPayout(env,probe),restored=await decryptPayout(env,{payout_iv:encrypted.iv,payout_ciphertext:encrypted.ciphertext});
+     if(JSON.stringify(restored)!==JSON.stringify(probe))throw new Error("Encryption round-trip check failed.");
+     return json({database:"READY",schema:"READY",payout_encryption:"READY",algorithm:"AES-256-GCM",minimum_followers:2000,payment_sla_hours:48});
+    }catch(error){
+     return json({database:"READY",schema:"READY",payout_encryption:"NOT_READY",reason:/not configured/i.test(error.message)?"PAYOUT_ENCRYPTION_KEY is missing.":/invalid|decode|32 bytes/i.test(error.message)?"PAYOUT_ENCRYPTION_KEY must be valid Base64 for exactly 32 random bytes.":"Payout encryption self-test failed.",minimum_followers:2000,payment_sla_hours:48});
+    }
+   }
    if(route==="admin/audience-verifications"&&request.method==="GET"){
     const rows=await db.prepare("SELECT v.*,u.display_name,u.email FROM creator_audience_verifications v JOIN users u ON u.id=v.user_id ORDER BY CASE v.status WHEN 'PENDING' THEN 0 ELSE 1 END,v.updated_at DESC LIMIT 300").all();return json({verifications:rows.results||[]});
    }
