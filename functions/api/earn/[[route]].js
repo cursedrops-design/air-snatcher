@@ -49,7 +49,7 @@ async function schema(db){
  await ensureCampaignColumn("budget_on_hold","INTEGER NOT NULL DEFAULT 0");
  await ensureCampaignColumn("budget_refunded","INTEGER NOT NULL DEFAULT 0");
  await ensureCampaignColumn("lifecycle_status","TEXT NOT NULL DEFAULT ''");
- await ensureCampaignColumn("failure_reason","TEXT NOT NULL DEFAULT '");
+ await ensureCampaignColumn("failure_reason","TEXT NOT NULL DEFAULT ''");
  await db.prepare("UPDATE earn_campaigns SET budget_on_hold=CASE WHEN status IN ('OPEN','PAUSED') THEN MAX(0,budget_total-budget_spent-budget_refunded) ELSE 0 END,budget_refunded=CASE WHEN status='CLOSED' AND budget_refunded=0 THEN MAX(0,budget_total-budget_spent) ELSE budget_refunded END WHERE budget_on_hold=0 AND budget_refunded=0").run();
  await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
 }
