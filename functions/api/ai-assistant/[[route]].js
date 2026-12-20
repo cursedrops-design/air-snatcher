@@ -26,12 +26,12 @@ function wantsImage(text,mode){
  const s=String(text||"").toLowerCase().normalize("NFKD");
  const visual=/(image|img|picture|pic|photo|thumbnail|thumb|banner|poster|cover|visual|artwork|tasveer|फोटो|तस्वीर|थंबनेल)/i.test(s);
  const action=/(generate|genrate|generat|create|creat|make|design|banao|bana[o]?|banado|bana do|taiyar|tayyar|dikhao|dikha[o]?|chahiye|bana ke|create karo|generate karo|बनाओ|बना दो|बनाकर|तैयार करो)/i.test(s);
- return (visual&&action)||/(image|img|thumbnail|thumb|banner|poster|tasveer|thumbnails?)\\s*(please|plz|karo|banao|genrate|generate)/i.test(s);
+ return (visual&&action)||/(image|img|thumbnail|thumb|banner|poster|tasveer|thumbnails?)\s*(please|plz|karo|banao|genrate|generate)/i.test(s);
 }
 function fallbackImageIntent(text,mode){
  if(mode==="thumbnail")return "image";
  const s=String(text||"").toLowerCase();
- if(/campaign\\s*(pack|kit)|campaign\\s*(brief|plan)|complete\\s*campaign|campaign\\s*content/i.test(s))return "campaign_pack";
+ if(/campaign\s*(pack|kit)|campaign\s*(brief|plan)|complete\s*campaign|campaign\s*content/i.test(s))return "campaign_pack";
  return wantsImage(text,mode)?"image":"text";
 }
 function extractText(result){if(typeof result==="string")return result;if(typeof result?.response==="string")return result.response;if(Array.isArray(result?.content))return result.content.map(x=>x.text||"").join("\n");return""}
@@ -46,7 +46,7 @@ async function geminiClassify(env,system,messages){
  if(!env.GEMINI_API_KEY)throw Error("Gemini API key is missing. Add GEMINI_API_KEY in Cloudflare Pages Settings and trigger a fresh deployment.");
  if(env.GEMINI_FREE_TIER_CONFIRMED!=="true")throw Error("Gemini free-tier protection is not confirmed. Set GEMINI_FREE_TIER_CONFIRMED=true only after verifying the free tier.");
  const classifierRules="Return JSON only using this exact schema. intent must be text, image, or campaign_pack. Detect Hinglish, Hindi, typos, phonetic spellings and mixed-language requests. Choose image when the user asks to generate/create/make/design/draw an image, photo, picture, thumbnail, banner, poster, cover or visual, including phrases such as 'iska image genrate karo', 'thumbnail bana do', 'photo banao'. Choose campaign_pack when they ask for a complete campaign pack; include a suitable image_prompt too. Otherwise choose text. reply_text must answer in the user's language/script. image_prompt must be a detailed English visual prompt, 16:9, polished and creator-ready, no text/logos/watermarks unless requested. For text intent image_prompt must be empty.";
- const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+classifierRules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.35,maxOutputTokens:1000,responseMimeType:"application/json",responseSchema:{type:"OBJECT",properties:{intent:{type:"STRING",enum:["text","image","campaign_pack"]},reply_text:{type:"STRING"},image_prompt:{type:"STRING"}},required:["intent","reply_text","image_prompt"]}}}),signal:AbortSignal.timeout(25000)});
+ const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\n\n"+classifierRules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.35,maxOutputTokens:1000,responseMimeType:"application/json",responseSchema:{type:"OBJECT",properties:{intent:{type:"STRING",enum:["text","image","campaign_pack"]},reply_text:{type:"STRING"},image_prompt:{type:"STRING"}},required:["intent","reply_text","image_prompt"]}}}),signal:AbortSignal.timeout(25000)});
  const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data?.error?.message||"Gemini classifier unavailable"),{status:response.status});
  const raw=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();let parsed;try{parsed=JSON.parse(raw)}catch{throw Error("Gemini returned invalid structured output")}
  if(!["text","image","campaign_pack"].includes(parsed.intent)||typeof parsed.reply_text!=="string")throw Error("Gemini structured output was incomplete");
@@ -171,7 +171,7 @@ export async function onRequest({request,env}){
    if(intent==="image"||intent==="campaign_pack"||wantsImage(latest,mode)){
     const visualPrompt=String(result.image_prompt||"").trim()||("Create a polished, cinematic 16:9 YouTube thumbnail. Visual story: "+latest+". Strong focal subject, dramatic lighting, clear composition, no text, logos or watermark.");
     try{const generated=await generateFreeImage(env,db,day,visualPrompt);image=generated.image;imageEngine=generated.engine}
-    catch(error){imageError=error.message;result.reply+="\\n\\nImage generation could not complete: "+imageError;}
+    catch(error){imageError=error.message;result.reply+="\n\nImage generation could not complete: "+imageError;}
    }
    return json({reply:result.reply,engine:result.engine,intent,image_prompt:result.image_prompt||undefined,transcription:transcription||undefined,image:image||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,usage:{daily_requests_remaining:Math.max(0,USER_DAILY_REQUEST_CAP-Number(personal?.requests||0)-1),reset_at:reset}});
   }catch(e){if(e.status===429&&e.paused)await db.prepare("UPDATE ai_assistant_daily_usage SET paused_until=?,pause_reason=?,updated_at=CURRENT_TIMESTAMP WHERE day_utc=?").bind(reset,e.message,day).run();return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
