@@ -84,6 +84,9 @@ async function mockedWorkspace(browser,role){
   else if(path==="/api/marketplace/campaigns")data={campaigns:[{id:"e2e-campaign",title:"QA creator campaign",brand_name:"QA Brand",description:"A test campaign used to verify creator marketplace image rendering.",image_url:"https://invalid.example/missing-campaign-image.jpg",platforms:["YouTube"],deliverables:["One short video"],compensation_type:"GIFTED",compensation_amount:0,currency:"USD",slots:2,deadline:null,requirements:"",vip_only:0,status:"OPEN"}]};
   else if(path==="/api/link-preview")data={success:true,url:"https://www.youtube.com/watch?v=e2e12345678",title:"QA public video preview",description:"A simulated public post with image metadata.",site_name:"YouTube",platform:"youtube.com",image_url:base+"/assets/creator-campaign-hero.svg",preview_available:true};
   else if(path==="/api/marketplace/mine")data={campaigns:[],applications:[],plan_key:"FREE",plan_limits:{campaigns:1,creator_slots:2,applications_monthly:2},monthly_applications:0};
+  else if(path==="/api/marketplace/admin/health")data={database:"READY",schema:"READY",payout_encryption:"READY",algorithm:"AES-256-GCM",minimum_followers:2000,payment_sla_hours:48};
+  else if(path==="/api/marketplace/admin/audience-verifications")data={verifications:[]};
+  else if(path==="/api/marketplace/admin/payments")data={payments:[]};
   await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(data)});
  });
  const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.message));
@@ -118,6 +121,9 @@ async function mockedWorkspace(browser,role){
   await visit(p,"/earn-center-admin.html");await p.waitForFunction(()=>document.querySelector("h1")?.textContent?.includes("Earn Center Oversight"),null,{timeout:30000});
   check(await p.locator("#notifications").isVisible()&&await p.locator("#campaignCount").isVisible(),"Primary Owner Earn Center page renders global notification inbox and campaign metrics");
   check(await p.locator("#markAllRead").isVisible(),"Primary Owner can access the global notification read control");
+  await visit(p,"/marketplace-admin.html");await p.waitForFunction(()=>document.querySelector("h1")?.textContent?.includes("Campaign oversight"),null,{timeout:30000});
+  await p.waitForFunction(()=>document.querySelector("#systemHealth")?.textContent?.includes("Payout encryption: READY"),null,{timeout:20000});
+  check(await p.locator("#systemHealth").isVisible()&&await p.locator("#audienceQueue").isVisible()&&await p.locator("#paymentQueue").isVisible(),"Primary Owner marketplace workspace renders D1/encryption readiness, follower review and payment dispute queues");
   await p.setViewportSize({width:390,height:844});await wait(200);check(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Simulated Primary Owner workspace fits 390px viewport");
   await p.setViewportSize({width:1440,height:900});await visit(p,"/dashboard.html");await p.waitForURL(/primary-admin(?:\.html)?(?:$|[?#])/, {timeout:30000});check(new URL(p.url()).pathname.endsWith("/primary-admin")||new URL(p.url()).pathname.endsWith("/primary-admin.html"),"Primary Owner role is routed away from the ordinary User dashboard");
  }
