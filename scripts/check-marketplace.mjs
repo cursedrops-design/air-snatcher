@@ -75,4 +75,10 @@ for(const platform of ["YouTube","TikTok","Instagram","Facebook","Twitch","X","R
 }
 if(!page.includes('data-tab="discover"')||!page.includes('data-tab="applications"')||!page.includes('data-tab="brand"')||!page.includes('data-tab="create"'))throw new Error("Marketplace must expose all four workspace tabs.");
 
+const rewards=read("functions/api/rewards/[[route]].js"),onboarding=read("creator-onboarding.html"),publicCreator=read("creator.html");
+for(const token of ["function validCreatorProfileUrl(value)","CREATOR_AUTO_APPROVAL_NOTE","status='APPROVED'","VALUES (?,?,?,?,'APPROVED'","verification_status='VERIFIED'","CREATOR_VERIFICATION_AUTO_APPROVED","current?.status===\\"PENDING\\"&&validCreatorProfileUrl(current.proof_url)"])if(!rewards.includes(token))throw new Error("Creator Hub automatic approval is missing a required server-side control: "+token);
+if(!rewards.includes("if(!who.verified)return json({error:\\"Please verify your email address before accessing Creator Rewards."))throw new Error("Creator Hub automatic approval must still require a verified sign-in email.");
+if(!rewards.includes("Social account ownership is not independently certified by this link"))throw new Error("Automatic Creator Hub approval must clearly keep social ownership verification separate.");
+for(const token of ["AUTO-APPROVED","Unlock Creator Hub","Opening Creator Hub"])if(!onboarding.includes(token))throw new Error("Creator onboarding UI is missing automatic approval guidance: "+token);
+if(publicCreator.includes("VERIFIED CREATOR")||!publicCreator.includes("CREATOR HUB APPROVED"))throw new Error("Public creator portfolio must not label link-format approval as independently verified ownership.");
 console.log("Marketplace checks passed: API syntax, page modules, Firebase identity gate, creator application/submission workflow, owner moderation, navigation and separated social verification policy.");
