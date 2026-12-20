@@ -24,7 +24,7 @@ class D1Mock{
 }
 const db=new D1Mock();
 db.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT NOT NULL,display_name TEXT NOT NULL,status TEXT NOT NULL,role TEXT NOT NULL)");
-db.sqlite.exec("CREATE TABLE staff_role_assignments(user_id TEXT PRIMARY KEY)");
+db.sqlite.exec("CREATE TABLE staff_role_assignments(user_id TEXT PRIMARY KEY,permissions_json TEXT NOT NULL DEFAULT '[]',status TEXT NOT NULL DEFAULT 'ACTIVE')");
 db.sqlite.exec("CREATE TABLE primary_admins(user_id TEXT PRIMARY KEY,status TEXT NOT NULL)");
 const accounts={
  advertiser:{id:"advertiser",email:"advertiser@example.test",name:"Advertiser"},
@@ -35,7 +35,7 @@ const accounts={
  staff:{id:"staff",email:"staff@example.test",name:"Staff Member"}
 };
 for(const a of Object.values(accounts))db.sqlite.prepare("INSERT INTO users(id,email,display_name,status,role) VALUES (?,?,?,'ACTIVE','USER')").run(a.id,a.email,a.name);
-db.sqlite.prepare("INSERT INTO staff_role_assignments(user_id) VALUES (?)").run(accounts.staff.id);
+db.sqlite.prepare("INSERT INTO staff_role_assignments(user_id,permissions_json,status) VALUES (?,?,'ACTIVE')").run(accounts.staff.id,JSON.stringify(["earn.view"]));
 const project="earn-center-test";
 const tokenFor=a=>{
  const payload=Buffer.from(JSON.stringify({aud:project,iss:"https://securetoken.google.com/"+project,sub:a.id})).toString("base64url");
@@ -67,14 +67,27 @@ const ok=(condition,message)=>{assert.ok(condition,message);checks++;console.log
 try{
  let r=await call(accounts.advertiser,"mine");
  ok(r.status===200&&r.data.wallet.balance===10,"first Earn Center access grants the configured one-time 10-coin signup bonus");
- r=await call(accounts.advertiser,"campaigns","POST",{title:"Review our creator video",brand_name:"Test Brand",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Review the video structure, clarity, pacing and thumbnail. Submit a detailed written review with actionable improvements.",target_url:"https://example.com/video",reward_coins:2,slots:2});
+ r=await call(accounts.advertiser,"campaigns","POST",{title:"Review our creator video",brand_name:"Test Brand",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Review the video structure, clarity, pacing and thumbnail. Submit a detailed written review with actionable improvements.",target_url:"https://example.com/video",thumbnail_url:"https://img.youtube.com/vi/DvkGHodgWEA/hqdefault.jpg",reward_coins:2,slots:2});
  ok(r.status===201&&r.data.budget_held===4,"campaign creation atomically holds the full creator budget");
  ok(db.sqlite.prepare("SELECT balance,held_balance FROM coin_wallets WHERE user_id='advertiser'").get().balance===6&&db.sqlite.prepare("SELECT held_balance FROM coin_wallets WHERE user_id='advertiser'").get().held_balance===4,"escrow updates available and held wallet balances");
  const id1=r.data.campaign_id;
+ ok(db.sqlite.prepare("SELECT thumbnail_url FROM earn_campaigns WHERE id=?").get(id1).thumbnail_url==="https://img.youtube.com/vi/DvkGHodgWEA/hqdefault.jpg","campaign thumbnail URL is persisted in D1");
+ r=await call(accounts.advertiser,"campaigns");
+ ok(r.status===200&&r.data.campaigns.some(c=>c.id===id1),"campaign owner can also see their active task in Find tasks");
+ r=await call(accounts.advertiser,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CAMPAIGN_PUBLISHED"),"campaign owner receives a task-published notification");
+ r=await call(accounts.primary,"admin/overview");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CAMPAIGN_PUBLISHED"),"Primary Owner receives the task-published notification");
+ r=await call(accounts.staff,"admin/overview");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="CAMPAIGN_PUBLISHED"),"permission-enabled staff can view Earn Center notification cards");
+ r=await call(accounts.staff,"admin/notifications/read","POST",{all:true});
+ ok(r.status===200,"permission-enabled staff can mark Earn Center notifications read");
  r=await call(accounts.creator1,"campaigns");
  ok(r.status===200&&r.data.campaigns.length===1,"another user can discover the published earning task");
  r=await call(accounts.creator1,"campaigns/"+id1+"/accept","POST",{});
  ok(r.status===201&&r.data.status==="ACCEPTED","creator can accept an open campaign");
+ r=await call(accounts.creator1,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="TASK_ACCEPTED"),"creator receives an acceptance confirmation in their own notification inbox");
  const accepted=db.sqlite.prepare("SELECT id FROM earn_applications WHERE campaign_id=? AND creator_id='creator1'").get(id1);
  const aid1=accepted.id;
  r=await call(accounts.advertiser,"notifications");
@@ -85,6 +98,8 @@ try{
  ok(r.status===409,"paused campaign rejects new creator acceptances");
  r=await call(accounts.creator1,"applications/"+aid1+"/submit","POST",{proof_url:"https://example.com/proof-one",proof_note:"Completed the review and listed actionable improvements."});
  ok(r.status===200&&r.data.status==="SUBMITTED","already accepted creator can submit proof while campaign is paused");
+ r=await call(accounts.creator1,"notifications");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="PROOF_SUBMITTED_CONFIRMATION"),"creator receives a proof-submitted confirmation in their own notification inbox");
  r=await call(accounts.advertiser,"notifications");
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="PROOF_SUBMITTED"),"campaign owner receives a proof-submitted notification");
  r=await call(accounts.primary,"admin/overview");
