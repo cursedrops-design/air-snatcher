@@ -158,6 +158,16 @@ assert(earnApi.includes("notifyManagement(db,env")&&earnApi.includes("CAMPAIGN_P
 assert(earnApi.includes('includes("earn.view")')&&read("functions/api/[[route]].js").includes('"earn.view"')&&read("primary-admin.html").includes('value="earn.view"')&&read("admin.html").includes("staffEarnNotifications"),"Earn Center notifications must be permission-gated and visible in the staff workspace when the Primary Owner grants earn.view.");
 assert(read("earn-center-admin.html").includes("data-open-notice")&&read("earn-center-admin.html").includes("Open related item"),"Primary Owner Earn Center notifications must open their related campaign or creator submission.");
 
+const earnAdmin=read("earn-center-admin.html"),geminiApi=read("functions/api/ai-assistant/[[route]].js");
+assert(earnApi.includes("budget_on_hold")&&earnApi.includes("budget_refunded")&&earnApi.includes("lifecycle_status")&&earnApi.includes("earn_campaign_failures"),"Earn Center D1 must track held, refunded and FAILED campaign states without breaking the existing campaign table.");
+assert(earnApi.includes('route==="admin/campaign-refund"')&&earnApi.includes('route==="admin/user-refund"')&&earnApi.includes('route==="admin/campaign-action"')&&earnApi.includes("admin_refund_logs"),"Primary Owner refunds and campaign force actions must use authenticated atomic D1 endpoints with an audit log.");
+assert(earnApi.includes('route==="campaigns/"+')===false&&earnApi.includes('CAMPAIGN_CANCELLED')&&earnApi.includes("CAMPAIGN_REFUND_REQUESTED"),"User campaign cancellation and bug/refund requests must create user and management notifications.");
+assert(earnCenter.includes("data-cancel-refund")&&earnCenter.includes("data-refund-request")&&earnCenter.includes("campaign_failures"),"User My campaigns must show cancellation/refund and report options, including failed creation attempts.");
+assert(earnAdmin.includes("Manual User Coin Refund")&&earnAdmin.includes("data-manual-campaign-refund")&&earnAdmin.includes("Mark Failed & Refund")&&earnAdmin.includes("Force Close & Refund"),"Primary Owner oversight must expose per-campaign and direct user refund controls.");
+assert(geminiApi.includes("GEMINI_API_KEY")&&geminiApi.includes("gemini-2.5-flash:generateContent")&&geminiApi.includes("GEMINI_FREE_TIER_CONFIRMED")&&geminiApi.includes("systemInstruction")&&geminiApi.includes("Hinglish"),"AI Creator backend must call Gemini 2.5 Flash server-side with context, multilingual instructions and free-tier guards.");
+assert(aiWidget.includes("data-prompt=")&&aiWidget.includes("content_mode:")&&aiWidget.includes("platform:")&&aiWidget.includes("asAiNew"),"AI Creator quick actions, selected context and reset control must remain wired.");
+
+
 
 
 
