@@ -38,7 +38,7 @@ const main=document.querySelector("main,.owner-content,.shell,.max-w-7xl")||docu
 const header=main.querySelector("header");
 const title=header?.querySelector("h1")?.textContent?.trim()||document.title.split("|")[0].trim();
 const utility=document.createElement("div");utility.className="as-workspace-utility";
-const wallet=document.querySelector("#balance,#marketCoinBalance,#walletBalance,#coinBalance");
+const wallet=document.querySelector("#balance,#marketCoinBalance,#walletBalance,#coinBalance,#topBalance,#sideBalance,#statBalance");
 const badge=document.querySelector("#notificationBadge,#ownerRequestInboxBadge");
 utility.innerHTML='<strong class="as-utility-title"></strong><span class="as-utility-notifications">Notifications</span><span class="as-utility-wallet">Wallet · —</span><button class="as-utility-assistant" type="button">✦ AI Creator Assistant</button><a class="as-utility-profile" href="'+(owner?"/primary-admin.html":"/rewards.html")+'">'+(owner?"Owner profile":"Creator Hub / Profile")+'</a>';
 utility.querySelector(".as-utility-title").textContent=title;
