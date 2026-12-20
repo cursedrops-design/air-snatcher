@@ -213,12 +213,16 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
    const budget=reward*slots,cid=id(),wallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(who.id).first();
    if(Number(wallet?.balance||0)<budget)return failCreate("Not enough available AIR Coins. Campaign budget required: "+budget+" coins. No coins were deducted.",409);
    let result;try{result=await db.batch([
-    db.prepare("UPDATE coin_wallets SET balance=balance-?,held_balance=held_balance+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND balance>=?").bind(budget,budget,who.id,budget),
+    db.prepare("UPDATE coin_wallets SET balance=balance-?,held_balance=held_balance+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND balance>=? AND (?=0 OR (SELECT COUNT(*) FROM earn_campaigns WHERE owner_id=? AND status IN ('OPEN','PAUSED') AND COALESCE(lifecycle_status,'')<>'FAILED')<1)").bind(budget,budget,who.id,budget,free?1:0,who.id),
     db.prepare("INSERT INTO earn_campaigns(id,owner_id,title,brand_name,category,platform,brief,target_url,thumbnail_url,reward_coins,slots,budget_total,budget_on_hold,boost_to_top) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(cid,who.id,title,brand,category,platform,brief,target,thumbnail,reward,slots,budget,budget,boostToTop?1:0),
     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_ESCROW',?,?,?,? FROM coin_wallets WHERE user_id=? AND EXISTS(SELECT 1 FROM earn_campaigns WHERE id=?)").bind(id(),who.id,-budget,Number(wallet.balance)-budget,cid,"Earn Center campaign budget held · "+title,who.id,cid)
    ])}catch{return failCreate("Campaign publication failed during initial D1 verification. The wallet hold was rolled back; no coins were deducted.",500)}
    if(!(result[0]?.meta?.changes>0&&result[1]?.meta?.changes>0&&result[2]?.meta?.changes>0)){
-    const failureReason="Campaign failed its initial funding or D1 verification. The full budget was automatically returned.";
+    if(free&&!(result[0]?.meta?.changes>0)){
+      const latest=await db.prepare("SELECT COUNT(*) AS total FROM earn_campaigns WHERE owner_id=? AND status IN ('OPEN','PAUSED') AND COALESCE(lifecycle_status,'')<>'FAILED'").bind(who.id).first();
+      if(Number(latest?.total||0)>=1)return limitError("Free accounts can run 1 active task at a time. Upgrade to Premium for unlimited active tasks and higher creator slots.","active_tasks");
+     }
+     const failureReason="Campaign failed its initial funding or D1 verification. The full budget was automatically returned.";
     if(result[0]?.meta?.changes>0)await db.batch([
      db.prepare("UPDATE earn_campaigns SET status='CLOSED',lifecycle_status='FAILED',failure_reason=?,budget_refunded=budget_refunded+budget_on_hold,budget_on_hold=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(failureReason,cid),
      db.prepare("UPDATE coin_wallets SET balance=balance+?,held_balance=held_balance-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND held_balance>=? AND ?=1").bind(budget,budget,who.id,budget,1),
