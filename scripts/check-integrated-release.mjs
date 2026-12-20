@@ -44,6 +44,7 @@ const rewardsAdmin=read("rewards-admin.html");
 const primary=read("primary-admin.html");
 const creator=read("creator.html");
 const dashboard=read("dashboard.html");
+const aiWidget=read("ai-assistant-widget.js");
 assert(dashboard.includes('<script src="https://cdn.tailwindcss.com"></script>')&&dashboard.includes("<script>\n/* Workspace navigation: restore hash targets"),"Dashboard hash navigation must run in its own inline script, not inside the external Tailwind script tag.");
 const login=read("login.html");
 const onboarding=read("creator-onboarding.html");
@@ -142,6 +143,12 @@ assert(marketplaceApi.includes("applications_monthly")&&marketplaceApi.includes(
 assert(marketplacePage.includes("marketVipBadge")&&marketplacePage.includes("VIP · "), "Marketplace must display the user's active VIP plan badge.");
 assert(rewards.includes("vipCoinMultiplier")&&rewards.includes("awarded_coins"),"Verified reward payouts and roadmap rewards must apply the active VIP coin multiplier.");
 assert(feedback.includes("VIP multiplier applied")&&feedback.includes("coin_multiplier"),"Creator feedback coin rewards must apply the active VIP multiplier.");
+assert(marketplacePage.includes("cdn.tailwindcss.com")&&marketplacePage.includes("body>div.min-h-screen{display:flex")&&marketplacePage.includes("height:100vh")&&marketplacePage.includes("#campaignGrid"),"Marketplace must load dashboard utility styles and render a sticky, responsive sidebar with a visible campaign grid.");
+assert(aiWidget.includes("position:fixed;right:0")&&aiWidget.includes("translateX(105%)")&&aiWidget.includes("asAiPanel.as-open"),"AI Creator Assistant must open as a right-side drawer.");
+assert(connect.includes("function normalizeProvider")&&connect.includes("youtubeoauth")&&connect.includes("cache:\"no-store\"")&&connect.includes("history.replaceState"),"Social accounts must normalize provider aliases, fetch fresh D1 state and clean OAuth callback parameters.");
+assert(hub.includes("Post Feedback / Collab Request")&&!hub.includes("No A preview")&&!hub.includes("No B preview"),"Creator Feedback must have a visible request action and no static empty media placeholders.");
+assert(feedback.includes("id NOT LIKE 'thumb-test-%'")&&feedback.includes("creator_thumbnail_votes")&&feedback.includes("CREATOR_FEEDBACK_REWARD"),"Creator Feedback feed must use live requests and persistent unique votes/rewards, not seeded placeholder tests.");
+
 
 assert(dashboard.includes('data-edit-campaign="')&&dashboard.includes('data-delete-campaign="')&&dashboard.includes("function renderCampaignAnalytics()"),"Existing campaign management and analytics must remain intact.");
 assert(accountApi.includes("primary-admin/campaign-reports")&&accountApi.includes("CAMPAIGN_REPORT_REVIEWED"),"Primary Owner campaign report moderation must remain intact.");
