@@ -36,12 +36,20 @@ async function schema(db){
  "CREATE TABLE IF NOT EXISTS earn_campaign_failures (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT '',platform TEXT NOT NULL DEFAULT '',brief TEXT NOT NULL DEFAULT '',target_url TEXT NOT NULL DEFAULT '',requested_reward INTEGER NOT NULL DEFAULT 0,requested_slots INTEGER NOT NULL DEFAULT 0,requested_budget INTEGER NOT NULL DEFAULT 0,failure_reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'FAILED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
  ];
  for(const q of sql)await db.prepare(q).run();
- const campaignColumns=await db.prepare("PRAGMA table_info(earn_campaigns)").all();if(!(campaignColumns.results||[]).some(column=>column.name==="thumbnail_url"))await db.prepare("ALTER TABLE earn_campaigns ADD COLUMN thumbnail_url TEXT NOT NULL DEFAULT ''").run();
- const addCampaignColumn=async(name,definition)=>{if(!(campaignColumns.results||[]).some(column=>column.name===name))await db.prepare("ALTER TABLE earn_campaigns ADD COLUMN "+name+" "+definition).run()};
- await addCampaignColumn("budget_on_hold","INTEGER NOT NULL DEFAULT 0");
- await addCampaignColumn("budget_refunded","INTEGER NOT NULL DEFAULT 0");
- await addCampaignColumn("lifecycle_status","TEXT NOT NULL DEFAULT ''");
- await addCampaignColumn("failure_reason","TEXT NOT NULL DEFAULT ''");
+ const ensureCampaignColumn=async(name,definition)=>{
+  const current=await db.prepare("PRAGMA table_info(earn_campaigns)").all();
+  const columns=current.results||[];
+  if(!columns.some(column=>column.name===name)){
+   await db.prepare("ALTER TABLE earn_campaigns ADD COLUMN "+name+" "+definition).run();
+  }
+  const verified=await db.prepare("PRAGMA table_info(earn_campaigns)").all();
+  if(!(verified.results||[]).some(column=>column.name===name))throw new Error("Earn Center schema migration did not add "+name+".");
+ };
+ await ensureCampaignColumn("thumbnail_url","TEXT NOT NULL DEFAULT ''");
+ await ensureCampaignColumn("budget_on_hold","INTEGER NOT NULL DEFAULT 0");
+ await ensureCampaignColumn("budget_refunded","INTEGER NOT NULL DEFAULT 0");
+ await ensureCampaignColumn("lifecycle_status","TEXT NOT NULL DEFAULT ''");
+ await ensureCampaignColumn("failure_reason","TEXT NOT NULL DEFAULT '");
  await db.prepare("UPDATE earn_campaigns SET budget_on_hold=CASE WHEN status IN ('OPEN','PAUSED') THEN MAX(0,budget_total-budget_spent-budget_refunded) ELSE 0 END,budget_refunded=CASE WHEN status='CLOSED' AND budget_refunded=0 THEN MAX(0,budget_total-budget_spent) ELSE budget_refunded END WHERE budget_on_hold=0 AND budget_refunded=0").run();
  await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
 }
