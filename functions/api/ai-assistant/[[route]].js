@@ -24,10 +24,11 @@ const safeString=(v,n=100)=>String(v||"").slice(0,n);
 function wantsImage(text,mode){return mode==="thumbnail"||/\b(generate|create|make|design)\b.{0,45}\b(image|picture|thumbnail|banner|poster|cover|visual|artwork)\b|\b(image|thumbnail|banner|poster|cover)\b.{0,35}\b(generate|create|make|design)\b/i.test(text)}
 function extractText(result){if(typeof result==="string")return result;if(typeof result?.response==="string")return result.response;if(Array.isArray(result?.content))return result.content.map(x=>x.text||"").join("\n");return""}
 async function gemini(env,system,messages,maxTokens=700){
- if(!env.GEMINI_API_KEY||env.GEMINI_FREE_TIER_CONFIRMED!=="true")throw Error("GEMINI_FREE_NOT_CONFIRMED");
+ if(!env.GEMINI_API_KEY)throw Error("Gemini API key is missing. Add GEMINI_API_KEY in Cloudflare Pages Settings and trigger a fresh deployment.");
+ if(env.GEMINI_FREE_TIER_CONFIRMED!=="true")throw Error("Gemini free-tier protection is not confirmed. Set GEMINI_FREE_TIER_CONFIRMED=true only after verifying the free tier.");
  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.65,maxOutputTokens:maxTokens,topP:.9}}),signal:AbortSignal.timeout(22000)});
  const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data?.error?.message||"Gemini unavailable"),{status:response.status});
- const answer=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw Error("Gemini returned an empty response");return answer;
+ const answer=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw Error("Gemini returned an empty response");return {answer,neurons:Number(data?.usageMetadata?.totalTokenCount||0)};
 }
 async function reserveWorkers(db,day,kind){
  const cost={text:1800,whisper:1200,image:3500}[kind]||1800;
@@ -41,9 +42,9 @@ async function workersText(env,db,day,system,messages){
  const result=await env.AI.run(WORKERS_TEXT_MODEL,{prompt,max_tokens:700,temperature:.65});const answer=extractText(result).trim();if(!answer)throw Error("Workers AI returned an empty response");return answer;
 }
 async function assistantReply(env,db,day,system,messages){
- try{return{reply:await gemini(env,system,messages),engine:"Gemini AI"}}
+ try{const result=await gemini(env,system,messages);return{reply:result.answer,engine:"Gemini AI",neurons:result.neurons}}
  catch(geminiError){
-  if(geminiError.status===429||geminiError.status===401||geminiError.status===403){} 
+  if(geminiError.status===429){try{return{reply:await workersText(env,db,day,system,messages),engine:"Cloudflare Workers AI"}}catch{throw Object.assign(Error("Gemini free quota is exhausted and the free Workers AI fallback is unavailable. AI is paused until the next UTC reset; no paid fallback was used."),{status:429,paused:true})}} 
   try{return{reply:await workersText(env,db,day,system,messages),engine:"Cloudflare Workers AI"}}
   catch(workersError){throw Error("Both free AI engines are unavailable. No paid provider or Pollinations fallback was used. "+(workersError.message==="WORKERS_FREE_NOT_CONFIRMED"?"Confirm Workers AI Free Plan protection in deployment settings.":"Please retry after the provider quota resets."))}
  }
@@ -102,11 +103,12 @@ export async function onRequest({request,env}){
    const latest=messages.at(-1).content;
    if(wantsImage(latest,mode)){
     try{
-     const visualPrompt=await gemini(env,"Create one detailed English-only image-generation prompt for a polished, professional 16:9 creator marketing visual. No text, letters, logos or watermarks unless explicitly requested. Output only the visual prompt.",[{role:"user",content:latest}],220).catch(()=>latest+"; professional high-quality 16:9 creator marketing visual, clean composition, no text, no watermark.");
+     const visualResult=await gemini(env,"Create one detailed English-only image-generation prompt for a polished, professional 16:9 creator marketing visual. No text, letters, logos or watermarks unless explicitly requested. Output only the visual prompt.",[{role:"user",content:latest}],220);
+     const visualPrompt=visualResult.answer;
      image=await makeImage(env,db,day,visualPrompt);imageEngine="Cloudflare FLUX Schnell";
     }catch(e){image=null;imageEngine=null;}
    }
    return json({reply:result.reply,engine:result.engine,transcription:transcription||undefined,image:image||undefined,image_engine:imageEngine||undefined,usage:{daily_requests_remaining:Math.max(0,USER_DAILY_REQUEST_CAP-Number(personal?.requests||0)-1),reset_at:reset}});
-  }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable."},503)}
+  }catch(e){if(e.status===429&&e.paused)await db.prepare("UPDATE ai_assistant_daily_usage SET paused_until=?,pause_reason=?,updated_at=CURRENT_TIMESTAMP WHERE day_utc=?").bind(reset,e.message,day).run();return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
  }catch(e){return json({error:"AI Creator service error. Please try again later."},500)}
 }
