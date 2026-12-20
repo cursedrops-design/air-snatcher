@@ -232,9 +232,10 @@ export async function onRequest({request,env}){
   }
   const submissionCreate=route.match(/^applications\/([a-f0-9-]+)\/submissions$/i);
   if(submissionCreate&&request.method==="POST"){
-   const aid=submissionCreate[1],b=await request.json().catch(()=>({})),app=await db.prepare("SELECT a.*,c.status AS campaign_status FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+   const aid=submissionCreate[1],b=await request.json().catch(()=>({})),app=await db.prepare("SELECT a.*,c.status AS campaign_status,c.compensation_type FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
    if(!app||app.creator_id!==user.id)return json({error:"Accepted application not found in your account."},404);
    if(!["ACCEPTED","SHORTLISTED"].includes(app.status)||app.campaign_status==="CLOSED")return json({error:"Only shortlisted or accepted creators can submit campaign work."},409);
+   if(String(app.compensation_type||"").toUpperCase()==="PAID"){const payout=await db.prepare("SELECT application_id FROM marketplace_creator_payouts WHERE application_id=?").bind(aid).first();if(!payout)return json({error:"Save your encrypted payout details before submitting paid campaign work."},409);}
    const proof=text(b.proof_url,1000),screenshot=text(b.screenshot_url,1000),note=text(b.note,2000);if(!validHttps(proof)||!validHttps(screenshot))return json({error:"Both live post URL and screenshot proof URL must be valid HTTPS links."},400);
    const sid=id();const inserted=await db.prepare("INSERT INTO marketplace_submissions (id,application_id,creator_id,proof_url,screenshot_url,note) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM marketplace_submissions WHERE application_id=? AND status='PENDING')").bind(sid,aid,user.id,proof,screenshot,note,aid).run();
    if(!(inserted.meta?.changes>0))return json({error:"You already have a submission awaiting brand review. Wait for the brand response before submitting again."},409);
