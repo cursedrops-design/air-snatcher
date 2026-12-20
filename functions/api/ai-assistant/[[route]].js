@@ -21,7 +21,19 @@ async function ensureSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_user_usage (day_utc TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,requests INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day_utc,user_id))").run();
 }
 const safeString=(v,n=100)=>String(v||"").slice(0,n);
-function wantsImage(text,mode){return mode==="thumbnail"||/\b(generate|create|make|design)\b.{0,45}\b(image|picture|thumbnail|banner|poster|cover|visual|artwork)\b|\b(image|thumbnail|banner|poster|cover)\b.{0,35}\b(generate|create|make|design)\b/i.test(text)}
+function wantsImage(text,mode){
+ if(mode==="thumbnail")return true;
+ const s=String(text||"").toLowerCase().normalize("NFKD");
+ const visual=/(image|img|picture|pic|photo|thumbnail|thumb|banner|poster|cover|visual|artwork|tasveer|फोटो|तस्वीर|थंबनेल)/i.test(s);
+ const action=/(generate|genrate|generat|create|creat|make|design|banao|bana[o]?|banado|bana do|taiyar|tayyar|dikhao|dikha[o]?|chahiye|bana ke|create karo|generate karo|बनाओ|बना दो|बनाकर|तैयार करो)/i.test(s);
+ return (visual&&action)||/(image|img|thumbnail|thumb|banner|poster|tasveer|thumbnails?)\\s*(please|plz|karo|banao|genrate|generate)/i.test(s);
+}
+function fallbackImageIntent(text,mode){
+ if(mode==="thumbnail")return "image";
+ const s=String(text||"").toLowerCase();
+ if(/campaign\\s*(pack|kit)|campaign\\s*(brief|plan)|complete\\s*campaign|campaign\\s*content/i.test(s))return "campaign_pack";
+ return wantsImage(text,mode)?"image":"text";
+}
 function extractText(result){if(typeof result==="string")return result;if(typeof result?.response==="string")return result.response;if(Array.isArray(result?.content))return result.content.map(x=>x.text||"").join("\n");return""}
 async function gemini(env,system,messages,maxTokens=700){
  if(!env.GEMINI_API_KEY)throw Error("Gemini API key is missing. Add GEMINI_API_KEY in Cloudflare Pages Settings and trigger a fresh deployment.");
