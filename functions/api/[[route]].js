@@ -48,6 +48,10 @@ async function ensureVipMembershipSchema(db){
  await db.prepare("INSERT OR IGNORE INTO vip_payment_settings(id) VALUES (1)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS membership_requests (id TEXT PRIMARY KEY,user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,user_email TEXT NOT NULL,plan_key TEXT NOT NULL,plan_name TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>=0),currency TEXT NOT NULL DEFAULT 'INR',payment_method TEXT NOT NULL,utr_number TEXT NOT NULL DEFAULT '',billing_period TEXT NOT NULL DEFAULT 'MONTHLY',status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  try{await db.prepare("ALTER TABLE membership_requests ADD COLUMN billing_period TEXT NOT NULL DEFAULT 'MONTHLY'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+ try{await db.prepare("ALTER TABLE membership_requests ADD COLUMN review_note TEXT NOT NULL DEFAULT ''").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+ await db.prepare("CREATE TABLE IF NOT EXISTS membership_payment_attempts (id TEXT PRIMARY KEY,request_id TEXT NOT NULL REFERENCES membership_requests(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,attempt_no INTEGER NOT NULL,plan_key TEXT NOT NULL DEFAULT '',plan_name TEXT NOT NULL DEFAULT '',amount INTEGER NOT NULL DEFAULT 0,currency TEXT NOT NULL DEFAULT 'INR',payment_method TEXT NOT NULL DEFAULT '',reference TEXT NOT NULL DEFAULT '',receipt_mime TEXT,receipt_size INTEGER NOT NULL DEFAULT 0,receipt_data TEXT,status TEXT NOT NULL DEFAULT 'pending',review_note TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(request_id,attempt_no))").run();
+ for(const [column,definition] of [["plan_key","TEXT NOT NULL DEFAULT ''"],["plan_name","TEXT NOT NULL DEFAULT ''"],["amount","INTEGER NOT NULL DEFAULT 0"],["currency","TEXT NOT NULL DEFAULT 'INR'"],["payment_method","TEXT NOT NULL DEFAULT ''"],["status","TEXT NOT NULL DEFAULT 'pending'"],["review_note","TEXT NOT NULL DEFAULT ''"]]){try{await db.prepare("ALTER TABLE membership_payment_attempts ADD COLUMN "+column+" "+definition).run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}}
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_payment_attempts_user ON membership_payment_attempts(user_id,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_requests_status_created ON membership_requests(status,created_at DESC)").run();
  const defaults={
   FREE:{campaigns:1,creator_slots:2,applications_monthly:2,coin_multiplier:1,tasks:2,connected_social_accounts:2},
@@ -300,7 +304,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  return json({schedules:schedules.results||[]});
  }
  
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/request-inbox","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -308,7 +312,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   try{await db.prepare("ALTER TABLE users ADD COLUMN plan_expires_at TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
   await ensureUsageProtectionSchema(db);
   await ensureCampaignExtrasSchema(db);
-  if(["membership-enquiries","membership-payment-settings","primary-admin/membership-enquiries","primary-admin/entitlement","primary-admin/payment-settings"].includes(route)){await ensureMembershipEnquirySchema(db);await ensureMembershipBillingSchema(db);await ensureVipMembershipSchema(db);}
+  if(["membership-enquiries","membership-payment-settings","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/entitlement","primary-admin/payment-settings"].includes(route)){await ensureMembershipEnquirySchema(db);await ensureMembershipBillingSchema(db);await ensureVipMembershipSchema(db);}
   if(route==="bootstrap"||route==="profile")await ensureProfileSchema(db);
   // Provision a D1 profile for every verified Firebase session, including
   // users who sign in before the signup bootstrap request has completed.
@@ -375,32 +379,49 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   }
   if(route==="membership-enquiries"&&request.method==="GET"){
    const [requestRow,entitlement]=await Promise.all([
-    db.prepare("SELECT id,plan_key,plan_name,amount,currency,payment_method,utr_number,billing_period,status,created_at,updated_at FROM membership_requests WHERE user_id=?").bind(user.id).first(),
+    db.prepare("SELECT id,plan_key,plan_name,amount,currency,payment_method,utr_number,billing_period,status,review_note,created_at,updated_at FROM membership_requests WHERE user_id=?").bind(user.id).first(),
     db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at,p.display_name,p.limits_json FROM user_entitlements e LEFT JOIN plan_catalog p ON p.plan_key=e.plan_key WHERE e.user_id=? AND e.status='ACTIVE' AND e.starts_at<=CURRENT_TIMESTAMP AND (e.expires_at IS NULL OR datetime(e.expires_at)>CURRENT_TIMESTAMP)").bind(user.id).first()
    ]);
-   return json({request:requestRow||null,active_plan:entitlement||null});
+   const attempts=requestRow?(await db.prepare("SELECT id,attempt_no,plan_key,plan_name,amount,currency,payment_method,reference,receipt_mime,receipt_size,status,review_note,created_at FROM membership_payment_attempts WHERE request_id=? ORDER BY attempt_no DESC LIMIT 20").bind(requestRow.id).all()).results||[]:[];
+   return json({request:requestRow?{...requestRow,attempts}:null,active_plan:entitlement||null});
   }
   if(route==="membership-enquiries"&&request.method==="POST"){
-   if(user.role!=="USER")return json({error:"Only standard User accounts can request a membership."},403);
+   if(user.role!=="USER")return json({error:"Premium membership checkout is available to standard User workspaces (Brand and Creator accounts)."},403);
    const body=await request.json().catch(()=>null),planKey=String(body?.plan_key||"").trim().toUpperCase();
    const plans={PREMIUM:{name:"Growth · Premium",amount:5499,billing_period:"MONTHLY",methods:["UPI_QR","UPI_ID","NEFT_IMPS"]},PREMIUM_PLUS:{name:"Advanced · Premium Plus",amount:25799,billing_period:"MONTHLY",methods:["UPI_QR","UPI_ID","NEFT_IMPS"]},ULTIMATE_PREMIUM:{name:"Pro · Ultimate Premium",amount:139999,billing_period:"YEARLY",methods:["BANK_TRANSFER"]},ULTRA_ULTIMATE_PREMIUM:{name:"Elite · Ultra Ultimate Premium",amount:349999,billing_period:"YEARLY",methods:["BANK_TRANSFER"]},PREMIUM_PLUS_PLUS:{name:"Signature · Premium Plus Plus",amount:70000000,billing_period:"YEARLY",methods:["OFFICIAL_WIRE_OWNER"]}};
    const plan=plans[planKey];if(!plan)return json({error:"Choose a valid paid membership plan."},400);
-   const paymentMethod=String(body?.payment_method||"").trim().toUpperCase(),reference=String(body?.payment_reference||"").trim();
+   const paymentMethod=String(body?.payment_method||"").trim().toUpperCase(),reference=String(body?.payment_reference||"").trim(),receiptData=String(body?.receipt_data||"");
    if(!plan.methods.includes(paymentMethod))return json({error:"This payment method is not permitted for the selected membership tier."},400);
-   if(["PREMIUM","PREMIUM_PLUS"].includes(planKey)&&paymentMethod!=="OFFICIAL_WIRE_OWNER"&&!/^\d{12}$/.test(reference))return json({error:"Enter the 12-digit UTR for this payment."},400);
+   if(["PREMIUM","PREMIUM_PLUS"].includes(planKey)&&! /^[0-9]{12}$/.test(reference))return json({error:"Enter the 12-digit UTR for this payment."},400);
    if(["ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM"].includes(planKey)&&!/^[A-Za-z0-9]{12,22}$/.test(reference))return json({error:"Enter a valid 12–22 character bank / RTGS reference."},400);
    if(planKey==="PREMIUM_PLUS_PLUS"&&reference&&!/^[A-Za-z0-9]{12,22}$/.test(reference))return json({error:"If supplied, the wire reference must contain 12–22 letters or numbers."},400);
+   let receiptMime=null,receiptSize=0;
+   if(receiptData){
+    const comma=receiptData.indexOf(","),header=comma>0?receiptData.slice(0,comma):"",payload=comma>0?receiptData.slice(comma+1):"";
+    const mime=header==="data:image/jpeg;base64"?"image/jpeg":header==="data:image/png;base64"?"image/png":header==="data:image/webp;base64"?"image/webp":"";
+    if(!mime||payload.length>960000||!/^[A-Za-z0-9+/]+={0,2}$/.test(payload))return json({error:"Upload a JPEG, PNG or WebP receipt image up to 700 KB."},400);
+    receiptMime=mime;receiptSize=Math.floor(payload.length*3/4);
+   }
+   if(paymentMethod!=="OFFICIAL_WIRE_OWNER"&&!receiptData)return json({error:"Upload your payment receipt screenshot to submit this payment for verification."},400);
    const settings=await db.prepare("SELECT upi_id,upi_qr_url,account_holder_name,bank_name,account_number,ifsc_code,swift_code FROM vip_payment_settings WHERE id=1").first();
    if(paymentMethod==="UPI_ID"&&!String(settings?.upi_id||"").trim())return json({error:"UPI ID is not configured yet. Please contact the Primary Owner."},409);
    if(paymentMethod==="UPI_QR"&&!String(settings?.upi_qr_url||"").trim())return json({error:"UPI QR image is not configured yet. Please choose UPI ID or contact the Primary Owner."},409);
-   if(["NEFT_IMPS","BANK_TRANSFER"].includes(paymentMethod)&&(!settings?.account_holder_name||!settings?.bank_name||!settings?.account_number||!settings?.ifsc_code||!settings?.swift_code))return json({error:"Bank receiving details are incomplete. Please contact the Primary Owner before paying."},409);
-   const existing=await db.prepare("SELECT id FROM membership_requests WHERE user_id=?").bind(user.id).first();
-   if(existing)return json({error:"A VIP membership request already exists for this account. Contact the Primary Owner if you need to change it."},409);
-   await db.prepare("INSERT OR IGNORE INTO membership_enquiry_user_locks(user_id) VALUES (?)").bind(user.id).run();
-   const id=crypto.randomUUID();
-   await db.prepare("INSERT INTO membership_requests(id,user_id,user_email,plan_key,plan_name,amount,currency,payment_method,utr_number,billing_period,status) VALUES (?,?,?,?,?,?,'INR',?,?,?,'pending')").bind(id,user.id,user.email,planKey,plan.name,plan.amount,paymentMethod,reference,plan.billing_period).run();
-   await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"VIP_MEMBERSHIP_REQUEST_SUBMITTED","MEMBERSHIP_REQUEST",id,JSON.stringify({plan_key:planKey,amount:plan.amount,payment_method:paymentMethod,has_reference:!!reference})).run();
-   return json({success:true,request:{id,plan_key:planKey,plan_name:plan.name,amount:plan.amount,currency:"INR",payment_method:paymentMethod,utr_number:reference,status:"pending"}},201);
+   if(["NEFT_IMPS","BANK_TRANSFER","OFFICIAL_WIRE_OWNER"].includes(paymentMethod)&&(!settings?.account_holder_name||!settings?.bank_name||!settings?.account_number||!settings?.ifsc_code||!settings?.swift_code))return json({error:"Bank receiving details are incomplete. Please contact the Primary Owner before paying."},409);
+   const existing=await db.prepare("SELECT id,status FROM membership_requests WHERE user_id=?").bind(user.id).first();
+   const id=existing?.id||crypto.randomUUID();
+   if(existing){
+    if(existing.status==="approved")return json({error:"This account already has an approved premium request. Contact the Primary Owner for renewal."},409);
+    const latest=await db.prepare("SELECT receipt_data FROM membership_payment_attempts WHERE request_id=? ORDER BY attempt_no DESC LIMIT 1").bind(id).first();
+    if(existing.status==="pending"&&(latest?.receipt_data||!receiptData))return json({error:"A payment request is already pending. Wait for Owner review, or upload proof if your pending request has no receipt."},409);
+    await db.prepare("UPDATE membership_requests SET user_email=?,plan_key=?,plan_name=?,amount=?,currency='INR',payment_method=?,utr_number=?,billing_period=?,status='pending',review_note='',reviewed_by=NULL,reviewed_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.email,planKey,plan.name,plan.amount,paymentMethod,reference,plan.billing_period,id).run();
+   }else{
+    await db.prepare("INSERT OR IGNORE INTO membership_enquiry_user_locks(user_id) VALUES (?)").bind(user.id).run();
+    await db.prepare("INSERT INTO membership_requests(id,user_id,user_email,plan_key,plan_name,amount,currency,payment_method,utr_number,billing_period,status) VALUES (?,?,?,?,?,?,'INR',?,?,?,'pending')").bind(id,user.id,user.email,planKey,plan.name,plan.amount,paymentMethod,reference,plan.billing_period).run();
+   }
+   const attempt=await db.prepare("SELECT COALESCE(MAX(attempt_no),0)+1 AS next FROM membership_payment_attempts WHERE request_id=?").bind(id).first();
+   await db.prepare("INSERT INTO membership_payment_attempts(id,request_id,user_id,attempt_no,plan_key,plan_name,amount,currency,payment_method,reference,receipt_mime,receipt_size,receipt_data) VALUES (?,?,?,?,?,?,?,'INR',?,?,?,?,?)").bind(crypto.randomUUID(),id,user.id,Number(attempt?.next||1),planKey,plan.name,plan.amount,paymentMethod,reference,receiptMime,receiptSize,receiptData||null).run();
+   await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"VIP_MEMBERSHIP_PAYMENT_SUBMITTED","MEMBERSHIP_REQUEST",id,JSON.stringify({plan_key:planKey,amount:plan.amount,payment_method:paymentMethod,has_reference:!!reference,has_receipt:!!receiptData,attempt_no:Number(attempt?.next||1)})).run();
+   return json({success:true,request:{id,plan_key:planKey,plan_name:plan.name,amount:plan.amount,currency:"INR",payment_method:paymentMethod,utr_number:reference,status:"pending",has_receipt:!!receiptData}},existing?200:201);
   }
   if(route==="account-closure"){
    if(user.role!=="USER")return json({error:"Account closure requests are available to standard User accounts only."},403);
@@ -850,14 +871,22 @@ if(route==="primary-admin/support-tickets"){
     summary.account_attempts=delivery.attempts;summary.published_accounts=delivery.published;summary.failed_accounts=delivery.failed;summary.account_success_rate=delivery.attempts?Math.round(delivery.published/delivery.attempts*100):0;
     return json({schedules,summary,delivery_by_provider:deliveryRows.results||[]});
    }
-   if(route==="primary-admin/membership-enquiries"){
+   if(route==="primary-admin/membership-receipt"&&request.method==="GET"){
+   if(!ownerAccess)return json({error:"Payment receipt access is reserved for the Primary Super Admin."},403);
+   const attemptId=String(url.searchParams.get("id")||"").trim();
+   if(!/^[a-f0-9-]{36}$/i.test(attemptId))return json({error:"Choose a valid payment receipt."},400);
+   const receipt=await db.prepare("SELECT a.id,a.receipt_mime,a.receipt_data,a.receipt_size,a.created_at,r.user_email,r.plan_name FROM membership_payment_attempts a JOIN membership_requests r ON r.id=a.request_id WHERE a.id=?").bind(attemptId).first();
+   if(!receipt||!receipt.receipt_data||!["image/jpeg","image/png","image/webp"].includes(receipt.receipt_mime))return json({error:"Receipt image is not available for this payment attempt."},404);
+   return json({receipt:{id:receipt.id,mime:receipt.receipt_mime,data:receipt.receipt_data,size:receipt.receipt_size,created_at:receipt.created_at,user_email:receipt.user_email,plan_name:receipt.plan_name}});
+  }
+  if(route==="primary-admin/membership-enquiries"){
     if(!ownerAccess)return json({error:"Membership enquiries are reserved for the Primary Super Admin."},403);
     if(request.method==="GET"){
      const status=String(url.searchParams.get("status")||"").toLowerCase(),search=String(url.searchParams.get("q")||"").trim().slice(0,120),where=[],values=[];
      if(["pending","approved","rejected"].includes(status)){where.push("r.status=?");values.push(status);}
      if(search){where.push("(r.user_email LIKE ? OR r.plan_name LIKE ? OR r.plan_key LIKE ? OR r.id LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term);}
      const clause=where.length?" WHERE "+where.join(" AND "):"";
-     const rows=await db.prepare("SELECT r.id,r.user_id,r.user_email,r.plan_key,r.plan_name,r.amount,r.currency,r.payment_method,r.utr_number,r.billing_period,r.status,r.created_at,r.reviewed_at,u.display_name,0 AS legacy FROM membership_requests r JOIN users u ON u.id=r.user_id"+clause+" ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 200").bind(...values).all();
+     const rows=await db.prepare("SELECT r.id,r.user_id,r.user_email,r.plan_key,r.plan_name,r.amount,r.currency,r.payment_method,r.utr_number,r.billing_period,r.status,r.review_note,r.created_at,r.reviewed_at,u.display_name,a.id AS payment_attempt_id,a.attempt_no,a.receipt_mime,a.receipt_size,a.reference AS latest_reference,0 AS legacy FROM membership_requests r JOIN users u ON u.id=r.user_id LEFT JOIN membership_payment_attempts a ON a.request_id=r.id AND a.attempt_no=(SELECT MAX(a2.attempt_no) FROM membership_payment_attempts a2 WHERE a2.request_id=r.id)"+clause+" ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 200").bind(...values).all();
      const legacyWhere=[],legacyValues=[];
      if(["pending","approved","rejected"].includes(status)){legacyWhere.push("CASE m.status WHEN 'NEW' THEN 'pending' WHEN 'CONTACTED' THEN 'pending' WHEN 'APPROVED' THEN 'approved' ELSE 'rejected' END=?");legacyValues.push(status);}
      if(search){legacyWhere.push("(u.email LIKE ? OR m.plan_key LIKE ? OR m.id LIKE ?)");const term="%"+search+"%";legacyValues.push(term,term,term);}
@@ -879,9 +908,12 @@ if(route==="primary-admin/support-tickets"){
      const existing=await db.prepare("SELECT id,user_id,user_email,plan_key,plan_name,amount,payment_method,utr_number,status FROM membership_requests WHERE id=?").bind(id).first();
      if(!existing)return json({error:"VIP membership request not found."},404);
      if(existing.status!=="pending")return json({error:"This VIP request has already been reviewed."},409);
+     const latestProof=await db.prepare("SELECT receipt_data FROM membership_payment_attempts WHERE request_id=? ORDER BY attempt_no DESC LIMIT 1").bind(id).first();
+     if(action==="approve"&&!latestProof?.receipt_data)return json({error:"Payment receipt proof is missing. Ask the applicant to upload a receipt before activating the plan."},409);
      if(action==="reject"){
-      const result=await db.prepare("UPDATE membership_requests SET status='rejected',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(user.id,id).run();
+      const result=await db.prepare("UPDATE membership_requests SET status='rejected',review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(String(b?.review_note||"").trim().slice(0,1000),user.id,id).run();
       if(!(result.meta?.changes>0))return json({error:"This request was already processed. Refresh the list."},409);
+      await db.prepare("UPDATE membership_payment_attempts SET status='rejected',review_note=? WHERE request_id=? AND attempt_no=(SELECT MAX(attempt_no) FROM membership_payment_attempts WHERE request_id=?)").bind(String(b?.review_note||"").trim().slice(0,1000),id,id).run();
       await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"VIP_MEMBERSHIP_REQUEST_REJECTED","MEMBERSHIP_REQUEST",id,JSON.stringify({user_id:existing.user_id,plan_key:existing.plan_key})).run();
       return json({success:true,id,status:"rejected"});
      }
@@ -893,7 +925,8 @@ if(route==="primary-admin/support-tickets"){
       db.prepare("INSERT OR IGNORE INTO user_entitlements(user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP)").bind(existing.user_id,existing.plan_key,expiresAt),
       db.prepare("UPDATE user_entitlements SET plan_key=?,status='ACTIVE',starts_at=CURRENT_TIMESTAMP,expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(existing.plan_key,expiresAt,existing.user_id),
       db.prepare("UPDATE users SET plan_key=?,plan_tier=?,plan_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(existing.plan_key,existing.plan_key,expiresAt,existing.user_id),
-      db.prepare("UPDATE membership_requests SET status='approved',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(user.id,id),
+      db.prepare("UPDATE membership_requests SET status='approved',review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(String(b?.review_note||"").trim().slice(0,1000),user.id,id),
+      db.prepare("UPDATE membership_payment_attempts SET status='approved',review_note=? WHERE request_id=? AND attempt_no=(SELECT MAX(attempt_no) FROM membership_payment_attempts WHERE request_id=?)").bind(String(b?.review_note||"").trim().slice(0,1000),id,id),
       db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"VIP_MEMBERSHIP_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({request_id:id,plan_key:existing.plan_key,amount:existing.amount,payment_method:existing.payment_method,coin_multiplier:multiplier,expires_at:expiresAt})),
       db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),existing.user_id,"VIP_MEMBERSHIP_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({request_id:id,plan_key:existing.plan_key,plan_name:existing.plan_name,expires_at:expiresAt}))
      ]);
