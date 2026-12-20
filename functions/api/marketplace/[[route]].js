@@ -151,7 +151,7 @@ export async function onRequest({request,env}){
     db.prepare("SELECT a.*,c.title,c.brand_name,c.status AS campaign_status,c.compensation_type,c.compensation_amount,c.currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.creator_id=? ORDER BY a.created_at DESC LIMIT 100").bind(user.id).all(),
     db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE creator_id=? AND created_at>=datetime('now','-30 days')").bind(user.id).first()
    ]);
-   return json({campaigns:(owned.results||[]).map(safeCampaign),applications:applications.results||[],plan_key:user.plan_key||"FREE",plan_limits:planLimits,monthly_applications:Number(monthly?.n||0)});
+   return json({campaigns:(owned.results||[]).map(safeCampaign),applications:applications.results||[],plan_key:user.plan_key||"FREE",plan_limits:planLimits,monthly_applications:Number(monthly?.n||0),brand_compliance:await db.prepare("SELECT status,reason,updated_at FROM marketplace_brand_compliance WHERE brand_id=?").bind(user.id).first()});
   }
   if(route==="campaigns"&&request.method==="POST"){
    const b=await request.json().catch(()=>null);if(!b||typeof b!=="object")return json({error:"A valid campaign form is required."},400);
