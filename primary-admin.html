@@ -462,6 +462,7 @@ async function loadOwnerRequestInbox(){
  }catch(e){$("ownerRequestInboxNotice").textContent=e.message;box.innerHTML='<p class="text-sm text-rose-700">Request inbox could not load. Use Refresh to retry.</p>'}
 }
 $("ownerRequestInboxRefresh")?.addEventListener("click",loadOwnerRequestInbox);
+setInterval(()=>{if(!document.hidden&&$("ownerRequestInboxSection"))loadOwnerRequestInbox()},30000);
 async function loadMembershipEnquiries(){
  const params=new URLSearchParams({q:$("membershipEnquirySearch").value.trim(),status:$("membershipEnquiryStatus").value});$("membershipEnquiryNotice").textContent="Loading membership enquiries…";
  try{const d=await api("primary-admin/membership-enquiries?"+params.toString());membershipEnquiries=d.enquiries||[];renderMembershipEnquiries(d.summary||{},d.milestone||{});$("membershipEnquiryNotice").textContent=(d.milestone?.unique_applicants||0)+" unique users have submitted a premium request."}
