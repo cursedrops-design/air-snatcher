@@ -6,6 +6,8 @@ on:
     paths:
       - "functions/**/*.js"
       - "*.html"
+      - "workspace-shell.js"
+      - "air-snatcher-unified.css"
       - "schema.sql"
       - "README.md"
       - "scripts/**/*.mjs"
