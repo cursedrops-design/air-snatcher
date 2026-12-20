@@ -59,7 +59,7 @@ for(const route of userWorkspaceRoutes)assert(dashboard.includes(route+":[")||da
 const ownerRoutes=[...primary.matchAll(/<a class="owner-nav" href="#([^"]+)"/g)].map(m=>m[1]);
 assert(ownerRoutes.length===18&&new Set(ownerRoutes).size===18,"Primary Owner workspace must expose 18 unique section routes.");
 for(const route of ownerRoutes)assert(primary.includes('id="'+route+'"')&&primary.includes(route+':"'),"Primary Owner route must map to a dedicated section: "+route);
-assert(primary.includes("primary-admin/request-inbox")&&primary.includes("function loadOwnerRequestInbox")&&primary.includes("requestInboxSection:\"requests\"")&&primary.includes("ownerRequestInboxBadge")&&staffAdmin.includes("requests.view")&&staffAdmin.includes("function loadStaffRequestInbox"),"Owner and permission-enabled staff workspaces must expose the connected pending request inbox.");
+assert(primary.includes("primary-admin/request-inbox")&&primary.includes("function loadOwnerRequestInbox")&&primary.includes("requestInboxSection:\"requests\"")&&primary.includes("ownerRequestInboxBadge")&&read("admin.html").includes("requests.view")&&read("admin.html").includes("function loadStaffRequestInbox"),"Owner and permission-enabled staff workspaces must expose the connected pending request inbox.");
 
 
 assert(social.includes('const PROVIDERS=["youtube","bluesky","mastodon"]'),"OAuth provider allowlist must exclude retired Meta and Twitch integrations.");
