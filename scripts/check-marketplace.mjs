@@ -20,6 +20,7 @@ for(const file of ["marketplace.html","marketplace-admin.html"]){
   }
 }
 const api=read("functions/api/marketplace/[[route]].js");
+const marketplacePage=read("marketplace.html");
 const ownerPage=read("marketplace-admin.html");
 if(!api.includes("WHERE NOT EXISTS (SELECT 1 FROM marketplace_submissions WHERE application_id=? AND status='PENDING')")||!api.includes("You already have a submission awaiting brand review."))throw new Error("Creators must have only one pending proof submission per application, with resubmission allowed after review.");
 
@@ -46,7 +47,7 @@ if(!api.includes("PAYOUT_ENCRYPTION_KEY")||!api.includes('name:"AES-GCM"')||!api
 if(!api.includes('route==="admin/health"')||!api.includes("Payout encryption self-test failed")||!ownerPage.includes("/api/marketplace/admin/health")||!ownerPage.includes("systemHealth"))throw new Error("Primary Owner marketplace workspace must verify D1 and payout encryption readiness without exposing secrets.");
 if(!api.includes("minimum_followers:2000")||!api.includes("verified_count||0)>=2000")||!api.includes("admin/audience-verifications")||!ownerPage.includes("audienceQueue"))throw new Error("Free creator marketplace access must require Primary Owner approval of 2,000+ followers/subscribers.");
 if(!api.includes("datetime('now','+48 hours')")||!api.includes("due_at<=datetime('now')")||!api.includes("RESTRICTED_OVERDUE")||!api.includes("RESTRICTED_DISPUTE"))throw new Error("Paid creator proof approval must start a 48-hour SLA and restrict brands with overdue or disputed payments.");
-if(!page.includes("routing_number")||!page.includes("sort_code")||!page.includes("screenshot_url")||!page.includes("Open screenshot proof"))throw new Error("Creator payout setup must support international routing details and both live-link and screenshot proof.");
+if(!marketplacePage.includes("routing_number")||!marketplacePage.includes("sort_code")||!marketplacePage.includes("screenshot_url")||!marketplacePage.includes("Open screenshot proof"))throw new Error("Creator payout setup must support international routing details and both live-link and screenshot proof.");
 if(!ownerPage.includes("data-payment-resolve")||!ownerPage.includes("data-audience-approve")||!ownerPage.includes("data-payment-status=\"SETTLED\""))throw new Error("Primary Owner must be able to review creator eligibility and resolve payment disputes.");
 
 
