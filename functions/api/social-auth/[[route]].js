@@ -1116,8 +1116,14 @@ export async function onRequest({request,env}){
   if(action==="skip"&&request.method==="POST"){
    if(owner||staff||user.role!=="USER")return json({error:"Social onboarding is only available for standard User accounts."},403);
    const accepted=await db.prepare("SELECT user_id FROM social_policy_acceptances WHERE user_id=?").bind(who.id).first();if(!accepted)return json({error:"Please accept the Air Snatcher policy before continuing."},403);
-   await db.prepare("INSERT OR IGNORE INTO social_onboarding_preferences (user_id,skipped_at) VALUES (?,CURRENT_TIMESTAMP)").bind(who.id).run();
-   return json({success:true,onboarding_skipped:true});
+   try{await db.prepare("ALTER TABLE users ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 0").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
+   await db.prepare("CREATE TABLE IF NOT EXISTS creator_onboarding_status (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,completed_at TEXT,skipped INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.batch([
+    db.prepare("INSERT OR IGNORE INTO social_onboarding_preferences (user_id,skipped_at) VALUES (?,CURRENT_TIMESTAMP)").bind(who.id),
+    db.prepare("UPDATE users SET onboarding_completed=1 WHERE id=?").bind(who.id),
+    db.prepare("INSERT INTO creator_onboarding_status(user_id,completed_at,skipped,updated_at) VALUES (?,CURRENT_TIMESTAMP,1,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET completed_at=COALESCE(completed_at,CURRENT_TIMESTAMP),skipped=1,updated_at=CURRENT_TIMESTAMP").bind(who.id)
+   ]);
+   return json({success:true,onboarding_skipped:true,onboarding_completed:1});
   }
   if(action==="policy"&&request.method==="POST"){
    const body=await request.json().catch(()=>null);if(body?.version!=="2026-12-16"||body?.accepted!==true)return json({error:"Please accept the current policy to continue."},400);
