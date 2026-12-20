@@ -44,7 +44,9 @@ async function workersText(env,db,day,system,messages){
 async function assistantReply(env,db,day,system,messages){
  try{const result=await gemini(env,system,messages);return{reply:result.answer,engine:"Gemini AI",neurons:result.neurons}}
  catch(geminiError){
-  if(geminiError.status===429){try{return{reply:await workersText(env,db,day,system,messages),engine:"Cloudflare Workers AI"}}catch{throw Object.assign(Error("Gemini free quota is exhausted and the free Workers AI fallback is unavailable. AI is paused until the next UTC reset; no paid fallback was used."),{status:429,paused:true})}} 
+  // Configuration gates must remain visible: never hide missing credentials or an unconfirmed free tier behind a fallback.
+  if(/API key is missing|free-tier protection is not confirmed/i.test(geminiError.message||""))throw Object.assign(geminiError,{status:503});
+  if(geminiError.status===429){try{return{reply:await workersText(env,db,day,system,messages),engine:"Cloudflare Workers AI"}}catch{throw Object.assign(Error("Gemini free quota is exhausted and the free Workers AI fallback is unavailable. AI is paused until the next UTC reset; no paid fallback was used."),{status:429,paused:true})}}
   try{return{reply:await workersText(env,db,day,system,messages),engine:"Cloudflare Workers AI"}}
   catch(workersError){throw Error("Both free AI engines are unavailable. No paid provider or Pollinations fallback was used. "+(workersError.message==="WORKERS_FREE_NOT_CONFIRMED"?"Confirm Workers AI Free Plan protection in deployment settings.":"Please retry after the provider quota resets."))}
  }
