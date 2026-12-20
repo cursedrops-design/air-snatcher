@@ -67,8 +67,8 @@ const campaignId="11111111-1111-4111-8111-111111111111";
 const app1="22222222-2222-4222-8222-222222222222";
 const app2="33333333-3333-4333-8333-333333333333";
 const app3="44444444-4444-4444-8444-444444444444";
-let checks=0;
-const ok=(condition,message)=>{assert.ok(condition,message);checks++;console.log("PASS "+message)};
+let checks=0,passed=[];
+const ok=(condition,message)=>{assert.ok(condition,message);checks++;passed.push(message);console.log("PASS "+message)};
 
 try{
  let r=await call(accounts.freeTester,"mine");
@@ -268,6 +268,7 @@ try{
  
  r=await call(accounts.creator3,"notifications");
  ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="TASK_ACCEPTED")&&r.data.notifications.some(n=>n.event_type==="TASK_WITHDRAWN")&&r.data.notifications.some(n=>n.event_type==="ADMIN_MANUAL_REFUND")&&r.data.notifications.every(n=>["TASK_ACCEPTED","TASK_WITHDRAWN","ADMIN_MANUAL_REFUND"].includes(n.event_type)),"user notification inbox contains only that user's own Earn Center activity and their direct refund notice");
+ fs.writeFileSync("earn-center-e2e-diagnostic.txt",JSON.stringify({status:"passed",checks,passed},null,2));
  console.log("Earn Center isolated D1 integration tests passed: "+checks+" assertions.");
-}catch(e){console.error(e);process.exitCode=1}
+}catch(e){fs.writeFileSync("earn-center-e2e-diagnostic.txt",JSON.stringify({status:"failed",checks,passed,error:e?.stack||String(e)},null,2));console.error(e);process.exitCode=1}
 finally{globalThis.fetch=originalFetch;db.sqlite.close()}
