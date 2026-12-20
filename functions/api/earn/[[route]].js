@@ -78,7 +78,65 @@ async function handleRequest({request,env}){
     const r=await db.prepare("INSERT OR IGNORE INTO earn_admin_notification_reads(notification_id) SELECT id FROM earn_notifications WHERE id=?").bind(nid).run();
     return json({success:true,marked_read:Number(r.meta?.changes||0)});
    }
-   if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Management accounts cannot perform User earning actions."},403);
+   
+   const isPrimaryOwner=configuredPrimary||!!owner;
+   if(route==="admin/campaign-refund"&&request.method==="POST"){
+    if(!isPrimaryOwner)return json({error:"Primary Super Admin access required."},403);
+    const b=await request.json().catch(()=>null)||{},campaignId=txt(b.campaign_id,100),amount=Number(b.amount),reason=txt(b.reason,500);
+    if(!campaignId||!Number.isSafeInteger(amount)||amount<=0||reason.length<5)return json({error:"Enter a valid campaign, positive whole-coin amount and reason (at least 5 characters)."},400);
+    const c=await db.prepare("SELECT c.*,u.email AS owner_email FROM earn_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.id=?").bind(campaignId).first();
+    if(!c)return json({error:"Campaign not found."},404);
+    const remaining=Math.max(0,Number(c.budget_on_hold||0));if(amount>remaining)return json({error:"Refund exceeds remaining held budget ("+remaining+" coins). Refresh and retry."},409);
+    const full=amount===remaining,logId=id(),txId=id(),notice="[Admin Manual Refund] +"+amount+" AIR Coins refunded to "+c.owner_email+" — Reason: "+reason;
+    const batch=await db.batch([
+     db.prepare("UPDATE earn_campaigns SET budget_on_hold=budget_on_hold-?,budget_refunded=budget_refunded+?,status=CASE WHEN budget_on_hold=? THEN 'CLOSED' ELSE status END,lifecycle_status=CASE WHEN budget_on_hold=? THEN 'REFUNDED' ELSE lifecycle_status END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND budget_on_hold>=? AND EXISTS(SELECT 1 FROM coin_wallets WHERE user_id=earn_campaigns.owner_id AND held_balance>=?)").bind(amount,amount,amount,amount,campaignId,amount,amount),
+     db.prepare("UPDATE coin_wallets SET balance=balance+?,held_balance=held_balance-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1 AND held_balance>=?").bind(amount,amount,c.owner_id,amount),
+     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_MANUAL_REFUND',?,balance,?,? FROM coin_wallets WHERE user_id=? AND changes()=1").bind(txId,c.owner_id,amount,"admin-campaign-refund:"+logId,notice,c.owner_id),
+     db.prepare("INSERT INTO admin_refund_logs(id,admin_id,user_id,campaign_id,amount,reason,refund_type) SELECT ?,?,?,?,?,?,'CAMPAIGN_MANUAL' WHERE changes()=1").bind(logId,who.id,c.owner_id,campaignId,amount,reason),
+     db.prepare("INSERT INTO earn_notifications(id,user_id,event_type,title,message,reference_id) SELECT ?,?,'CAMPAIGN_REFUNDED','Campaign coins refunded',?,? WHERE EXISTS(SELECT 1 FROM admin_refund_logs WHERE id=?)").bind(id(),c.owner_id,notice,campaignId,logId)
+    ]);
+    if(!(batch[0]?.meta?.changes>0)||!(batch[1]?.meta?.changes>0))return json({error:"Refund could not be completed. No coins were credited; refresh the campaign and wallet."},409);
+    try{await notifyManagement(db,env,"CAMPAIGN_REFUNDED","Admin manually refunded campaign coins",notice,campaignId)}catch{}
+    return json({success:true,refunded_coins:amount,remaining_held:remaining-amount,status:full?"REFUNDED":(c.lifecycle_status||c.status)});
+   }
+   if(route==="admin/user-refund"&&request.method==="POST"){
+    if(!isPrimaryOwner)return json({error:"Primary Super Admin access required."},403);
+    const b=await request.json().catch(()=>null)||{},lookup=txt(b.user_email_or_id,254).toLowerCase(),amount=Number(b.amount),reason=txt(b.reason,500);
+    if(!lookup||!Number.isSafeInteger(amount)||amount<=0||amount>10000000||reason.length<5)return json({error:"Enter a user email or ID, a positive whole-coin amount and a reason of at least 5 characters."},400);
+    const target=await db.prepare("SELECT id,email,display_name FROM users WHERE id=? OR lower(email)=? LIMIT 1").bind(lookup,lookup).first();
+    if(!target)return json({error:"No user account matches that email or ID."},404);
+    await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(target.id).run();
+    const logId=id(),txId=id(),notice="[Admin Manual Refund] +"+amount+" AIR Coins refunded to "+target.email+" — Reason: "+reason;
+    const batch=await db.batch([
+     db.prepare("UPDATE coin_wallets SET balance=balance+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(amount,target.id),
+     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'ADMIN_MANUAL_REFUND',?,balance,?,? FROM coin_wallets WHERE user_id=? AND changes()=1").bind(txId,target.id,amount,"admin-user-refund:"+logId,notice,target.id),
+     db.prepare("INSERT INTO admin_refund_logs(id,admin_id,user_id,campaign_id,amount,reason,refund_type) SELECT ?,?,?,NULL,?,?,'USER_MANUAL' WHERE changes()=1").bind(logId,who.id,target.id,amount,reason),
+     db.prepare("INSERT INTO earn_notifications(id,user_id,event_type,title,message,reference_id) SELECT ?,?,'ADMIN_MANUAL_REFUND','AIR Coins credited by the Primary Owner',?,? WHERE EXISTS(SELECT 1 FROM admin_refund_logs WHERE id=?)").bind(id(),target.id,notice,logId,logId)
+    ]);
+    if(!(batch[0]?.meta?.changes>0))return json({error:"The refund could not be credited. Please retry."},409);
+    try{await notifyManagement(db,env,"ADMIN_MANUAL_REFUND","Admin manual user refund",notice,logId)}catch{}
+    return json({success:true,user:{id:target.id,email:target.email},refunded_coins:amount});
+   }
+   if(route==="admin/campaign-action"&&request.method==="POST"){
+    if(!isPrimaryOwner)return json({error:"Primary Super Admin access required."},403);
+    const b=await request.json().catch(()=>null)||{},campaignId=txt(b.campaign_id,100),action=txt(b.action,20).toUpperCase(),reason=txt(b.reason,500);
+    if(!campaignId||!["FAILED","CLOSED"].includes(action))return json({error:"Choose Mark Failed or Force Close."},400);
+    const c=await db.prepare("SELECT c.*,u.email AS owner_email FROM earn_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.id=?").bind(campaignId).first();if(!c)return json({error:"Campaign not found."},404);
+    const active=await db.prepare("SELECT COUNT(*) AS total FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED')").bind(campaignId).first();
+    if(Number(active?.total||0)>0)return json({error:"Resolve accepted or submitted creator work before refunding this campaign. This protects creators who already accepted the task."},409);
+    const amount=Math.max(0,Number(c.budget_on_hold||0)),logId=id(),txId=id(),state=action,why=reason||("Primary Owner marked campaign "+state.toLowerCase());
+    const batch=await db.batch([
+     db.prepare("UPDATE earn_campaigns SET status='CLOSED',lifecycle_status=?,failure_reason=?,budget_refunded=budget_refunded+budget_on_hold,budget_on_hold=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status<>'CLOSED' AND EXISTS(SELECT 1 FROM coin_wallets WHERE user_id=earn_campaigns.owner_id AND held_balance>=earn_campaigns.budget_on_hold) AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED'))").bind(state,why,campaignId,campaignId),
+     db.prepare("UPDATE coin_wallets SET balance=balance+?,held_balance=held_balance-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1 AND held_balance>=?").bind(amount,amount,c.owner_id,amount),
+     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_REFUND',?,balance,?,? FROM coin_wallets WHERE user_id=? AND changes()=1 AND ?>0").bind(txId,c.owner_id,amount,"admin-campaign-action:"+logId,"[Admin "+state+"] "+amount+" unused AIR Coins refunded · "+c.title,c.owner_id,amount),
+     db.prepare("INSERT INTO admin_refund_logs(id,admin_id,user_id,campaign_id,amount,reason,refund_type) SELECT ?,?,?,?,?,?,'CAMPAIGN_FORCE' WHERE changes()=1 AND ?>0").bind(logId,who.id,c.owner_id,campaignId,amount,why,amount),
+     db.prepare("INSERT INTO earn_notifications(id,user_id,event_type,title,message,reference_id) SELECT ?,?,?,'Campaign "+state.toLowerCase()+"',?,? WHERE EXISTS(SELECT 1 FROM earn_campaigns WHERE id=? AND lifecycle_status=?)").bind(id(),c.owner_id,"CAMPAIGN_"+state,"Campaign "+c.title+" marked "+state+". "+amount+" unused AIR Coins refunded. Reason: "+why,campaignId,campaignId,state)
+    ]);
+    if(!(batch[0]?.meta?.changes>0)||!(batch[1]?.meta?.changes>0))return json({error:"Campaign action was not applied. It may already be closed or its held wallet balance needs review."},409);
+    try{await notifyManagement(db,env,"CAMPAIGN_"+state,"Campaign "+state.toLowerCase(),c.title+" · "+amount+" AIR Coins refunded. "+why,campaignId)}catch{}
+    return json({success:true,status:state,refunded_coins:amount});
+   }
+if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Management accounts cannot perform User earning actions."},403);
    await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id) VALUES (?)").bind(who.id).run();
    const bonusRow=await db.prepare("SELECT signup_bonus FROM reward_settings WHERE id=1").first(),bonus=Math.max(0,Math.min(100000,Number(bonusRow?.signup_bonus??10)));
    if(bonus>0){const prior=await db.prepare("SELECT id FROM coin_transactions WHERE user_id=? AND transaction_type='SIGNUP_BONUS'").bind(who.id).first();if(!prior){const bonusId=id();await db.batch([
@@ -190,6 +248,38 @@ async function handleRequest({request,env}){
    return json({success:true,status:"APPROVED",reward_coins:app.reward_coins});
   }
 
+
+  const refundRequest=route.match(/^campaigns\/([a-f0-9-]{36})\/refund-request$/i);
+  if(refundRequest&&request.method==="POST"){
+   const b=await request.json().catch(()=>null)||{},reason=txt(b.reason,1000);if(reason.length<5)return json({error:"Describe the issue in at least 5 characters."},400);
+   const c=await db.prepare("SELECT id,title FROM earn_campaigns WHERE id=? AND owner_id=?").bind(refundRequest[1],who.id).first();if(!c)return json({error:"Campaign not found in your workspace."},404);
+   const rid=id();await db.prepare("INSERT INTO earn_refund_requests(id,owner_id,campaign_id,reason) VALUES (?,?,?,?)").bind(rid,who.id,c.id,reason).run();
+   await notify(db,who.id,"CAMPAIGN_REFUND_REQUESTED","Refund / bug report submitted","Your request was sent to the Primary Owner: "+reason,c.id);try{await notifyManagement(db,env,"CAMPAIGN_REFUND_REQUESTED","Campaign refund or bug report",c.title+" · "+reason,c.id)}catch{}
+   return json({success:true,request_id:rid,status:"PENDING"});
+  }
+  const failureRequest=route.match(/^failures\/([a-f0-9-]{36})\/refund-request$/i);
+  if(failureRequest&&request.method==="POST"){
+   const b=await request.json().catch(()=>null)||{},reason=txt(b.reason,1000);if(reason.length<5)return json({error:"Describe the issue in at least 5 characters."},400);
+   const c=await db.prepare("SELECT id,title FROM earn_campaign_failures WHERE id=? AND owner_id=?").bind(failureRequest[1],who.id).first();if(!c)return json({error:"Failed task record not found."},404);
+   const rid=id();await db.prepare("INSERT INTO earn_refund_requests(id,owner_id,failure_id,reason) VALUES (?,?,?,?)").bind(rid,who.id,c.id,reason).run();
+   await notify(db,who.id,"CAMPAIGN_REFUND_REQUESTED","Failed task report submitted","Your report was sent to the Primary Owner: "+reason,c.id);try{await notifyManagement(db,env,"CAMPAIGN_REFUND_REQUESTED","Failed task bug report",c.title+" · "+reason,c.id)}catch{}
+   return json({success:true,request_id:rid,status:"PENDING"});
+  }
+  const cancelRefund=route.match(/^campaigns\/([a-f0-9-]{36})\/refund$/i);
+  if(cancelRefund&&request.method==="POST"){
+   const c=await db.prepare("SELECT id,title,owner_id,status,lifecycle_status,budget_on_hold FROM earn_campaigns WHERE id=? AND owner_id=?").bind(cancelRefund[1],who.id).first();if(!c)return json({error:"Campaign not found in your workspace."},404);
+   const effective=c.lifecycle_status||c.status;if(!["OPEN","FAILED"].includes(effective))return json({error:"Only OPEN or FAILED campaigns can be cancelled with this action."},409);
+   const active=await db.prepare("SELECT COUNT(*) AS total FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED')").bind(c.id).first();if(Number(active?.total||0)>0)return json({error:"Resolve accepted or submitted creator work before cancelling and refunding this campaign."},409);
+   const amount=Math.max(0,Number(c.budget_on_hold||0)),txId=id();
+   const batch=await db.batch([
+    db.prepare("UPDATE earn_campaigns SET status='CLOSED',lifecycle_status='CANCELLED',budget_refunded=budget_refunded+budget_on_hold,budget_on_hold=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND COALESCE(NULLIF(lifecycle_status,''),status) IN ('OPEN','FAILED') AND EXISTS(SELECT 1 FROM coin_wallets WHERE user_id=earn_campaigns.owner_id AND held_balance>=earn_campaigns.budget_on_hold) AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED'))").bind(c.id,who.id,c.id),
+    db.prepare("UPDATE coin_wallets SET balance=balance+?,held_balance=held_balance-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND changes()=1 AND held_balance>=?").bind(amount,amount,who.id,amount),
+    db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_REFUND',?,balance,?,? FROM coin_wallets WHERE user_id=? AND changes()=1 AND ?>0").bind(txId,who.id,amount,"campaign-cancel:"+c.id,"Unused campaign budget refunded · "+c.title,who.id,amount)
+   ]);
+   if(!(batch[0]?.meta?.changes>0)||!(batch[1]?.meta?.changes>0))return json({error:"Campaign refund could not be completed. Refresh and retry."},409);
+   await notify(db,who.id,"CAMPAIGN_CANCELLED","Campaign cancelled and refunded",amount+" unused AIR Coins were returned to your wallet.",c.id);try{await notifyManagement(db,env,"CAMPAIGN_CANCELLED","User cancelled an earning campaign",c.title+" · "+amount+" unused AIR Coins refunded.",c.id)}catch{}
+   return json({success:true,status:"CANCELLED",refunded_coins:amount});
+  }
   const stateChange=route.match(/^campaigns\/([a-f0-9-]{36})\/(pause|resume)$/i);
   if(stateChange&&request.method==="POST"){
    const next=stateChange[2]==="pause"?"PAUSED":"OPEN";
