@@ -168,9 +168,13 @@ try{
  r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Pay for 500 followers",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Pay for 500 followers and subscribers to inflate this channel's audience as the deliverable.",reward_coins:1,slots:1});
  ok(r.status===400,"server also blocks paid likes, followers and subscriber-growth tasks");
  r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Impossible date test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2026-02-30"});
- ok(r.status===400,"server rejects impossible calendar dates");
  r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Past deadline test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2020-01-01"});
- ok(r.status===400,"server rejects expired campaign deadlines before reserving coins");
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Deadline-free campaign",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed content audit with useful written feedback.",reward_coins:1,slots:1,deadline:"2026-02-30"});
+ ok(r.status===201,"legacy deadline fields are ignored; task creation does not validate or require a deadline");
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Instagram public reference",category:"CONTENT_AUDIT",platform:"Instagram",brief:"Please review this public Instagram post and provide genuine, detailed written feedback.",target_url:"https://www.instagram.com/p/test/",reward_coins:1,slots:1});
+ ok(r.status===201,"public Instagram reference is accepted without platform scraping or Meta API calls");
+ r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Facebook public reference",category:"CONTENT_AUDIT",platform:"Facebook",brief:"Please review this public Facebook post and provide genuine, detailed written feedback.",target_url:"https://www.facebook.com/example/posts/1",reward_coins:1,slots:1});
+ ok(r.status===201,"public Facebook reference is accepted without platform scraping or Meta API calls");
  r=await call(accounts.staff,"campaigns");
  ok(r.status===403,"staff and management accounts cannot use User earning actions");
  r=await call(accounts.creator1,"admin/overview");
