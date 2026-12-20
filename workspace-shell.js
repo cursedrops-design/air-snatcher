@@ -18,7 +18,7 @@ const ownerDefaults=[
 ["Support & Requests",[["Request inbox","/primary-admin.html#requests"],["Support inbox","/primary-admin.html#support"]]]
 ];
 const groups=owner?ownerDefaults:defaults;
-const findLink=(label,href)=>{const a=existing.find(x=>(x.textContent||"").trim().toLowerCase()==label.toLowerCase());return a?{label:a.textContent.trim(),href:a.getAttribute("href")||href,active:a.classList.contains("active")||a.getAttribute("aria-current")==="page"}:{label,href,active:false}};
+const findLink=(label,href)=>{const key=label.toLowerCase();const a=existing.find(x=>(x.textContent||"").trim().toLowerCase()==key)||existing.find(x=>(x.textContent||"").trim().toLowerCase().includes(key));return a?{label:a.textContent.trim(),href:a.getAttribute("href")||href,active:a.classList.contains("active")||a.getAttribute("aria-current")==="page"}:{label,href,active:false}};
 const rail=document.createElement("aside");rail.className="as-compact-rail "+(owner?"as-owner":"as-user");rail.setAttribute("aria-label",owner?"Primary Owner navigation":"Creator & Brand Workspace navigation");
 rail.innerHTML='<a class="as-rail-brand" href="'+(owner?"/primary-admin.html":"/dashboard.html#overview")+'" aria-label="AIR SNATCHER"><img src="/as-logo.webp" alt="AIR SNATCHER"></a><nav class="as-rail-nav"></nav><button class="as-rail-expand" type="button" aria-label="Expand or collapse navigation">☰</button>';
 const nav=rail.querySelector("nav"),glyphs=["⌂","▦","✎","▤","⚙"];
