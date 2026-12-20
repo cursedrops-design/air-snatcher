@@ -112,6 +112,15 @@ function safeDestination(platform,value){
  if(platform==="Mastodon")return true;
  return (hosts[platform]||[]).some(h=>host===h||host.endsWith("."+h));
 }
+function validCreatorProfileUrl(value){
+ let u;try{u=new URL(value)}catch{return false}
+ if(u.protocol!=="https:"||u.username||u.password||!u.hostname.includes(".")||u.hostname==="localhost"||u.hostname.endsWith(".local")||u.hostname.endsWith(".internal")||/^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname))return false;
+ const host=u.hostname.toLowerCase().replace(/^www\./,"");
+ const socialHosts=["youtube.com","youtu.be","tiktok.com","x.com","twitter.com","reddit.com","bsky.app","twitch.tv"];
+ if(socialHosts.some(domain=>host===domain||host.endsWith("."+domain)))return u.pathname.split("/").filter(Boolean).length>0;
+ return true;
+}
+const CREATOR_AUTO_APPROVAL_NOTE="Automatically approved for Creator Hub access after verified-email and public HTTPS profile-link checks. Social account ownership is not independently certified by this link; use Connect Accounts for ownership verification.";
 async function vipCoinMultiplier(db,userId){
  const row=await db.prepare("SELECT u.plan_key,e.plan_key AS entitlement_key,e.status,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id WHERE u.id=?").bind(userId).first();
  const active=!!row&&row.status==="ACTIVE"&&(!row.expires_at||Date.parse(row.expires_at)>Date.now());
@@ -274,23 +283,33 @@ export async function onRequest({request,env}){
     db.prepare("SELECT verification_status FROM creator_profiles WHERE user_id=?").bind(user.id).first(),
     db.prepare("SELECT id,proof_url,message,status,review_note,created_at,reviewed_at FROM creator_verification_requests WHERE user_id=? ORDER BY created_at DESC LIMIT 1").bind(user.id).first()
    ]);
-   return json({verification_status:profile?.verification_status||"UNVERIFIED",request:requestRow||null});
+   let current=requestRow||null;
+   if(current?.status==="PENDING"&&validCreatorProfileUrl(current.proof_url)){
+    const changed=await db.prepare("UPDATE creator_verification_requests SET status='APPROVED',review_note=?,reviewed_by='SYSTEM',reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND status='PENDING'").bind(CREATOR_AUTO_APPROVAL_NOTE,current.id,user.id).run();
+    if(Number(changed.meta?.changes||0)===1){
+     await db.batch([
+      db.prepare("UPDATE creator_profiles SET verification_status='VERIFIED',updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(user.id),
+      db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(id(),user.id,"CREATOR_VERIFICATION_AUTO_APPROVED","CREATOR_VERIFICATION",current.id,JSON.stringify({user_id:user.id,proof_url:current.proof_url,review_note:CREATOR_AUTO_APPROVAL_NOTE}))
+     ]);
+     await notifyCreator(db,user.id,"Creator Hub access approved","Your public creator profile link passed the automatic format checks. Creator Hub is now available. Social account ownership still needs Connect Accounts verification where required.","IMPORTANT");
+     current={...current,status:"APPROVED",review_note:CREATOR_AUTO_APPROVAL_NOTE,reviewed_at:now()};
+    }
+   }
+   const latest=await db.prepare("SELECT verification_status FROM creator_profiles WHERE user_id=?").bind(user.id).first();
+   return json({verification_status:latest?.verification_status||profile?.verification_status||"UNVERIFIED",request:current});
   }
   if(route==="verification"&&request.method==="POST"){
    const body=await request.json().catch(()=>null),proofUrl=safeText(body?.proof_url,500),message=safeText(body?.message,1000);
-   let proof;try{proof=new URL(proofUrl)}catch{return json({error:"Add a valid public HTTPS proof link."},400)}
-   if(proof.protocol!=="https:"||proof.username||proof.password||!proof.hostname.includes(".")||proofUrl.length>500)return json({error:"Verification proof must be a public HTTPS URL."},400);
-   const pending=await db.prepare("SELECT id FROM creator_verification_requests WHERE user_id=? AND status='PENDING' LIMIT 1").bind(user.id).first();
-   if(pending)return json({error:"You already have a verification request awaiting review."},409);
+   if(proofUrl.length>500||!validCreatorProfileUrl(proofUrl))return json({error:"Enter a valid public HTTPS creator profile or portfolio URL. Social links must point to a profile/channel, not a platform homepage."},400);
    const requestId=id();
    await db.batch([
-    db.prepare("INSERT INTO creator_verification_requests(id,user_id,proof_url,message) VALUES (?,?,?,?)").bind(requestId,user.id,proofUrl,message),
-    db.prepare("INSERT INTO creator_profiles(user_id,verification_status) VALUES (?,'PENDING') ON CONFLICT(user_id) DO UPDATE SET verification_status='PENDING',updated_at=CURRENT_TIMESTAMP").bind(user.id)
+    db.prepare("INSERT INTO creator_verification_requests(id,user_id,proof_url,message,status,review_note,reviewed_by,reviewed_at) VALUES (?,?,?,?,'APPROVED',?,'SYSTEM',CURRENT_TIMESTAMP)").bind(requestId,user.id,proofUrl,message,CREATOR_AUTO_APPROVAL_NOTE),
+    db.prepare("INSERT INTO creator_profiles(user_id,verification_status) VALUES (?,'VERIFIED') ON CONFLICT(user_id) DO UPDATE SET verification_status='VERIFIED',updated_at=CURRENT_TIMESTAMP").bind(user.id),
+    db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(id(),user.id,"CREATOR_VERIFICATION_AUTO_APPROVED","CREATOR_VERIFICATION",requestId,JSON.stringify({user_id:user.id,proof_url:proofUrl,review_note:CREATOR_AUTO_APPROVAL_NOTE}))
    ]);
    await awardRoadmap(db,user.id,"verification_request");
-   const owners=await db.prepare("SELECT user_id FROM primary_admins WHERE status='ACTIVE'").all();
-   for(const owner of owners.results||[])await notifyCreator(db,owner.user_id,"Creator verification needs review",(user.display_name||"A creator")+" submitted a verification request. Open the Primary Super Admin Creator Verification workspace to review the proof.","IMPORTANT");
-   return json({success:true,request_id:requestId,status:"PENDING"},201);
+   await notifyCreator(db,user.id,"Creator Hub access approved","Your public creator profile link passed the automatic format checks. Creator Hub is now available. Social account ownership still needs Connect Accounts verification where required.","IMPORTANT");
+   return json({success:true,request_id:requestId,status:"APPROVED",verification_status:"VERIFIED",message:"Your creator profile link passed the automatic checks. Creator Hub access is approved."},201);
   }
   if(route==="collaborations"&&request.method==="GET"){
    const [incoming,outgoing]=await Promise.all([
