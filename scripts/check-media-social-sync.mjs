@@ -7,6 +7,7 @@ const must=(v,m)=>{if(!v)fail.push(m)};
 const earn=read("earn-center.html"),earnApi=read("functions/api/earn/[[route]].js");
 const feedback=read("creator-feedback.html"),feedbackApi=read("functions/api/creator-feedback/[[route]].js");
 const accounts=read("connect-accounts.html"),socialApi=read("functions/api/social-auth/[[route]].js");
+const login=read("login.html"),dashboard=read("dashboard.html"),rewardsApi=read("functions/api/rewards/[[route]].js"),earn=read("earn-center.html"),assistant=read("ai-assistant-widget.js");
 must(earn.includes("function youtubeId(value)")&&earn.includes('u.searchParams.get("v")')&&earn.includes('"shorts","embed","live","v"'),"Earn Center YouTube URL parser must support watch, short, Shorts and embed URLs");
 must(earn.includes("/api/link-preview")&&earn.includes("hqdefault.jpg")&&earn.includes("mqdefault.jpg"),"Earn Center must fetch server-side oEmbed metadata and provide YouTube thumbnail fallback");
 must(earn.includes("data.thumbnail_url=mediaPreview.thumbnail_url||\"\"")&&earnApi.includes("thumbnail_url,reward_coins"),"Earn Center must send and persist the fetched thumbnail_url in D1");
@@ -21,6 +22,12 @@ must(feedback.includes("t.option_a_image_url||t.option_b_image_url")&&feedback.i
 must(accounts.includes("googleoauth2:\"youtube\"")&&accounts.includes("const bioAccounts=")&&accounts.includes("data.connected||[]"),"Social accounts must normalize Google/YouTube aliases and merge flat OAuth + verified bio accounts");
 must(accounts.includes("cache:\"no-store\"")&&accounts.includes("await render(d)"),"Social account status must be freshly fetched and rendered after OAuth return");
 must(socialApi.includes("WHEN 'google' THEN 'youtube'")&&socialApi.includes("'youtubeoauth'"),"Social status API must include legacy Google/YouTube provider keys");
+must(login.includes('location.replace("/connect-accounts.html")')&&login.includes('location.replace("/dashboard.html")')&&!login.includes('location.replace("/creator-onboarding.html")'),"Login must route new users to social connect and returning users directly to Dashboard");
+must(dashboard.includes('location.replace("/connect-accounts.html")')&&!dashboard.includes('location.replace("/creator-onboarding.html")'),"Dashboard must not enforce the removed creator verification blocker");
+must(rewardsApi.includes('ALTER TABLE users ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 0')&&rewardsApi.includes('UPDATE users SET onboarding_completed=1')&&!rewardsApi.includes("Complete Creator Verification and wait for Primary Super Admin approval before using Creator Rewards"),"Rewards API must persist onboarding_completed and remove the creator-verification gate");
+must(accounts.includes("Skip for now → Go to Dashboard")&&accounts.includes('location.replace("/dashboard.html")')&&!accounts.includes('location.assign("/creator-onboarding.html")'),"First-time connect page must provide a direct dashboard skip and no verification redirect");
+must(earn.includes('id="earnAiAssistantTrigger"')&&earn.includes('mountAiCreatorForCurrentUser')&&earn.includes('air-snatcher:ai-task-fill'),"Earn Center must mount the shared AI drawer and accept task autofill events");
+must(assistant.includes('earnAiAssistantTrigger')&&assistant.includes('work_category:category')&&assistant.includes('Use in Task Form'),"Shared AI drawer must use Earn Center context and provide task autofill actions");
 const temp=path.join(os.tmpdir(),"air-snatcher-media-social-check.mjs");
 for(const [file,source] of [["creator-feedback-page",feedback.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1]||""],["social-accounts-page",accounts.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1]||""]]){
  try{if(!source)throw Error("module script missing");fs.writeFileSync(temp,source);execFileSync(process.execPath,["--check",temp],{stdio:"pipe"});}catch(e){fail.push(file+" JavaScript syntax: "+(e.stderr?.toString()||e.message));}
