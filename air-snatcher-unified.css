@@ -1698,3 +1698,24 @@ body:has(.as-compact-rail) main.max-w-3xl>section{width:100%;max-width:none}
 
 /* The unified top bar is the single visible AI entry point; its click forwards to the widget launcher. */
 #asAiLauncher{display:none!important}
+
+/* 2026-12-20 targeted workspace + AI drawer corrections */
+.as-rail-brand{width:100%;height:auto;min-height:52px;display:flex;align-items:center;justify-content:flex-start;gap:11px;padding:5px 8px;margin:0 0 5px 0;box-sizing:border-box;text-decoration:none;overflow:hidden}
+.as-rail-brand img{width:40px;height:40px;flex:0 0 40px;object-fit:contain}
+.as-rail-brand-copy{display:flex;flex-direction:column;min-width:0;line-height:1.2;white-space:nowrap}
+.as-rail-brand-copy strong{font-size:14px;font-weight:950;letter-spacing:.055em;color:#243246}
+.as-rail-brand-copy small{margin-top:4px;font-size:9px;font-weight:850;letter-spacing:.16em;color:#526174}
+.as-compact-rail.as-owner .as-rail-brand-copy strong,.as-compact-rail.as-owner .as-rail-brand-copy small{color:#fff}
+.as-compact-rail.collapsed .as-rail-brand{width:48px;min-height:48px;justify-content:center;padding:4px;margin-left:0}
+.as-compact-rail.collapsed .as-rail-brand img{width:38px;height:38px;flex-basis:38px}
+.as-compact-rail.collapsed .as-rail-brand-copy{display:none}
+.as-rail-flyout{width:min(300px,calc(100vw - var(--as-rail-width,248px) - 24px));min-width:0;box-sizing:border-box}
+.as-rail-flyout h2{white-space:normal;overflow-wrap:anywhere;line-height:1.4;padding:0 8px}
+.as-rail-flyout a{white-space:normal;overflow-wrap:anywhere;word-break:normal;padding:11px 12px;min-width:0}
+body.primary-owner-emerald .owner-content>header h1{color:#fff!important}
+@media(max-width:760px){
+ .as-rail-brand{width:48px;min-height:48px;justify-content:center;padding:4px;margin-left:0}
+ .as-rail-brand-copy{display:none}
+ .as-rail-brand img{width:38px;height:38px;flex-basis:38px}
+ .as-rail-flyout{width:min(290px,calc(100vw - 76px))}
+}
