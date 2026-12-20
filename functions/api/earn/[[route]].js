@@ -60,8 +60,8 @@ async function handleRequest({request,env}){
     return json({campaigns:campaigns.results||[],submissions:submissions.results||[],notifications:notifications.results||[],summary:summary||{}});
    }
    if(route==="admin/notifications/read"&&request.method==="POST"){
-    const primary=configuredPrimary||!!owner;
-    if(!primary)return json({error:"Primary Super Admin access required."},403);
+    const primary=configuredPrimary||!!owner,staffAccess=await db.prepare("SELECT permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(who.id).first(),staffCanView=staffAccess?.status==="ACTIVE"&&JSON.parse(staffAccess.permissions_json||"[]").includes("earn.view");
+    if(!primary&&!staffCanView)return json({error:"Earn Center notification permission is required."},403);
     const b=await request.json().catch(()=>null)||{};
     if(b.all===true){const r=await db.prepare("INSERT OR IGNORE INTO earn_admin_notification_reads(notification_id) SELECT id FROM earn_notifications").run();return json({success:true,marked_read:Number(r.meta?.changes||0)})}
     const nid=txt(b.id,100);if(!nid)return json({error:"Choose a notification."},400);
