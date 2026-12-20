@@ -14,14 +14,17 @@ function notice(s){$("notice").textContent=s;$("notice").classList.remove("hidde
 async function api(path,opts={}){const u=auth.currentUser;if(!u)throw Error("Please sign in again.");const token=await u.getIdToken();const r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,...opts.headers},cache:"no-store"});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed.");return d}
 async function fetchLinkPreview(url){const response=await fetch("/api/link-preview",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({url})});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||"Public preview unavailable.");return data}
 function renderLinkPreview(container,data){container.innerHTML="";container.className="mt-3 rounded-xl border border-stone-200 bg-white p-3 flex gap-3 items-center";if(data.image_url){const image=document.createElement("img");image.src=data.image_url;image.alt="";image.className="w-20 h-20 rounded-lg object-cover bg-stone-100";image.onerror=()=>{image.onerror=null;image.src="/as-logo.webp"};container.append(image)}const copy=document.createElement("div");copy.className="min-w-0 flex-1";const title=document.createElement("div");title.className="font-bold text-sm";title.textContent=data.title||data.site_name||"Public profile";const description=document.createElement("p");description.className="text-xs muted mt-1";description.textContent=data.description||data.site_name||"Public social profile preview";const link=document.createElement("a");link.href=data.url;link.target="_blank";link.rel="noopener noreferrer";link.className="text-xs text-orange-700 underline mt-2 inline-block";link.textContent="Open profile ↗";copy.append(title,description,link);container.append(copy)}
-function normalizeProvider(value){const key=String(value||"").toLowerCase().replace(/[^a-z0-9]/g,"");return ({google:"youtube",googleoauth:"youtube",youtubeoauth:"youtube",yt:"youtube",twitchoauth:"twitch",redditapp:"reddit",mastodonoauth:"mastodon"})[key]||key}
-function render(data){
+function normalizeProvider(value){const key=String(value||"").toLowerCase().replace(/[^a-z0-9]/g,"");return ({google:"youtube",googleoauth:"youtube",googleoauth2:"youtube",youtubeoauth:"youtube",youtubeoauth2:"youtube",youtube_oauth:"youtube",yt:"youtube",twitchoauth:"twitch",redditapp:"reddit",redditoauth:"reddit",mastodonoauth:"mastodon"})[key]||key}
+async function render(data){
  $("list").innerHTML="";
+ const bioStatus=data.bio_status||{accounts:[]};
  const normalizedProviders=[...(data.providers||[])].reduce((all,item)=>{const provider=normalizeProvider(item.provider||item.platform);if(!provider)return all;const existing=all.find(x=>x.provider===provider);const normalized={...item,provider,connected:Array.isArray(item.connected)?item.connected:[]};if(existing){existing.connected.push(...normalized.connected);existing.configured=existing.configured||normalized.configured}else all.push(normalized);return all;},[]);
- const connected=normalizedProviders.flatMap(item=>item.connected.map(account=>({...account,provider:item.provider})));
- const connectedPlatforms=new Set(connected.map(account=>normalizeProvider(account.provider)));
-
- const attention=connected.filter(a=>["INVALID","EXPIRED","REVOKED","ERROR","NEEDS_REAUTH"].includes(String(a.token_status||"").toUpperCase())).length;
+ for(const account of data.connected||[]){const provider=normalizeProvider(account.provider||account.platform);if(!provider)continue;let group=normalizedProviders.find(x=>x.provider===provider);if(!group){group={provider,configured:false,connected:[]};normalizedProviders.push(group)}if(!group.connected.some(x=>String(x.id||"")===String(account.id||"")&&account.id))group.connected.push({...account,provider})}
+ const oauthAccounts=normalizedProviders.flatMap(item=>(item.connected||[]).map(account=>({...account,provider:item.provider})));
+ const bioAccounts=(bioStatus.accounts||[]).filter(a=>String(a.status||"").toUpperCase()==="VERIFIED").map(a=>({...a,provider:normalizeProvider(a.platform),username:a.handle||a.username||"",display_name:a.display_name||a.handle||a.username||a.platform,connection_status:"CONNECTED",token_status:"VALID",source:"bio-verification"}));
+ const seen=new Set(),connected=[...oauthAccounts,...bioAccounts].filter(account=>{const provider=normalizeProvider(account.provider||account.platform),profile=String(account.profile_url||account.url||"").trim().replace(/\\/+$/,"").toLowerCase(),key=provider+":"+(account.id?"id:"+account.id:profile||String(account.username||"").toLowerCase());if(seen.has(key))return false;seen.add(key);return true});
+ const connectedPlatforms=new Set(connected.map(account=>normalizeProvider(account.provider||account.platform)));
+ const attention=connected.filter(a=>["INVALID","EXPIRED","REVOKED","ERROR","NEEDS_REAUTH","RECONNECT_REQUIRED"].includes(String(a.token_status||a.connection_status||"").toUpperCase())).length;
  const platformCount=connectedPlatforms.size;
  $("metricConnected").textContent=String(connected.length);
  $("metricPlatforms").textContent=String(platformCount);
@@ -82,8 +85,8 @@ function render(data){
   if(p.provider==="bluesky"){const formWrap=document.createElement("div");formWrap.id="blueskyAddForm";formWrap.className="hidden mt-3";group.append(formWrap);group._blueskyForm=formWrap}
   $("list").append(group);
  }
-  async function renderBioProviders(){
-  let state={accounts:[]};try{state=await api("/api/social-verification/status")}catch(e){notice(e.message)}
+  async function renderBioProviders(state){
+  if(!state){state={accounts:[]};try{state=await api("/api/social-verification/status")}catch(e){notice(e.message)}}
   const accounts=state.accounts||[];
   const accountPlan=state.account_plan||{used:0,limit:2,plan_key:"FREE"};
 
@@ -102,7 +105,7 @@ function render(data){
    wrap.append(title,subtitle);head.append(logo,wrap);
    const action=document.createElement("button");action.type="button";action.className="rounded-xl px-4 py-2 text-sm font-bold connect";action.textContent=existingAccounts.length?"Connect another":"Connect";
    action.disabled=atAccountLimit;action.title=atAccountLimit?"Your "+accountPlan.plan_key+" plan has reached its total connected-account limit":"Connect another "+p.name+" profile within your plan limit";head.append(action);group.append(head);
-   for(const item of existingAccounts){const profileRow=document.createElement("div");profileRow.className="mt-3 rounded-lg border border-stone-200 bg-stone-50 p-3";const status=document.createElement("div");status.className="text-xs font-bold";status.textContent=item.status==="VERIFIED"?"VERIFIED":item.status==="PENDING"?"PENDING OWNER REVIEW":item.status==="REJECTED"?"REVIEW REQUESTED":"VERIFICATION STARTED";const link=document.createElement("a");link.href=item.profile_url;link.target="_blank";link.rel="noopener noreferrer";link.className="block text-xs text-orange-700 underline mt-1";link.textContent="Open "+p.name+" profile ↗";profileRow.append(status,link);group.append(profileRow);fetchLinkPreview(item.profile_url).then(data=>{if(!data.image_url)return;const image=document.createElement("img");image.src=data.image_url;image.alt=p.name+" profile";image.className="w-16 h-16 rounded-xl object-cover mt-3";image.onerror=()=>{image.onerror=null;image.src="/as-logo.webp"};profileRow.prepend(image)}).catch(()=>{});if(item.status==="PENDING"){const note=document.createElement("p");note.className="text-xs muted mt-2";note.textContent="Your profile is being reviewed. We will update its status here.";group.append(note)}}
+   for(const item of existingAccounts){const profileRow=document.createElement("div");profileRow.className="mt-3 rounded-lg border border-stone-200 bg-stone-50 p-3";const status=document.createElement("div");status.className="text-xs font-bold";status.textContent=item.status==="VERIFIED"?"CONNECTED · VERIFIED":item.status==="PENDING"?"PENDING OWNER REVIEW":item.status==="REJECTED"?"REVIEW REQUESTED":"VERIFICATION STARTED";const link=document.createElement("a");link.href=item.profile_url;link.target="_blank";link.rel="noopener noreferrer";link.className="block text-xs text-orange-700 underline mt-1";link.textContent="Open "+p.name+" profile ↗";profileRow.append(status,link);group.append(profileRow);fetchLinkPreview(item.profile_url).then(data=>{if(!data.image_url)return;const image=document.createElement("img");image.src=data.image_url;image.alt=p.name+" profile";image.className="w-16 h-16 rounded-xl object-cover mt-3";image.onerror=()=>{image.onerror=null;image.src="/as-logo.webp"};profileRow.prepend(image)}).catch(()=>{});if(item.status==="PENDING"){const note=document.createElement("p");note.className="text-xs muted mt-2";note.textContent="Your profile is being reviewed. We will update its status here.";group.append(note)}}
    const formWrap=document.createElement("div");formWrap.className="hidden mt-4 rounded-xl border border-stone-200 bg-stone-50 p-4";group.append(formWrap);
    action.addEventListener("click",()=>{formWrap.classList.toggle("hidden");if(!formWrap.dataset.built){
     formWrap.dataset.built="1";const form=document.createElement("form");form.className="grid gap-3";
@@ -133,7 +136,7 @@ function render(data){
   if(youtubeCard&&twitchCard)youtubeCard.after(twitchCard);
  }
 const requestedProvider=String(location.hash||"").replace(/^#provider-/,"");if(PROVIDERS.includes(requestedProvider)){const target=document.getElementById("provider-"+requestedProvider);if(target){target.scrollIntoView({behavior:"smooth",block:"center"});target.classList.add("ring-2","ring-orange-300");setTimeout(()=>target.classList.remove("ring-2","ring-orange-300"),2200);}}
- renderBioProviders();
+ await renderBioProviders(bioStatus);
  const plan=data.account_plan||{used:connected.length,limit:2,plan_key:"FREE"};
  $("count").textContent=connected.length+" / "+(Number(plan.limit)>0?Number(plan.limit):"Unlimited")+" connected accounts · "+plan.plan_key+" plan";
  const continueButton=$("continue");
@@ -180,12 +183,14 @@ function askMastodonInstance(initial="mastodon.social"){
 }
 
 async function refresh(){
- const d=await api("/api/social-auth/status");
+ // Authenticated no-store reads keep OAuth and verified profile state in sync.
+ const [d,bio]=await Promise.all([api("/api/social-auth/status",{cache:"no-store"}),api("/api/social-verification/status",{cache:"no-store"}).catch(()=>({accounts:[],account_plan:null}))]);
+ d.bio_status=bio;
  if(d.privileged){location.replace("/primary-admin.html");return}
  if(!d.policy_accepted){location.replace("/login.html");return}
  const manage=new URLSearchParams(location.search).get("manage")==="1";
  if((Number(d.connected_count)>0||d.onboarding_skipped)&&!manage){const onboarding=await api("/api/rewards/onboarding");location.replace(onboarding.completed?"/dashboard.html":"/creator-onboarding.html");return}
- render(d);
+ await render(d);
 }
 try{const c=await fetch("/api/config").then(r=>r.json());if(!c.firebase?.apiKey)throw Error("Sign-in is unavailable.");auth=getAuth(initializeApp(c.firebase));onAuthStateChanged(auth,u=>{if(!u){location.replace("/login.html");return}refresh().catch(e=>notice(e.message))});}catch(e){notice(e.message)}
 const params=new URLSearchParams(location.search);if(params.has("error")){const code=params.get("error");const reason=params.get("reason");notice(code==="quota_paused"?(reason?"Connection paused safely: "+reason:"The provider quota/rate-limit policy is not ready. No paid request was made.") :code==="callback_failed"?(reason?"Connection could not finish: "+reason:"The platform could not finish account verification.") :(({expired:"Connection expired. Please try again.",not_configured:"This provider is not configured yet.",denied:"You cancelled the platform authorisation.",token:"The platform could not complete authorisation.",linked_elsewhere:"This social account is already linked to another Air Snatcher user.",account_limit:"Your plan has reached its total connected social-account limit. Upgrade to add another account."})[code]||"Connection failed. Please try again."));}if(params.has("connected"))notice((names[normalizeProvider(params.get("connected"))]||"Social account")+" connected successfully.");if(["connected","error","reason","provider"].some(key=>params.has(key))){const clean=new URL(location.href);["connected","error","reason","provider","state"].forEach(key=>clean.searchParams.delete(key));history.replaceState({},document.title,clean.pathname+clean.search+clean.hash)}$("logout").onclick=()=>signOut(auth).then(()=>location.replace("/login.html"));
