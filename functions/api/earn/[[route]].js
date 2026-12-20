@@ -365,8 +365,8 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
   const submissions=route.match(/^campaigns\/([a-f0-9-]{36})\/submissions$/i);
   if(submissions&&request.method==="GET"){
    const campaign=await db.prepare("SELECT id FROM earn_campaigns WHERE id=? AND owner_id=?").bind(submissions[1],who.id).first();if(!campaign)return json({error:"Campaign not found in your workspace."},404);
-   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name,c.title,c.platform,c.category,c.reward_coins FROM earn_applications a JOIN users u ON u.id=a.creator_id JOIN earn_campaigns c ON c.id=a.campaign_id WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 WHEN 'ACCEPTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(submissions[1]).all();
-   return json({submissions:rows.results||[]});
+   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name,c.title,c.platform,c.category,c.target_url,c.thumbnail_url,c.reward_coins FROM earn_applications a JOIN users u ON u.id=a.creator_id JOIN earn_campaigns c ON c.id=a.campaign_id WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 WHEN 'ACCEPTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(submissions[1]).all();
+   return json({submissions:(rows.results||[]).map(normalizeTaskThumbnail)});
   }
   if(route==="admin/overview"&&request.method==="GET"){
    const configured=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(x=>String(x||"").toLowerCase().trim());
@@ -374,9 +374,9 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
    if(!primary)return json({error:"Primary Super Admin access required."},403);
    const [campaigns,submissions]=await Promise.all([
     db.prepare("SELECT c.*,u.email AS owner_email,u.display_name AS owner_name FROM earn_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all(),
-    db.prepare("SELECT a.*,c.title,c.platform,c.reward_coins,c.owner_id,u.display_name AS creator_name,u.email AS creator_email FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=a.creator_id ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 ELSE 1 END,a.created_at DESC LIMIT 500").all()
+    db.prepare("SELECT a.*,c.title,c.platform,c.target_url,c.thumbnail_url,c.reward_coins,c.owner_id,u.display_name AS creator_name,u.email AS creator_email FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=a.creator_id ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 ELSE 1 END,a.created_at DESC LIMIT 500").all()
    ]);
-   return json({campaigns:campaigns.results||[],submissions:submissions.results||[]});
+   return json({campaigns:(campaigns.results||[]).map(normalizeTaskThumbnail),submissions:(submissions.results||[]).map(normalizeTaskThumbnail)});
   }
   return json({error:"Earn Center route not found."},404);
  }catch(e){return json({error:e.message||"Earn Center request failed."},e.status||500)}
