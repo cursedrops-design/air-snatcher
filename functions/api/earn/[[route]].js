@@ -1,8 +1,20 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const id=()=>crypto.randomUUID();
 const txt=(v,n=1000)=>String(v??"").trim().slice(0,n);
+async function effectivePlan(db,userId){
+ const row=await db.prepare("SELECT u.plan_key,e.plan_key AS entitlement_key,e.status AS entitlement_status,e.starts_at,e.expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id WHERE u.id=?").bind(userId).first();
+ if(!row)return "FREE";
+ const now=Date.now(),starts=row.starts_at?Date.parse(row.starts_at):0,expires=row.expires_at?Date.parse(row.expires_at):0;
+ const entitlementValid=row.entitlement_status==="ACTIVE"&&(!starts||starts<=now)&&(!expires||expires>now);
+ if(row.entitlement_status==="ACTIVE"&&!entitlementValid){
+  await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE'").bind(userId).run();
+  await db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(userId).run();
+  return "FREE";
+ }
+ return String(entitlementValid?row.entitlement_key:row.plan_key||"FREE").toUpperCase();
+}
 const platforms=["YouTube","Instagram","Facebook","TikTok","X","Reddit","Bluesky","Twitch","Mastodon"];
-const categories=["CONTENT_AUDIT","CREATOR_RESEARCH","UGC_CREATION","THUMBNAIL_FEEDBACK","COLLABORATION"];
+const categories=["CONTENT_AUDIT","CREATOR_RESEARCH","UGC_CREATION","THUMBNAIL_FEEDBACK","COLLABORATION","PRIORITY_FEATURED"];
 async function identify(request,env){
  const h=request.headers.get("Authorization")||"";if(!h.startsWith("Bearer "))throw Object.assign(new Error("Please sign in again."),{status:401});
  const token=h.slice(7),project=env.FIREBASE_PROJECT_ID,key=env.FIREBASE_API_KEY;if(!token||!project||!key)throw Object.assign(new Error("Authentication is temporarily unavailable."),{status:503});
@@ -50,6 +62,7 @@ async function schema(db){
  await ensureCampaignColumn("budget_refunded","INTEGER NOT NULL DEFAULT 0");
  await ensureCampaignColumn("lifecycle_status","TEXT NOT NULL DEFAULT ''");
  await ensureCampaignColumn("failure_reason","TEXT NOT NULL DEFAULT ''");
+  await ensureCampaignColumn("boost_to_top","INTEGER NOT NULL DEFAULT 0");
  await db.prepare("UPDATE earn_campaigns SET budget_on_hold=CASE WHEN status IN ('OPEN','PAUSED') THEN MAX(0,budget_total-budget_spent-budget_refunded) ELSE 0 END,budget_refunded=CASE WHEN status='CLOSED' AND budget_refunded=0 THEN MAX(0,budget_total-budget_spent) ELSE budget_refunded END WHERE budget_on_hold=0 AND budget_refunded=0").run();
  await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
 }
@@ -164,8 +177,14 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
     const b=await request.json().catch(()=>null)||{};if(b.all===true){const r=await db.prepare("UPDATE earn_notifications SET read_at=CURRENT_TIMESTAMP WHERE user_id=? AND read_at IS NULL").bind(who.id).run();return json({success:true,marked_read:Number(r.meta?.changes||0)})}
     const nid=txt(b.id,100);if(!nid)return json({error:"Choose a notification."},400);const r=await db.prepare("UPDATE earn_notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=? AND read_at IS NULL").bind(nid,who.id).run();return json({success:true,marked_read:Number(r.meta?.changes||0)});
    }
-   if(route==="campaigns"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,(SELECT COUNT(*) FROM earn_applications a WHERE a.campaign_id=c.id AND a.status IN ('ACCEPTED','SUBMITTED','APPROVED')) AS filled,(SELECT status FROM earn_applications a WHERE a.campaign_id=c.id AND a.creator_id=? LIMIT 1) AS my_status FROM earn_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' ORDER BY c.created_at DESC LIMIT 100").bind(who.id).all();
+   if(route==="plan"&&request.method==="GET"){
+     const planKey=await effectivePlan(db,who.id),free=planKey==="FREE";
+     const active=await db.prepare("SELECT COUNT(*) AS total FROM earn_campaigns WHERE owner_id=? AND status IN ('OPEN','PAUSED') AND COALESCE(lifecycle_status,'')<>'FAILED'").bind(who.id).first();
+     const names={FREE:"Free",PREMIUM:"Premium",PREMIUM_PLUS:"Premium Plus",ULTIMATE_PREMIUM:"Ultimate Premium",ULTRA_ULTIMATE_PREMIUM:"Ultra Ultimate Premium",PREMIUM_PLUS_PLUS:"Premium Plus Plus"};
+     return json({plan_key:planKey,plan_name:names[planKey]||"Premium",active_tasks:Number(active?.total||0),limits:{max_active_tasks:free?1:null,max_creator_slots:free?3:100,featured:!free,advanced_categories:!free}});
+    }
+    if(route==="campaigns"&&request.method==="GET"){
+   const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,(SELECT COUNT(*) FROM earn_applications a WHERE a.campaign_id=c.id AND a.status IN ('ACCEPTED','SUBMITTED','APPROVED')) AS filled,(SELECT status FROM earn_applications a WHERE a.campaign_id=c.id AND a.creator_id=? LIMIT 1) AS my_status FROM earn_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' ORDER BY COALESCE(c.boost_to_top,0) DESC,c.created_at DESC LIMIT 100").bind(who.id).all();
    return json({campaigns:rows.results||[]});
   }
   if(route==="mine"&&request.method==="GET"){
@@ -178,9 +197,16 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
    return json({applications:apps.results||[],campaigns:campaigns.results||[],campaign_failures:failures.results||[],wallet:wallet||{balance:0,held_balance:0,total_earned:0,total_spent:0}});
   }
   if(route==="campaigns"&&request.method==="POST"){
-   const b=await request.json().catch(()=>null)||{},title=txt(b.title,120),brand=txt(b.brand_name,100),category=txt(b.category,40),platform=txt(b.platform,30),brief=txt(b.brief,3000),target=txt(b.target_url,1000),thumbnail=txt(b.thumbnail_url,2048),reward=Number(b.reward_coins),slots=Number(b.slots);
+   const b=await request.json().catch(()=>null)||{},title=txt(b.title,120),brand=txt(b.brand_name,100),category=txt(b.category,40),platform=txt(b.platform,30),brief=txt(b.brief,3000),target=txt(b.target_url,1000),thumbnail=txt(b.thumbnail_url,2048),reward=Number(b.reward_coins),slots=Number(b.slots),boostToTop=b.boost_to_top===true||b.boost_to_top==="true"||b.boost_to_top===1;
+    const planKey=await effectivePlan(db,who.id),free=planKey==="FREE",activeCount=await db.prepare("SELECT COUNT(*) AS total FROM earn_campaigns WHERE owner_id=? AND status IN ('OPEN','PAUSED') AND COALESCE(lifecycle_status,'')<>'FAILED'").bind(who.id).first(),activeTasks=Number(activeCount?.total||0);
+    const proCategories=["CREATOR_RESEARCH","UGC_CREATION","THUMBNAIL_FEEDBACK","COLLABORATION","PRIORITY_FEATURED"];
+    const limitError=(message,limit)=>json({error:"FREE_TIER_LIMIT_REACHED",code:"FREE_TIER_LIMIT_REACHED",message,plan_key:planKey,limit,upgrade_required:true},403);
+    if(free&&activeTasks>=1)return limitError("Free accounts can run 1 active task at a time. Upgrade to Premium for unlimited active tasks and higher creator slots.","active_tasks");
+    if(free&&slots>3)return limitError("Free tier is capped at 3 creator slots per task. Upgrade to Premium to unlock up to 100 slots.","creator_slots");
+    if(!free&&slots>100)return json({error:"CREATOR_SLOT_LIMIT_EXCEEDED",message:"Premium plans support up to 100 creator slots per task."},400);
+    if(free&&(proCategories.includes(category)||boostToTop))return limitError("This category or featured placement is locked on the Free plan. Upgrade to Premium to unlock advanced categories and featured placement.","premium_feature");
    const failCreate=async (reason,status=400)=>{const fid=id(),requested=Number.isSafeInteger(reward*slots)&&reward>0&&slots>0?Math.min(10000000,reward*slots):0;await db.prepare("INSERT INTO earn_campaign_failures(id,owner_id,title,brand_name,category,platform,brief,target_url,requested_reward,requested_slots,requested_budget,failure_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(fid,who.id,title||"Failed task creation",brand,category,platform,brief,target,reward>0&&reward<100001?reward:0,slots>0&&slots<501?slots:0,requested,reason).run();await notify(db,who.id,"CAMPAIGN_FAILED","Task creation failed",reason+" No AIR Coins were held.",fid);try{await notifyManagement(db,env,"CAMPAIGN_FAILED","Earning task creation failed",(title||"Untitled task")+" · "+reason+" No AIR Coins were held.",fid)}catch{}return json({error:reason,status:"FAILED",failure_id:fid},status)};
-   if(title.length<5||brand.length<2||!categories.includes(category)||!platforms.includes(platform)||brief.length<30||!Number.isSafeInteger(reward)||reward<1||reward>100000||!Number.isInteger(slots)||slots<1||slots>500||!Number.isSafeInteger(reward*slots)||reward*slots>10000000)return failCreate("Enter a title of at least 5 characters, supported task type and platform, instructions of at least 30 characters, a positive reward and 1–500 slots.");
+   if(title.length<5||brand.length<2||!categories.includes(category)||!platforms.includes(platform)||brief.length<30||!Number.isSafeInteger(reward)||reward<1||reward>100000||!Number.isInteger(slots)||slots<1||slots>100||!Number.isSafeInteger(reward*slots)||reward*slots>10000000)return failCreate("Enter a title of at least 5 characters, supported task type and platform, instructions of at least 30 characters, a positive reward and 1–500 slots.");
    const manipulation=/(watch[- ]?time|watch\s+hours?|paid\s+(?:views?|likes?|follows?|followers?|subscribers?|subscriptions?|engagement)|(?:buy|purchase|get|gain|boost|increase|pay\s+for)\s+\d*\s*(?:views?|likes?|follows?|followers?|subscribers?|subscriptions?)|(?:view4view|watch4watch|sub4sub|like4like|follow4follow|subscribe4subscribe)|engagement\s+(?:exchange|pod)|artificial\s+(?:engagement|views?|likes?|followers?|subscribers?)|(?:like|follow|subscribe|share)\s+(?:my|our|the)\s+(?:channel|page|account|video|post)|(?:watch|view)\s+(?:for\s+)?\d+\s*(?:minutes?|hours?)|(?:views?|likes?|followers?|subscribers?)\s+for\s+(?:coins?|rewards?|payment|money)|watch(?:ing)?\s+(?:videos?|my|our|the)\s+(?:to\s+)?(?:earn|get|receive)\s+(?:coins?|rewards?|payment))/i;
    if(manipulation.test(title+" "+brief))return failCreate("Tasks that reward watch time, views, likes, follows, subscriptions or artificial engagement are not allowed. Create a genuine review, research, UGC or collaboration task instead.");
    if(target&&!validHttps(target))return failCreate("The reference URL must be a public HTTPS link.");if(target&&!isMetaPublicLink(target)&&!await reachablePublicTarget(target))return failCreate("The reference URL could not be reached as a public HTTPS page. Check the link and try again.");if(thumbnail&&!validHttps(thumbnail))return failCreate("The preview thumbnail must be a valid public HTTPS URL.");
@@ -188,7 +214,7 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
    if(Number(wallet?.balance||0)<budget)return failCreate("Not enough available AIR Coins. Campaign budget required: "+budget+" coins. No coins were deducted.",409);
    let result;try{result=await db.batch([
     db.prepare("UPDATE coin_wallets SET balance=balance-?,held_balance=held_balance+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND balance>=?").bind(budget,budget,who.id,budget),
-    db.prepare("INSERT INTO earn_campaigns(id,owner_id,title,brand_name,category,platform,brief,target_url,thumbnail_url,reward_coins,slots,budget_total,budget_on_hold) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(cid,who.id,title,brand,category,platform,brief,target,thumbnail,reward,slots,budget,budget),
+    db.prepare("INSERT INTO earn_campaigns(id,owner_id,title,brand_name,category,platform,brief,target_url,thumbnail_url,reward_coins,slots,budget_total,budget_on_hold,boost_to_top) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(cid,who.id,title,brand,category,platform,brief,target,thumbnail,reward,slots,budget,budget,boostToTop?1:0),
     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_ESCROW',?,?,?,? FROM coin_wallets WHERE user_id=? AND EXISTS(SELECT 1 FROM earn_campaigns WHERE id=?)").bind(id(),who.id,-budget,Number(wallet.balance)-budget,cid,"Earn Center campaign budget held · "+title,who.id,cid)
    ])}catch{return failCreate("Campaign publication failed during initial D1 verification. The wallet hold was rolled back; no coins were deducted.",500)}
    if(!(result[0]?.meta?.changes>0&&result[1]?.meta?.changes>0&&result[2]?.meta?.changes>0)){
