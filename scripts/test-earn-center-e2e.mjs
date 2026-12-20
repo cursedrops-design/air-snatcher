@@ -176,7 +176,7 @@ try{
  r=await call(accounts.advertiser,"campaigns","POST",{title:"Insufficient budget test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with specific, actionable recommendations.",reward_coins:100,slots:2});
  ok(r.status===409,"campaign creation refuses insufficient available wallet balance");
  r=await call(accounts.creator3,"notifications");
- ok(r.status===200&&r.data.notifications.length===0,"notification inbox is private to each user account");
+ ok(r.status===200&&r.data.notifications.some(n=>n.event_type==="TASK_ACCEPTED")&&r.data.notifications.some(n=>n.event_type==="TASK_WITHDRAWN")&&r.data.notifications.every(n=>["TASK_ACCEPTED","TASK_WITHDRAWN"].includes(n.event_type)),"user notification inbox contains only that user's own Earn Center activity");
  console.log("Earn Center isolated D1 integration tests passed: "+checks+" assertions.");
 }catch(e){console.error(e);process.exitCode=1}
 finally{globalThis.fetch=originalFetch;db.sqlite.close()}
