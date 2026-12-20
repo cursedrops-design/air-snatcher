@@ -28,7 +28,7 @@ try{
  r=await call({...baseEnv,GEMINI_FREE_TIER_CONFIRMED:"false"});
  ok(r.status===503&&/free-tier/i.test(r.data.error),"Gemini requests remain blocked until free-tier use is explicitly confirmed");
  r=await call(baseEnv,{messages:[{role:"user",content:"kya karna he"}],page_context:{page:"Earn Center",section:"Create a task",content_mode:"marketplace",platform:"YouTube"}});
- ok(r.status===200&&/Hinglish/.test(r.data.reply),"Gemini reply is returned to the client");
+ ok(r.status===200&&/Haan, bilkul/.test(r.data.reply),"Gemini reply is returned to the client");
  ok(providerCalls===1&&lastGeminiRequest.url.includes("models/gemini-2.5-flash:generateContent"),"backend calls Gemini 2.5 Flash directly");
  ok(lastGeminiRequest.url.includes("key=gemini-test-secret")&&!JSON.stringify(r.data).includes("gemini-test-secret"),"Gemini API key is sent server-side and never returned in the response");
  const system=lastGeminiRequest.body.systemInstruction.parts.map(p=>p.text).join(" ");
