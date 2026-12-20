@@ -112,6 +112,8 @@ jobs:
         run: node scripts/check-earn-center.mjs
       - name: Exercise Earn Center escrow, approval, notifications and refunds against isolated D1
         run: node scripts/test-earn-center-e2e.mjs
+      - name: Test Gemini AI Assistant, multilingual context and free-tier quota safeguards
+        run: node scripts/test-gemini-ai-assistant.mjs
       - name: Install Chromium for browser QA
         run: |
           npm install --no-save --no-package-lock playwright
