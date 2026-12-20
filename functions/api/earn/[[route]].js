@@ -120,7 +120,7 @@ async function handleRequest({request,env}){
    if(!campaign||campaign.status!=="OPEN"||campaign.owner_id===who.id||(campaign.deadline&&campaign.deadline<new Date().toISOString().slice(0,10)))return json({error:"This earning task is unavailable."},409);
    const aid=id(),result=await db.prepare("INSERT INTO earn_applications(id,campaign_id,creator_id,status) SELECT ?,?,?, 'ACCEPTED' WHERE (SELECT COUNT(*) FROM earn_applications WHERE campaign_id=? AND status IN ('ACCEPTED','SUBMITTED','APPROVED'))<? AND NOT EXISTS(SELECT 1 FROM earn_applications WHERE campaign_id=? AND creator_id=?) AND EXISTS(SELECT 1 FROM earn_campaigns WHERE id=? AND status='OPEN' AND owner_id<>?)").bind(aid,cid,who.id,cid,Number(campaign.slots),cid,who.id,cid,who.id).run();
    if(!(result.meta?.changes>0))return json({error:"All places are filled, or you have already accepted this task."},409);
-   await notify(db,campaign.owner_id,"CREATOR_ACCEPTED","A creator accepted your task","A creator has accepted one of the available campaign slots.",aid);await notifyManagement(db,env,"CREATOR_ACCEPTED","Creator accepted an earning task","A creator accepted a campaign slot.",aid);
+   await notify(db,campaign.owner_id,"CREATOR_ACCEPTED","A creator accepted your task","A creator has accepted one of the available campaign slots.",aid);await notify(db,who.id,"TASK_ACCEPTED","Task accepted","You accepted a creator task. Open My Tasks to complete and submit your proof.",aid);await notifyManagement(db,env,"CREATOR_ACCEPTED","Creator accepted an earning task","A creator accepted a campaign slot.",aid);
    return json({success:true,application_id:aid,status:"ACCEPTED"},201);
   }
   const withdraw=route.match(/^applications\/([a-f0-9-]{36})\/withdraw$/i);
@@ -131,7 +131,7 @@ async function handleRequest({request,env}){
    const reason="Creator withdrew from this task before submitting work. The campaign slot has been released.";
    const result=await db.prepare("UPDATE earn_applications SET status='REJECTED',review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND creator_id=? AND status='ACCEPTED'").bind(reason,app.id,who.id).run();
    if(!(result.meta?.changes>0))return json({error:"Task status changed. Refresh and try again."},409);
-   await notify(db,app.owner_id,"CREATOR_WITHDREW","Creator withdrew from a task",app.title+": "+reason,app.id);await notifyManagement(db,env,"CREATOR_WITHDREW","Creator withdrew from an earning task",app.title+": "+reason,app.id);
+   await notify(db,app.owner_id,"CREATOR_WITHDREW","Creator withdrew from a task",app.title+": "+reason,app.id);await notify(db,who.id,"TASK_WITHDRAWN","Task withdrawn",app.title+": your assignment has been withdrawn and the slot released.",app.id);await notifyManagement(db,env,"CREATOR_WITHDREW","Creator withdrew from an earning task",app.title+": "+reason,app.id);
    return json({success:true,status:"REJECTED",slot_released:true});
   }
   const submit=route.match(/^applications\/([a-f0-9-]{36})\/submit$/i);
@@ -141,7 +141,7 @@ async function handleRequest({request,env}){
    const result=await db.prepare("UPDATE earn_applications SET status='SUBMITTED',proof_url=?,proof_note=?,submitted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND creator_id=? AND status='ACCEPTED' AND EXISTS(SELECT 1 FROM earn_campaigns c WHERE c.id=earn_applications.campaign_id AND c.status IN ('OPEN','PAUSED'))").bind(proof,note,submit[1],who.id).run();
    if(!(result.meta?.changes>0))return json({error:"This task cannot be submitted now. Check its status or ask the campaign owner."},409);
    const recipient=await db.prepare("SELECT c.owner_id,c.title FROM earn_campaigns c JOIN earn_applications a ON a.campaign_id=c.id WHERE a.id=?").bind(submit[1]).first();
-   if(recipient){await notify(db,recipient.owner_id,"PROOF_SUBMITTED","New creator proof submitted","A creator submitted work for: "+recipient.title,submit[1]);await notifyManagement(db,env,"PROOF_SUBMITTED","New creator proof submitted","A creator submitted work for: "+recipient.title,submit[1])}
+   if(recipient){await notify(db,recipient.owner_id,"PROOF_SUBMITTED","New creator proof submitted","A creator submitted work for: "+recipient.title,submit[1]);await notify(db,who.id,"PROOF_SUBMITTED_CONFIRMATION","Proof submitted","Your work was submitted for review: "+recipient.title,submit[1]);await notifyManagement(db,env,"PROOF_SUBMITTED","New creator proof submitted","A creator submitted work for: "+recipient.title,submit[1])}
    return json({success:true,status:"SUBMITTED"});
   }
   const review=route.match(/^applications\/([a-f0-9-]{36})\/review$/i);
