@@ -13,7 +13,7 @@ globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("generativelanguage.googleapis.com")){
   providerCalls++;lastGeminiRequest={url:String(url),headers:options.headers||{},body:JSON.parse(options.body||"{}")};
   if(providerMode==="quota")return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
-  if(providerMode==="image")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"image",reply_text:"Thumbnail generate kar raha hoon.",image_prompt:"Cinematic 16:9 mysterious robber YouTube thumbnail, dramatic lighting, no text."})}]}}],usageMetadata:{totalTokenCount:64}}),{status:200});
+  if(providerMode==="image")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"image",reply_text:"Teen thumbnail options bana raha hoon.",image_prompt:"",image_options:[{title:"Option 1",style:"Mystery",prompt:"Mystery close-up, no text, no letters, no watermark, no logos",hook_text:"NEVER CAUGHT!"},{title:"Option 2",style:"Chase",prompt:"Action chase, no text, no letters, no watermark, no logos",hook_text:"THE BIG CHASE"},{title:"Option 3",style:"Story",prompt:"Story hook, no text, no letters, no watermark, no logos",hook_text:"WHAT HAPPENED?"}]})}]}}],usageMetadata:{totalTokenCount:64}}),{status:200});
   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon."}]}}],usageMetadata:{totalTokenCount:58}}),{status:200});
  }
  if(String(url).includes("image.pollinations.ai/prompt/")){
@@ -23,7 +23,7 @@ globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("gen.pollinations.ai"))throw Error("Paid/credit-based Pollinations endpoint must never be called in strict zero-cost mode.");
  return originalFetch(url,options);
 };
-const baseEnv={AIR_SNATCHER_DB:db,FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"firebase-test",GEMINI_API_KEY:"gemini-test-secret",GEMINI_FREE_TIER_CONFIRMED:"true"};
+const baseEnv={AIR_SNATCHER_DB:db,AI:{run:async(model,args)=>({image:Buffer.from("mock-image").toString("base64")})},WORKERS_AI_FREE_PLAN_CONFIRMED:"true",FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"firebase-test",GEMINI_API_KEY:"gemini-test-secret",GEMINI_FREE_TIER_CONFIRMED:"true"};
 async function call(env,body={messages:[{role:"user",content:"kya karna he"}],page_context:{page:"Earn Center",section:"Create a task",content_mode:"marketplace",platform:"YouTube"}}){
  const req=new Request("https://air-snatcher.test/api/ai-assistant/chat",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
  const res=await onRequest({request:req,env});return {status:res.status,data:await res.json()};
@@ -44,11 +44,11 @@ try{
  ok(db.sqlite.prepare("SELECT neurons FROM ai_assistant_daily_usage").get().neurons===58,"Gemini token usage is tracked against the daily safety cap");
  providerMode="image";
  r=await call(baseEnv,{messages:[{role:"user",content:"concept he ek robber jo kabhi nahi pakda gaya iska image genrate karo yotube k liye thumbnail"}],page_context:{page:"AI Creator",content_mode:"thumbnail",platform:"YouTube"}});
- ok(r.status===200&&r.data.image?.startsWith("data:image/png;base64,"),"Hinglish/typo thumbnail request returns an actual image payload");
- ok(r.data.image_engine==="Pollinations Free (no API key)","strict zero-cost Pollinations route is reported");
- ok(lastImageRequest.url.includes("width=768&height=432")&&lastImageRequest.url.includes("nologo=true"),"free Pollinations endpoint requests a 16:9 image without logo");
+ ok(r.status===200&&Array.isArray(r.data.images)&&r.data.images.length===3,"Hinglish/typo thumbnail request returns exactly three image options");
+ ok(r.data.image_engine==="Cloudflare FLUX Schnell (Workers AI Free)","zero-watermark Cloudflare FLUX free route is reported");
+ ok(r.data.images.every(x=>x.prompt.includes("no text")&&x.hook_text.length>0),"all three image concepts prohibit generated text and include hook overlays");
  ok(widgetSource.includes("canvas.width=1920")&&widgetSource.includes("canvas.height=1080")&&widgetSource.includes("imageSmoothingQuality=\"high\"")&&widgetSource.includes("Download Full HD Thumbnail"),"frontend exports a 1920x1080 PNG thumbnail using high-quality browser upscaling");
- ok(!("Authorization" in lastImageRequest.headers)&&!lastImageRequest.url.includes("POLLINATIONS_API_KEY"),"strict zero-cost Pollinations request sends no API key or paid-credit authorization");
+ ok(!source.includes("gen.pollinations.ai")&&!source.includes("POLLINATIONS_API_KEY"),"backend never calls authenticated Pollinations credits or exposes its API key");
  providerMode="quota";
  r=await call(baseEnv);
  ok(r.status===429&&r.data.paused===true,"Gemini quota response pauses requests until the next UTC reset");
