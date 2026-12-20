@@ -7,6 +7,10 @@ async function ensureCampaignTaskOperationsSchema(db){
  for(const [column,definition] of [["priority","TEXT NOT NULL DEFAULT 'NORMAL'"],["workstream","TEXT NOT NULL DEFAULT 'OTHER'"],["assignee_label","TEXT NOT NULL DEFAULT ''"],["review_due_date","TEXT"]]){
   try{await db.prepare("ALTER TABLE campaign_tasks ADD COLUMN "+column+" "+definition).run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
  }
+ await db.prepare("CREATE TABLE IF NOT EXISTS reward_tasks (id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,platform TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',destination_url TEXT NOT NULL,reward_coins INTEGER NOT NULL CHECK(reward_coins>0),timer_seconds INTEGER NOT NULL DEFAULT 30,active INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,campaign_id TEXT,quantity INTEGER NOT NULL DEFAULT 1)").run();
+ for(const [column,definition] of [["campaign_id","TEXT"],["quantity","INTEGER NOT NULL DEFAULT 1"]]){
+  try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN "+column+" "+definition).run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
+ }
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_tasks_priority_due ON campaign_tasks(priority,due_date)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_tasks_review_due ON campaign_tasks(review_due_date,status)").run();
  campaignTaskOperationsSchemaReady=true;
@@ -300,8 +304,13 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  if(!env.AIR_SNATCHER_DB)return json({error:"Theme settings are temporarily unavailable."},503);
  const db=env.AIR_SNATCHER_DB;
  await db.prepare("CREATE TABLE IF NOT EXISTS platform_seasonal_theme_schedules (id TEXT PRIMARY KEY,theme_key TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,start_date TEXT NOT NULL,end_date TEXT NOT NULL,updated_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
- const schedules=await db.prepare("SELECT theme_key,enabled,start_date,end_date FROM platform_seasonal_theme_schedules ORDER BY start_date ASC,created_at ASC").all();
- return json({schedules:schedules.results||[]});
+ await db.prepare("CREATE TABLE IF NOT EXISTS platform_theme_settings (id INTEGER PRIMARY KEY CHECK(id=1),active_theme_key TEXT NOT NULL DEFAULT 'AUTO',updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("INSERT OR IGNORE INTO platform_theme_settings(id,active_theme_key) VALUES (1,'AUTO')").run();
+ const [schedules,setting]=await Promise.all([
+  db.prepare("SELECT theme_key,enabled,start_date,end_date FROM platform_seasonal_theme_schedules ORDER BY start_date ASC,created_at ASC").all(),
+  db.prepare("SELECT active_theme_key,updated_at FROM platform_theme_settings WHERE id=1").first()
+ ]);
+ return json({schedules:schedules.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
  
  if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
@@ -595,14 +604,21 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    if(route==="primary-admin/seasonal-theme"){
  if(!ownerAccess)return json({error:"Seasonal theme controls are reserved for the Primary Super Admin."},403);
  await db.prepare("CREATE TABLE IF NOT EXISTS platform_seasonal_theme_schedules (id TEXT PRIMARY KEY,theme_key TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,start_date TEXT NOT NULL,end_date TEXT NOT NULL,updated_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS platform_theme_settings (id INTEGER PRIMARY KEY CHECK(id=1),active_theme_key TEXT NOT NULL DEFAULT 'AUTO',updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("INSERT OR IGNORE INTO platform_theme_settings(id,active_theme_key) VALUES (1,'AUTO')").run();
  if(request.method==="GET"){
-  const schedules=await db.prepare("SELECT theme_key,enabled,start_date,end_date FROM platform_seasonal_theme_schedules ORDER BY start_date ASC,created_at ASC").all();
-  return json({schedules:schedules.results||[]});
+  const [schedules,setting]=await Promise.all([
+   db.prepare("SELECT theme_key,enabled,start_date,end_date FROM platform_seasonal_theme_schedules ORDER BY start_date ASC,created_at ASC").all(),
+   db.prepare("SELECT active_theme_key,updated_at FROM platform_theme_settings WHERE id=1").first()
+  ]);
+  return json({schedules:schedules.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
  if(request.method==="PUT"){
   const b=await request.json().catch(()=>null);if(!b||typeof b!=="object"||!Array.isArray(b.schedules))return json({error:"Send a seasonal schedule list."},400);
   if(b.schedules.length>24)return json({error:"A maximum of 24 seasonal schedules is allowed."},400);
   const allowedThemes=["SANTA","KITE","HOLI","DIWALI","EID","NEW_YEAR",...["CHRISTMAS","KITE_FESTIVAL","HOLI","DIWALI","EID","NEW_YEAR","NAVRATRI","GANESH","ONAM","PONGAL","RAKSHA_BANDHAN","VALENTINE"].flatMap(prefix=>Array.from({length:10},(_,i)=>prefix+"_"+String(i+1).padStart(2,"0")))];
+  const activeThemeKey=String(b.active_theme_key||"AUTO");
+  if(activeThemeKey!=="AUTO"&&activeThemeKey!=="LUXURY_SILVER"&&!allowedThemes.includes(activeThemeKey))return json({error:"Choose a supported User Panel theme."},400);
   const validDate=v=>typeof v==="string"&&v.length===10&&v[4]==="-"&&v[7]==="-"&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
   const rows=[];
   for(const item of b.schedules){
@@ -614,12 +630,15 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   }
   const active=rows.filter(x=>x.enabled).sort((x,y)=>x.start.localeCompare(y.start));
   for(let i=1;i<active.length;i++)if(active[i].start<=active[i-1].end)return json({error:"Enabled seasonal schedules cannot overlap. Adjust the dates so each festival has its own period."},409);
-  const statements=[db.prepare("DELETE FROM platform_seasonal_theme_schedules")];
+  const statements=[db.prepare("DELETE FROM platform_seasonal_theme_schedules"),db.prepare("UPDATE platform_theme_settings SET active_theme_key=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").bind(activeThemeKey,user.id)];
   for(const row of rows)statements.push(db.prepare("INSERT INTO platform_seasonal_theme_schedules (id,theme_key,enabled,start_date,end_date,updated_by) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),row.theme,row.enabled?1:0,row.start,row.end,user.id));
-  statements.push(db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SEASONAL_THEME_SCHEDULE_UPDATED","PLATFORM_SETTING","platform_seasonal_theme_schedules",JSON.stringify({schedule_count:rows.length,enabled_count:active.length,themes:rows.map(x=>x.theme)})));
+  statements.push(db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"USER_THEME_SETTINGS_UPDATED","PLATFORM_SETTING","platform_theme_settings",JSON.stringify({active_theme_key:activeThemeKey,schedule_count:rows.length,enabled_count:active.length,themes:rows.map(x=>x.theme)})));
   await db.batch(statements);
-  const saved=await db.prepare("SELECT theme_key,enabled,start_date,end_date FROM platform_seasonal_theme_schedules ORDER BY start_date ASC,created_at ASC").all();
-  return json({success:true,schedules:saved.results||[]});
+  const [saved,setting]=await Promise.all([
+   db.prepare("SELECT theme_key,enabled,start_date,end_date FROM platform_seasonal_theme_schedules ORDER BY start_date ASC,created_at ASC").all(),
+   db.prepare("SELECT active_theme_key,updated_at FROM platform_theme_settings WHERE id=1").first()
+  ]);
+  return json({success:true,schedules:saved.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
  return json({error:"Method not allowed."},405);
 }
@@ -1038,33 +1057,37 @@ if(route==="primary-admin/support-tickets"){
     return json({success:true,user_id:targetId,status});
    }
    if(route==="primary-admin/entitlement"&&request.method==="PUT"){
-    const body=await request.json().catch(()=>null),userId=String(body?.user_id||""),planKey=String(body?.plan_key||""),status=String(body?.status||"ACTIVE"),expiresRaw=body?.expires_at;
+    const body=await request.json().catch(()=>null),userId=String(body?.user_id||""),planKey=String(body?.plan_key||""),status=String(body?.status||"ACTIVE"),expiresRaw=body?.expires_at,grantType=String(body?.grant_type||"PAYMENT_VERIFIED"),grantReason=String(body?.reason||"").trim().slice(0,500);
     const allowed=["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
-    if(!body||!userId||!allowed.includes(planKey)||!["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(status))return json({error:"Invalid user plan assignment."},400);
+    if(!body||!userId||!allowed.includes(planKey)||!["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(status)||!["PAYMENT_VERIFIED","COMPLIMENTARY"].includes(grantType))return json({error:"Invalid user plan assignment."},400);
     const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(userId).first();
     if(!target)return json({error:"User account not found."},404);
-    if(planKey!=="FREE"&&status==="ACTIVE"){
+    if(grantType==="COMPLIMENTARY"&&(!ownerAccess||planKey==="FREE"||status!=="ACTIVE"||grantReason.length<8))return json({error:"Complimentary VIP grants require Primary Owner access, a paid plan, Active status and a reason of at least 8 characters."},403);
+    if(grantType==="PAYMENT_VERIFIED"&&planKey!=="FREE"&&status==="ACTIVE"){
      const paid=await db.prepare("SELECT p.id FROM membership_payments p JOIN membership_enquiries e ON e.id=p.enquiry_id WHERE p.user_id=? AND p.plan_key=? AND p.status='VERIFIED' AND e.status='APPROVED' ORDER BY p.verified_at DESC LIMIT 1").bind(userId,planKey).first();
-     if(!paid)return json({error:"A verified payment linked to an approved membership enquiry is required before activating a paid plan."},409);
+     if(!paid)return json({error:"A verified payment linked to an approved membership enquiry is required before activating a paid plan. Choose Complimentary grant only for an authorized owner-awarded VIP."},409);
     }
     const plan=await db.prepare("SELECT active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
     if(!plan||!plan.active)return json({error:"This plan is inactive. Activate it in Plan limits first."},409);
     let expiresAt=null;
     if(expiresRaw!==undefined&&expiresRaw!==null&&String(expiresRaw)!==""){
      const raw=String(expiresRaw);
-     if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(raw))return json({error:"Expiry must be a valid date."},400);
+     if(!/^\d{4}-\d{2}-\d{2}$/.test(raw))return json({error:"Expiry must be a valid date."},400);
      const parsed=new Date(raw+"T23:59:59.000Z");
      if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==raw)return json({error:"Expiry must be a valid date."},400);
      expiresAt=parsed.toISOString();
     }
-    await db.prepare("UPDATE users SET plan_key=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(planKey,userId).run();
+    if(status==="ACTIVE"&&planKey!=="FREE"&&expiresAt&&Date.parse(expiresAt)<=Date.now())return json({error:"An active paid plan must have an expiry date in the future."},400);
+    const effectiveUserPlan=status==="ACTIVE"&&(!expiresAt||Date.parse(expiresAt)>Date.now())?planKey:"FREE";
+    await db.prepare("UPDATE users SET plan_key=?,plan_tier=?,plan_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(effectiveUserPlan,effectiveUserPlan,effectiveUserPlan==="FREE"?null:expiresAt,userId).run();
     const entitlementUpdate=await db.prepare("UPDATE user_entitlements SET plan_key=?,status=?,starts_at=CURRENT_TIMESTAMP,expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(planKey,status,expiresAt,userId).run();
     if(!(entitlementUpdate.meta?.changes>0))await db.prepare("INSERT INTO user_entitlements (user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP)").bind(userId,planKey,status,expiresAt).run();
+    const auditDetails={plan_key:planKey,status,expires_at:expiresAt,grant_type:grantType,reason:grantType==="COMPLIMENTARY"?grantReason:null};
     await db.batch([
-      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"USER_PLAN_ASSIGNED","USER_ACCOUNT",userId,JSON.stringify({plan_key:planKey,status,expires_at:expiresAt})),
-      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),userId,"MEMBERSHIP_ENTITLEMENT_UPDATED","USER_ACCOUNT",userId,JSON.stringify({plan_key:planKey,status,expires_at:expiresAt}))
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,grantType==="COMPLIMENTARY"?"COMPLIMENTARY_VIP_GRANTED":"USER_PLAN_ASSIGNED","USER_ACCOUNT",userId,JSON.stringify(auditDetails)),
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),userId,"MEMBERSHIP_ENTITLEMENT_UPDATED","USER_ACCOUNT",userId,JSON.stringify(auditDetails))
      ]);
-    return json({success:true});
+    return json({success:true,grant_type:grantType,plan_key:planKey,status,expires_at:expiresAt});
    }
    if(route==="primary-admin/plans"&&request.method==="GET"){
     const plans=await db.prepare("SELECT plan_key,display_name,limits_json,active,updated_at FROM plan_catalog ORDER BY CASE plan_key WHEN 'FREE' THEN 1 WHEN 'PREMIUM' THEN 2 WHEN 'PREMIUM_PLUS' THEN 3 WHEN 'ULTIMATE_PREMIUM' THEN 4 WHEN 'ULTRA_ULTIMATE_PREMIUM' THEN 5 ELSE 6 END").all();
@@ -1170,6 +1193,13 @@ if(route==="primary-admin/support-tickets"){
    await db.prepare("CREATE TABLE IF NOT EXISTS reward_tasks (id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,platform TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',destination_url TEXT NOT NULL,reward_coins INTEGER NOT NULL CHECK(reward_coins>0),timer_seconds INTEGER NOT NULL DEFAULT 30,active INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,campaign_id TEXT,quantity INTEGER NOT NULL DEFAULT 1)").run();
    try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN campaign_id TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
    try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+   let taskLimit=effectivePlan==="FREE"?2:null;
+   try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured;}catch{}
+   if(taskLimit!==null){
+    const taskCount=await db.prepare("SELECT (SELECT COUNT(*) FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?) + (SELECT COUNT(*) FROM reward_tasks rt INNER JOIN campaigns c ON c.id=rt.campaign_id WHERE c.owner_id=?) AS total").bind(user.id,user.id).first();
+    const usedTasks=Number(taskCount?.total||0);
+    if(usedTasks+1>taskLimit)return json({error:"Your "+effectivePlan+" plan allows "+taskLimit+" total campaign tasks. You currently use "+usedTasks+". Upgrade your plan or remove unused tasks to launch another campaign.",limit:taskLimit,used:usedTasks,requested:1,plan:effectivePlan},409);
+   }
    const wallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(user.id).first(),balance=Number(wallet?.balance||0);
    if(balance<totalReward)return json({error:"Insufficient wallet balance. This campaign needs "+totalReward+" coins, but your available balance is "+balance+"."},409);
    const usageReservation=await reserveFacilityUsage(db,user.id,"campaigns");if(!usageReservation.allowed)return json({error:"Campaign creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"campaigns",used:usageReservation.used,limit:usageReservation.limit},429);
@@ -1205,6 +1235,7 @@ if(route==="primary-admin/support-tickets"){
    const sourceId=campaignDuplicateMatch[1],body=await request.json().catch(()=>({}));
    const source=await db.prepare("SELECT id,name,objective,post_url,tier,channels_json FROM campaigns WHERE id=? AND owner_id=?").bind(sourceId,user.id).first();
    if(!source)return json({error:"Campaign not found."},404);
+   await ensureCampaignTaskOperationsSchema(db);
    const name=String(body.name||("Copy of "+source.name)).trim();
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    const includeTasks=body.include_tasks===true,includeContent=body.include_content===true;
@@ -1219,7 +1250,7 @@ if(route==="primary-admin/support-tickets"){
    const counts=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=? AND status='ACTIVE'").bind(user.id).first();
    if(campaignLimit!==null&&Number(counts?.total||0)>=campaignLimit)return json({error:"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:Number(counts?.total||0),plan:effectivePlan},409);
    if(taskRows.length&&taskLimit!==null){
-    const taskCount=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?").bind(user.id).first();
+    const taskCount=await db.prepare("SELECT (SELECT COUNT(*) FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?) + (SELECT COUNT(*) FROM reward_tasks rt INNER JOIN campaigns c ON c.id=rt.campaign_id WHERE c.owner_id=?) AS total").bind(user.id,user.id).first();
     if(Number(taskCount?.total||0)+taskRows.length>taskLimit)return json({error:"Copying these tasks would exceed your plan limit of "+taskLimit+" total tasks.",limit:taskLimit,used:Number(taskCount?.total||0),requested:taskRows.length,plan:effectivePlan},409);
    }
    const campaignUsage=await reserveFacilityUsage(db,user.id,"campaigns");
@@ -1336,7 +1367,7 @@ if(route==="primary-admin/support-tickets"){
     let taskLimit=null;
     try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured;}catch{}
     if(taskLimit!==null){
-     const totalTasks=await db.prepare("SELECT COUNT(*) AS total FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?").bind(user.id).first();
+     const totalTasks=await db.prepare("SELECT (SELECT COUNT(*) FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?) + (SELECT COUNT(*) FROM reward_tasks rt INNER JOIN campaigns c ON c.id=rt.campaign_id WHERE c.owner_id=?) AS total").bind(user.id,user.id).first();
      if((totalTasks?.total||0)>=taskLimit)return json({error:"You have reached your plan limit of "+taskLimit+" total tasks.",limit:taskLimit,used:totalTasks?.total||0,plan:effectivePlan},409);
     }
     const usageReservation=await reserveFacilityUsage(db,user.id,"tasks");
