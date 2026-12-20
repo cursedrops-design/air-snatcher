@@ -85,7 +85,7 @@ export async function onRequest({request,env}){
    return json({thumbnail_tests:tests.results||[],votes:votes.results||[],submissions:submissions.results||[],requests:requests.results||[]});
   }
   if(route==="requests"&&request.method==="POST"){
-   const b=await request.json().catch(()=>null),kind=txt(b?.kind,30).toUpperCase(),title=txt(b?.title,120),description=txt(b?.description,1200),target=txt(b?.target_url,500),optionA=txt(b?.option_a,300),optionB=txt(b?.option_b,300),optionAUrl=txt(b?.option_a_url,1000),optionBUrl=txt(b?.option_b_url,1000),optionAImage=txt(b?.option_a_image_url,1000),optionBImage=txt(b?.option_b_image_url,1000);
+   const b=await request.json().catch(()=>null),kind=txt(b?.kind,30).toUpperCase(),title=txt(b?.title,120),description=txt(b?.description,1200),target=txt(b?.target_url,500),optionA=txt(b?.option_a,300),optionB=txt(b?.option_b,300),optionAUrl=txt(b?.option_a_url,1000),optionBUrl=txt(b?.option_b_url,1000),optionAImage=txt(b?.option_a_image_url,350000),optionBImage=txt(b?.option_b_image_url,350000);
    const pricing={THUMBNAIL_AB_TEST:30,SCRIPT_VIDEO_AUDIT:40,SHOUTOUT_COLLAB:50},cost=pricing[kind];
    if(!cost||title.length<5||description.length<20)return json({error:"Choose a request type, add a clear title and provide at least 20 characters of context."},400);
    if(kind==="THUMBNAIL_AB_TEST"&&(optionA.length<5||optionB.length<5))return json({error:"Add both thumbnail / title options (at least 5 characters each)."},400);
