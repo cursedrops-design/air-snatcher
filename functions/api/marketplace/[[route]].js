@@ -83,6 +83,7 @@ export async function onRequest({request,env}){
    const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
    if(!owner)return json({error:"Primary Super Admin access is required."},403);
    await ensureSchema(db);
+   await refreshPaymentCompliance(db);
    if(route==="admin/audience-verifications"&&request.method==="GET"){
     const rows=await db.prepare("SELECT v.*,u.display_name,u.email FROM creator_audience_verifications v JOIN users u ON u.id=v.user_id ORDER BY CASE v.status WHEN 'PENDING' THEN 0 ELSE 1 END,v.updated_at DESC LIMIT 300").all();return json({verifications:rows.results||[]});
    }
@@ -100,6 +101,7 @@ export async function onRequest({request,env}){
     const b=await request.json().catch(()=>({})),status=String(b.status||"");if(!["AWAITING_PAYMENT","SETTLED"].includes(status))return json({error:"Choose AWAITING_PAYMENT (brand must still pay) or SETTLED (settlement verified)."},400);
     const row=await db.prepare("SELECT id,status FROM marketplace_payment_records WHERE id=? AND status IN ('OVERDUE','DISPUTED')").bind(paymentAdmin[1]).first();if(!row)return json({error:"Overdue/disputed payment not found."},404);
     await db.prepare("UPDATE marketplace_payment_records SET status=?,dispute_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,status==="SETTLED"?"Resolved by Primary Super Admin":"",paymentAdmin[1]).run();
+    if(status==="SETTLED")await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=(SELECT application_id FROM marketplace_payment_records WHERE id=?)").bind(paymentAdmin[1]).run();
     await addPaymentEvent(db,paymentAdmin[1],who.id,"OWNER_RESOLVED_PAYMENT",{status,note:text(b.note,1000)});
     await refreshPaymentCompliance(db);return json({success:true,status});
    }
