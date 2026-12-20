@@ -47,7 +47,7 @@ try{
  ok(r.status===200&&Array.isArray(r.data.images)&&r.data.images.length===3,"Hinglish/typo thumbnail request returns exactly three image options");
  ok(r.data.image_engine==="Cloudflare FLUX Schnell (Workers AI Free)","zero-watermark Cloudflare FLUX free route is reported");
  ok(r.data.images.every(x=>x.prompt.includes("no text")&&x.hook_text.length>0),"all three image concepts prohibit generated text and include hook overlays");
- ok(widgetSource.includes("canvas.width=1920")&&widgetSource.includes("canvas.height=1080")&&widgetSource.includes("imageSmoothingQuality=\"high\"")&&widgetSource.includes("Download Full HD Thumbnail"),"frontend exports a 1920x1080 PNG thumbnail using high-quality browser upscaling");
+ ok(widgetSource.includes("canvas.width=1920")&&widgetSource.includes("canvas.height=1080")&&widgetSource.includes("as-ai-options")&&widgetSource.includes("Show hook text")&&widgetSource.includes("Download HD PNG"),"frontend renders three 1920x1080 thumbnail cards with hook overlay toggle and HD download");
  ok(!source.includes("gen.pollinations.ai")&&!source.includes("POLLINATIONS_API_KEY"),"backend never calls authenticated Pollinations credits or exposes its API key");
  providerMode="quota";
  r=await call(baseEnv);
