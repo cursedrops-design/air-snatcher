@@ -20,7 +20,8 @@ export async function mountAiCreatorForCurrentUser(){
     const identity=await response.json().catch(()=>({}));
     if(!response.ok)return;
     const profile=identity.user||{};
-    const isPrimaryOwner=profile.is_primary_super_admin===true||profile.role==="PRIMARY_SUPER_ADMIN";\n     if(!isPrimaryOwner&&(profile.role!=="USER"||profile.staff_role))return;
+    const isPrimaryOwner=profile.is_primary_super_admin===true||profile.role==="PRIMARY_SUPER_ADMIN";
+     if(!isPrimaryOwner&&(profile.role!=="USER"||profile.staff_role))return;
     const api=async(path,options={})=>{
      const current=auth.currentUser;
      if(!current)throw Error("Please sign in again.");
@@ -169,7 +170,8 @@ export function mountAiCreator(api){
   return intro+"\n\nI can help you plan the next step, organise your content, draft a campaign or product listing, or prepare a YouTube SEO pack.\n\nTo get started, tell me your goal, the audience you want to reach and the platform you’re using. I’ll shape the guidance around "+section+"."+note;
  };
  const isProviderFailure=message=>/both free ai text engines|quota|rate.?limit|provider.*unavailable|temporarily unavailable|service unavailable|429|502|503/i.test(String(message||""));
-\n async function sendMessage(text,voiceBlob=null){
+
+ async function sendMessage(text,voiceBlob=null){
   const content=String(text||"").trim();if((!content&&!voiceBlob)||busy)return;
   busy=true;send.disabled=true;input.disabled=true;panel.querySelector("#asAiMic").disabled=true;if(content){add("user",content);history.push({role:"user",content})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{let payload;if(voiceBlob){payload=new FormData();payload.append("audio",voiceBlob,"voice.webm");payload.append("messages",JSON.stringify(history.slice(-10)));payload.append("page_context",JSON.stringify(pageContext()))}else payload=JSON.stringify({messages:history.slice(-10),page_context:pageContext()});const result=await api("/api/ai-assistant/chat",{method:"POST",body:payload});const reply=String(result.reply||"").trim();if(!reply)throw Error("AI returned an empty response.");if(isProviderFailure(reply))throw Error(reply);if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.image_engine,images:result.images||[],imagePrompt:result.image_prompt,imageError:result.image_error})}else{pending.remove();add("assistant",reply,{engine:result.engine||"AI",imageEngine:result.image_engine,images:result.images||[],imagePrompt:result.image_prompt,imageError:result.image_error})}history.push({role:"assistant",content:reply})}
