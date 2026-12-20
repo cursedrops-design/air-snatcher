@@ -44,7 +44,7 @@ utility.innerHTML='<strong class="as-utility-title"></strong><span class="as-uti
 utility.querySelector(".as-utility-title").textContent=title;
 if(wallet){const out=utility.querySelector(".as-utility-wallet");const sync=()=>out.textContent="Wallet · "+wallet.textContent.replace(/^Wallet:\s*/,"");sync();new MutationObserver(sync).observe(wallet,{subtree:true,childList:true,characterData:true})}
 if(badge){const out=utility.querySelector(".as-utility-notifications");const sync=()=>out.textContent="Notifications · "+(badge.textContent||"0").trim();sync();new MutationObserver(sync).observe(badge,{subtree:true,childList:true,characterData:true})}
-utility.querySelector("button").addEventListener("click",()=>{const trigger=document.querySelector("#earnAiAssistantTrigger,#aiAssistantTrigger,[data-open-ai-assistant]");if(trigger)trigger.click();else window.dispatchEvent(new CustomEvent("air-snatcher:open-ai-assistant"))});
+utility.querySelector("button").addEventListener("click",()=>{const trigger=document.querySelector("#earnAiAssistantTrigger,#aiAssistantTrigger,#asAiLauncher,[data-open-ai-assistant]");if(trigger)trigger.click();else window.dispatchEvent(new CustomEvent("air-snatcher:open-ai-assistant"))});
 main.insertBefore(utility,header||main.firstChild);
 document.querySelectorAll('a[href="/dashboard.html"],a[href="/dashboard.html#overview"]').forEach(a=>{if(/back to dashboard|dashboard/i.test(a.textContent||""))a.classList.add("as-hide-redundant")});
 })();
