@@ -33,6 +33,7 @@ jobs:
           node-version: "22"
       - name: Check Cloudflare Pages function syntax
         run: |
+          node --check 'workspace-shell.js'
           node --check 'ai-assistant-widget.js'
           node --check 'seasonal-theme.js'
           node --check 'seasonal-theme-catalog.js'
