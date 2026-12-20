@@ -32,7 +32,7 @@ must(page.includes("data-decision=\"CHANGES_REQUESTED\"")&&page.includes("Reject
 must(api.includes("/withdraw$/i")&&api.includes("slot_released")&&page.includes("data-withdraw"),"Creators must be able to withdraw unsubmitted accepted tasks safely");
 must(page.includes("Open campaign reference")&&api.includes("c.target_url"),"Creators and campaign owners must be able to open the campaign reference URL");
 must(page.includes("notificationToggle")&&page.includes("notificationPanel")&&page.includes("markAllRead"),"Earn Center notification controls are missing");
-must(page.includes('if(name==="campaigns")loadCampaigns().catch')&&page.includes("loadCampaigns(),loadNotifications()"),"My campaigns tab and manual refresh must fetch current submissions and wallet data");
+must(page.includes('if(name==="campaigns")Promise.all([loadCampaigns(),loadNotifications(),loadWalletSummary()])')&&page.includes("loadCampaigns(),loadNotifications(),loadWalletSummary()"),"My campaigns tab and manual refresh must fetch current submissions, notifications and wallet data");
 must(page.includes("Request timed out")&&page.includes("cache:\"no-store\"")&&page.includes("setInterval"),"Earn Center reliable fetch and auto-refresh safeguards are missing");
 must(!page.includes('try{s=await api("campaigns/"+c.id+"/submissions")}catch{}'),"Campaign submission fetch errors must not be silently hidden");
 must(dashboard.includes('href="/earn-center.html"')&&hub.includes('href="/earn-center.html"'),"User Panel navigation does not expose Earn Center");
