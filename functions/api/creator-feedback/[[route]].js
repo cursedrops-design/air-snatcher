@@ -77,7 +77,7 @@ export async function onRequest({request,env}){
   if(!user||user.role!=="USER"||user.status!=="ACTIVE")return json({error:"Creator Feedback tasks are available to standard User accounts only."},403);
   if(route===""&&request.method==="GET"){
    const [tests,votes,submissions,requests]=await Promise.all([
-    db.prepare("SELECT id,title,context,option_a,option_b,option_a_image_url,option_b_image_url FROM creator_thumbnail_tests WHERE active=1 ORDER BY id").all(),
+    db.prepare("SELECT id,title,context,option_a,option_b,option_a_image_url,option_b_image_url FROM creator_thumbnail_tests WHERE active=1 AND id NOT LIKE 'thumb-test-%' ORDER BY created_at DESC LIMIT 60").all(),
     db.prepare("SELECT test_id,choice,feedback FROM creator_thumbnail_votes WHERE user_id=?").bind(user.id).all(),
     db.prepare("SELECT id,kind,target_url,proof_url,feedback,status,coins_awarded,review_note,created_at FROM creator_feedback_submissions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all(),
     db.prepare("SELECT r.id,r.kind,r.title,r.description,r.target_url,r.option_a,r.option_b,r.option_a_url,r.option_b_url,r.option_a_image_url,r.option_b_image_url,r.coin_cost,r.created_at,u.display_name,u.email FROM creator_feedback_requests r JOIN users u ON u.id=r.user_id WHERE r.status='PUBLISHED' ORDER BY r.created_at DESC LIMIT 60").all()
