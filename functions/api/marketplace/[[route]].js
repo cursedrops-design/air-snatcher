@@ -243,7 +243,7 @@ export async function onRequest({request,env}){
    const app=await db.prepare("SELECT a.id,a.status,c.owner_id,c.slots,c.status AS campaign_status FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
    if(!app||app.owner_id!==user.id)return json({error:"Application not found in your campaign workspace."},404);
    if(status==="ACCEPTED"){
-    const eligibility=await db.prepare("SELECT a.creator_id,COALESCE(u.plan_key,'FREE') AS plan_key,v.status AS verification_status,v.verified_count FROM marketplace_applications a JOIN users u ON u.id=a.creator_id LEFT JOIN creator_audience_verifications v ON v.user_id=a.creator_id WHERE a.id=?").bind(aid).first();
+    const eligibility=await db.prepare("SELECT a.creator_id,COALESCE((SELECT ue.plan_key FROM user_entitlements ue WHERE ue.user_id=a.creator_id AND ue.status='ACTIVE' AND ue.starts_at<=CURRENT_TIMESTAMP AND (ue.expires_at IS NULL OR ue.expires_at>CURRENT_TIMESTAMP)),u.plan_key,'FREE') AS plan_key,v.status AS verification_status,v.verified_count FROM marketplace_applications a JOIN users u ON u.id=a.creator_id LEFT JOIN creator_audience_verifications v ON v.user_id=a.creator_id WHERE a.id=?").bind(aid).first();
     const vip=String(eligibility?.plan_key||"FREE").toUpperCase()!=="FREE";
     if(!vip&&!(eligibility?.verification_status==="APPROVED"&&Number(eligibility?.verified_count||0)>=2000))return json({error:"This creator must have at least 2,000 verified followers/subscribers before acceptance. Ask them to submit verification or upgrade to VIP.",code:"FOLLOWER_THRESHOLD_REQUIRED"},403);
    }
