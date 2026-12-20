@@ -14,7 +14,7 @@ globalThis.fetch=async(url,options={})=>{
   providerCalls++;lastGeminiRequest={url:String(url),headers:options.headers||{},body:JSON.parse(options.body||"{}")};
   if(providerMode==="quota")return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
   if(providerMode==="image")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"image",reply_text:"Teen thumbnail options bana raha hoon.",image_prompt:"",image_options:[{title:"Option 1",style:"Mystery",prompt:"Mystery close-up, no text, no letters, no watermark, no logos",hook_text:"NEVER CAUGHT!"},{title:"Option 2",style:"Chase",prompt:"Action chase, no text, no letters, no watermark, no logos",hook_text:"THE BIG CHASE"},{title:"Option 3",style:"Story",prompt:"Story hook, no text, no letters, no watermark, no logos",hook_text:"WHAT HAPPENED?"}]})}]}}],usageMetadata:{totalTokenCount:64}}),{status:200});
-  return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon."}]}}],usageMetadata:{totalTokenCount:58}}),{status:200});
+  return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon.",image_prompt:"",image_options:[]})}]}}],usageMetadata:{totalTokenCount:58}}),{status:200});
  }
  if(String(url).includes("image.pollinations.ai/prompt/")){
   lastImageRequest={url:String(url),headers:options.headers||{}};
