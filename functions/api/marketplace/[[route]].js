@@ -219,6 +219,11 @@ export async function onRequest({request,env}){
    if(!["SHORTLISTED","ACCEPTED","DECLINED"].includes(status))return json({error:"Choose shortlist, accept or decline."},400);
    const app=await db.prepare("SELECT a.id,a.status,c.owner_id,c.slots,c.status AS campaign_status FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
    if(!app||app.owner_id!==user.id)return json({error:"Application not found in your campaign workspace."},404);
+   if(status==="ACCEPTED"){
+    const eligibility=await db.prepare("SELECT a.creator_id,COALESCE(u.plan_key,'FREE') AS plan_key,v.status AS verification_status,v.verified_count FROM marketplace_applications a JOIN users u ON u.id=a.creator_id LEFT JOIN creator_audience_verifications v ON v.user_id=a.creator_id WHERE a.id=?").bind(aid).first();
+    const vip=String(eligibility?.plan_key||"FREE").toUpperCase()!=="FREE";
+    if(!vip&&!(eligibility?.verification_status==="APPROVED"&&Number(eligibility?.verified_count||0)>=2000))return json({error:"This creator must have at least 2,000 verified followers/subscribers before acceptance. Ask them to submit verification or upgrade to VIP.",code:"FOLLOWER_THRESHOLD_REQUIRED"},403);
+   }
    if(["DECLINED","COMPLETED"].includes(app.status))return json({error:"This application is already closed."},409);
    
    const changed=await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM marketplace_campaigns c WHERE c.id=marketplace_applications.campaign_id AND c.owner_id=? AND (?<>'ACCEPTED' OR (c.status='OPEN' AND (marketplace_applications.status='ACCEPTED' OR (SELECT COUNT(*) FROM marketplace_applications x WHERE x.campaign_id=c.id AND x.status IN ('ACCEPTED','COMPLETED') AND x.id<>marketplace_applications.id)<c.slots))))").bind(status,text(b.note,1000),aid,user.id,status).run();
@@ -295,7 +300,7 @@ export async function onRequest({request,env}){
    const pid=payAction[1],action=payAction[2],row=await db.prepare("SELECT * FROM marketplace_payment_records WHERE id=?").bind(pid).first();if(!row)return json({error:"Payment record not found."},404);
    const b=await request.json().catch(()=>({}));
    if(action==="mark-paid"){
-    if(row.brand_id!==user.id)return json({error:"Only the brand can mark payment."},403);const ref=text(b.transaction_reference,120);if(ref.length<4)return json({error:"Enter UTR or transaction reference."},400);
+    if(row.brand_id!==user.id)return json({error:"Only the brand can mark payment."},403);const payout=await db.prepare("SELECT application_id FROM marketplace_creator_payouts WHERE application_id=?").bind(row.application_id).first();if(!payout)return json({error:"Creator payout details have not been configured. Ask the creator to save payout details first."},409);const ref=text(b.transaction_reference,120);if(ref.length<4)return json({error:"Enter UTR or transaction reference."},400);
     const changed=await db.prepare("UPDATE marketplace_payment_records SET status='PAID_MARKED',transaction_reference=?,paid_marked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('AWAITING_PAYMENT','OVERDUE')").bind(ref,pid).run();if(!(changed.meta?.changes>0))return json({error:"Payment cannot be marked paid now."},409);
     await addPaymentEvent(db,pid,user.id,"BRAND_MARKED_PAID",{transaction_reference:ref});return json({success:true});
    }
