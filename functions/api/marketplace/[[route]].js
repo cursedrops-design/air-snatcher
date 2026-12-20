@@ -92,6 +92,17 @@ export async function onRequest({request,env}){
     const count=Number(b.verified_count);if(status==="APPROVED"&&(!Number.isInteger(count)||count<2000||count>1000000000))return json({error:"Approved follower count must be at least 2,000."},400);
     const changed=await db.prepare("UPDATE creator_audience_verifications SET status=?,verified_count=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(status,status==="APPROVED"?count:0,text(b.note,1000),who.id,audienceAdmin[1]).run();if(!(changed.meta?.changes>0))return json({error:"Verification request not found."},404);return json({success:true});
    }
+   if(route==="admin/payments"&&request.method==="GET"){
+    const rows=await db.prepare("SELECT p.*,bu.display_name AS brand_name,bu.email AS brand_email,cu.display_name AS creator_name,cu.email AS creator_email,c.title AS campaign_title FROM marketplace_payment_records p JOIN users bu ON bu.id=p.brand_id JOIN users cu ON cu.id=p.creator_id JOIN marketplace_applications a ON a.id=p.application_id JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE p.status IN ('OVERDUE','DISPUTED') ORDER BY p.updated_at DESC LIMIT 300").all();return json({payments:rows.results||[]});
+   }
+   const paymentAdmin=route.match(/^admin\/payments\/([a-f0-9-]+)$/i);
+   if(paymentAdmin&&request.method==="PATCH"){
+    const b=await request.json().catch(()=>({})),status=String(b.status||"");if(!["AWAITING_PAYMENT","SETTLED"].includes(status))return json({error:"Choose AWAITING_PAYMENT (brand must still pay) or SETTLED (settlement verified)."},400);
+    const row=await db.prepare("SELECT id,status FROM marketplace_payment_records WHERE id=? AND status IN ('OVERDUE','DISPUTED')").bind(paymentAdmin[1]).first();if(!row)return json({error:"Overdue/disputed payment not found."},404);
+    await db.prepare("UPDATE marketplace_payment_records SET status=?,dispute_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,status==="SETTLED"?"Resolved by Primary Super Admin":"",paymentAdmin[1]).run();
+    await addPaymentEvent(db,paymentAdmin[1],who.id,"OWNER_RESOLVED_PAYMENT",{status,note:text(b.note,1000)});
+    await refreshPaymentCompliance(db);return json({success:true,status});
+   }
    if(route==="admin/campaigns"&&request.method==="GET"){
     const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,u.email AS owner_email,(SELECT COUNT(*) FROM marketplace_applications a WHERE a.campaign_id=c.id) AS applicant_count FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all();
     return json({campaigns:(rows.results||[]).map(safeCampaign)});
