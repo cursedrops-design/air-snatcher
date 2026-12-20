@@ -68,6 +68,9 @@ async function schema(db){
 }
 function validHttps(v){try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password&&u.hostname.includes(".")&&!u.hostname.endsWith(".local")&&!u.hostname.endsWith(".internal")}catch{return false}}
 function isMetaPublicLink(v){try{const raw=new URL(v).hostname.toLowerCase(),h=raw.startsWith("www.")?raw.slice(4):raw;return h==="instagram.com"||h.endsWith(".instagram.com")||h==="facebook.com"||h.endsWith(".facebook.com")||h==="fb.watch"}catch{return false}}
+function youtubeVideoId(value){try{const u=new URL(String(value||"")),host=u.hostname.toLowerCase().replace(/^www\\./,""),parts=u.pathname.split("/").filter(Boolean);let video="";if(host==="youtu.be")video=parts[0]||"";else if(["youtube.com","m.youtube.com","music.youtube.com","youtube-nocookie.com"].includes(host))video=u.searchParams.get("v")||(["shorts","embed","live","v"].includes(parts[0])?parts[1]||"":"");return /^[A-Za-z0-9_-]{11}$/.test(video)?video:""}catch{return ""}}
+function resolveTaskThumbnail(task){const saved=txt(task?.thumbnail_url,2048);if(saved&&validHttps(saved))return saved;const video=youtubeVideoId(task?.reference_url||task?.target_url);return video?"https://img.youtube.com/vi/"+video+"/hqdefault.jpg":""}
+function normalizeTaskThumbnail(task){return {...task,reference_url:task?.reference_url||task?.target_url||"",thumbnail_url:resolveTaskThumbnail(task)}}
 function safePublicTarget(v){try{const u=new URL(v),host=u.hostname.toLowerCase();return validHttps(v)&&host!=="localhost"&&!host.endsWith(".localhost")&&!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)&&!host.includes(":")&&!host.endsWith(".test")&&!host.endsWith(".invalid")}catch{return false}}
 async function reachablePublicTarget(v){if(!safePublicTarget(v))return false;try{let response=await fetch(v,{method:"HEAD",redirect:"manual",signal:AbortSignal.timeout(8000)});if(response.status===405||response.status===501)response=await fetch(v,{method:"GET",headers:{Range:"bytes=0-0"},redirect:"manual",signal:AbortSignal.timeout(8000)});return response.status>=200&&response.status<400}catch{return false}}
 async function handleRequest({request,env}){
@@ -93,7 +96,7 @@ async function handleRequest({request,env}){
     const failures=await db.prepare("SELECT f.*,u.email AS owner_email,u.display_name AS owner_name,0 AS budget_spent,0 AS budget_on_hold,0 AS reward_coins,0 AS slots,'FAILED' AS campaign_status,1 AS is_failure_attempt FROM earn_campaign_failures f JOIN users u ON u.id=f.owner_id ORDER BY f.created_at DESC LIMIT 100").all();
     const refundRequests=await db.prepare("SELECT r.*,u.email AS owner_email,u.display_name AS owner_name,COALESCE(c.title,f.title) AS campaign_title FROM earn_refund_requests r JOIN users u ON u.id=r.owner_id LEFT JOIN earn_campaigns c ON c.id=r.campaign_id LEFT JOIN earn_campaign_failures f ON f.id=r.failure_id ORDER BY CASE r.status WHEN 'PENDING' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 150").all();
     const refundLogs=await db.prepare("SELECT l.*,admin.email AS admin_email,target.email AS user_email,target.display_name AS user_name,c.title AS campaign_title FROM admin_refund_logs l JOIN users admin ON admin.id=l.admin_id JOIN users target ON target.id=l.user_id LEFT JOIN earn_campaigns c ON c.id=l.campaign_id ORDER BY l.created_at DESC LIMIT 200").all();
-    return json({campaigns:campaigns.results||[],failed_attempts:failures.results||[],submissions:submissions.results||[],notifications:notifications.results||[],refund_requests:refundRequests.results||[],refund_logs:refundLogs.results||[],summary:summary||{}});
+    return json({campaigns:(campaigns.results||[]).map(normalizeTaskThumbnail),failed_attempts:failures.results||[],submissions:(submissions.results||[]).map(normalizeTaskThumbnail),notifications:notifications.results||[],refund_requests:refundRequests.results||[],refund_logs:refundLogs.results||[],summary:summary||{}});
    }
    if(route==="admin/notifications/read"&&request.method==="POST"){
     const primary=configuredPrimary||!!owner;if(!primary&&!staff)return json({error:"Earn Center notification permission is required."},403);let staffCanView=false;if(!primary){const staffAccess=await db.prepare("SELECT permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();staffCanView=staffAccess?.status==="ACTIVE"&&JSON.parse(staffAccess.permissions_json||"[]").includes("earn.view")}
@@ -185,7 +188,7 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
     }
     if(route==="campaigns"&&request.method==="GET"){
    const rows=await db.prepare("SELECT c.*,u.display_name AS owner_name,(SELECT COUNT(*) FROM earn_applications a WHERE a.campaign_id=c.id AND a.status IN ('ACCEPTED','SUBMITTED','APPROVED')) AS filled,(SELECT status FROM earn_applications a WHERE a.campaign_id=c.id AND a.creator_id=? LIMIT 1) AS my_status FROM earn_campaigns c JOIN users u ON u.id=c.owner_id WHERE c.status='OPEN' ORDER BY COALESCE(c.boost_to_top,0) DESC,c.created_at DESC LIMIT 100").bind(who.id).all();
-   return json({campaigns:rows.results||[]});
+   return json({campaigns:(rows.results||[]).map(normalizeTaskThumbnail)});
   }
   if(route==="mine"&&request.method==="GET"){
    const [apps,campaigns,wallet]=await Promise.all([
@@ -194,10 +197,10 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
     db.prepare("SELECT balance,held_balance,total_earned,total_spent FROM coin_wallets WHERE user_id=?").bind(who.id).first()
    ]);
    const failures=await db.prepare("SELECT id,owner_id,title,brand_name,category,platform,brief,target_url,requested_reward AS reward_coins,requested_slots AS slots,requested_budget AS budget_total,0 AS budget_spent,0 AS budget_on_hold,0 AS filled,0 AS pending,'FAILED' AS campaign_status,failure_reason,1 AS is_failure_attempt,created_at FROM earn_campaign_failures WHERE owner_id=? ORDER BY created_at DESC LIMIT 100").bind(who.id).all();
-   return json({applications:apps.results||[],campaigns:campaigns.results||[],campaign_failures:failures.results||[],wallet:wallet||{balance:0,held_balance:0,total_earned:0,total_spent:0}});
+   return json({applications:(apps.results||[]).map(normalizeTaskThumbnail),campaigns:(campaigns.results||[]).map(normalizeTaskThumbnail),campaign_failures:failures.results||[],wallet:wallet||{balance:0,held_balance:0,total_earned:0,total_spent:0}});
   }
   if(route==="campaigns"&&request.method==="POST"){
-   const b=await request.json().catch(()=>null)||{},title=txt(b.title,120),brand=txt(b.brand_name,100),category=txt(b.category,40),platform=txt(b.platform,30),brief=txt(b.brief,3000),target=txt(b.target_url,1000),thumbnail=txt(b.thumbnail_url,2048),reward=Number(b.reward_coins),slots=Number(b.slots),boostToTop=b.boost_to_top===true||b.boost_to_top==="true"||b.boost_to_top===1;
+   const b=await request.json().catch(()=>null)||{},title=txt(b.title,120),brand=txt(b.brand_name,100),category=txt(b.category,40),platform=txt(b.platform,30),brief=txt(b.brief,3000),target=txt(b.reference_url||b.target_url,1000),thumbnail=txt(b.thumbnail_url,2048),reward=Number(b.reward_coins),slots=Number(b.slots),boostToTop=b.boost_to_top===true||b.boost_to_top==="true"||b.boost_to_top===1;
     const planKey=await effectivePlan(db,who.id),free=planKey==="FREE",activeCount=await db.prepare("SELECT COUNT(*) AS total FROM earn_campaigns WHERE owner_id=? AND status IN ('OPEN','PAUSED') AND COALESCE(lifecycle_status,'')<>'FAILED'").bind(who.id).first(),activeTasks=Number(activeCount?.total||0);
     const proCategories=["THUMBNAIL_FEEDBACK","COLLABORATION","PRIORITY_FEATURED"];
     const limitError=(message,limit)=>json({error:"FREE_TIER_LIMIT_REACHED",code:"FREE_TIER_LIMIT_REACHED",message,plan_key:planKey,limit,upgrade_required:true},403);
@@ -231,7 +234,7 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
     return failCreate(failureReason,500);
    }
    try{await notify(db,who.id,"CAMPAIGN_PUBLISHED","Your earning task is live",title+" was published and "+budget+" AIR Coins are held as its campaign budget.",cid);await notifyManagement(db,env,"CAMPAIGN_PUBLISHED","New earning task published",title+" was published by "+(u.display_name||u.email)+". Budget held: "+budget+" AIR Coins.",cid)}catch{}
-   return json({success:true,campaign_id:cid,budget_held:budget},201);
+   return json({success:true,campaign_id:cid,budget_held:budget,reference_url:target,thumbnail_url:resolveTaskThumbnail({thumbnail_url:thumbnail,target_url:target})},201);
   }
   const accept=route.match(/^campaigns\/([a-f0-9-]{36})\/accept$/i);
   if(accept&&request.method==="POST"){
