@@ -20,7 +20,6 @@ for(const file of ["marketplace.html","marketplace-admin.html"]){
   }
 }
 const api=read("functions/api/marketplace/[[route]].js");
-if(!api.includes("c.deadline>=date('now')")||!api.includes("c.status='OPEN' AND (c.deadline IS NULL OR c.deadline>=date('now'))"))throw new Error("Creator acceptance must be blocked atomically when a campaign is closed or past its application deadline.");
 if(!api.includes("WHERE NOT EXISTS (SELECT 1 FROM marketplace_submissions WHERE application_id=? AND status='PENDING')")||!api.includes("You already have a submission awaiting brand review."))throw new Error("Creators must have only one pending proof submission per application, with resubmission allowed after review.");
 
 const identityBlock=api.slice(api.indexOf("async function identity"),api.indexOf("async function standardUser"));
@@ -34,11 +33,13 @@ if(!adminGate.includes("primary_admins WHERE user_id=? AND status='ACTIVE'"))thr
 if(!api.includes('request.method==="GET"&&["campaigns","mine"].includes(route)'))throw new Error("Primary Owner marketplace preview must be read-only and limited to campaign listing routes.");
 const handler=api.slice(api.indexOf("export async function onRequest"));
 if(handler.indexOf("const who=await identity(request,env)")<0||handler.indexOf("await ensureSchema(db)")<handler.indexOf("const who=await identity(request,env)"))throw new Error("Marketplace D1 schema setup must happen only after authenticated identity is established.");
-for(const token of ["marketplace_campaigns","marketplace_applications","marketplace_submissions","accounts:lookup","emailVerified","standardUser","admin/campaigns","/apply","SHORTLISTED","ACCEPTED","APPROVED","REJECTED","c.status='OPEN' AND (c.deadline IS NULL OR c.deadline>=date('now'))","Campaign is not open, its deadline has passed, or all creator slots are filled","MARKETPLACE_CAMPAIGN_MODERATED","const validDate=","marketplace_applications x WHERE x.campaign_id=c.id","No application status was changed","INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status)","u.disabled===true","payload.aud!==project","This submission has already been reviewed","WHERE id=? AND status='PENDING'","type===\"PAID\"&&amount<=0"]){
+for(const token of ["marketplace_campaigns","marketplace_applications","marketplace_submissions","accounts:lookup","emailVerified","standardUser","admin/campaigns","/apply","SHORTLISTED","ACCEPTED","APPROVED","REJECTED","MARKETPLACE_CAMPAIGN_MODERATED","marketplace_applications x WHERE x.campaign_id=c.id","No application status was changed","INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status)","u.disabled===true","payload.aud!==project","This submission has already been reviewed","WHERE id=? AND status='PENDING'","type===\"PAID\"&&amount<=0"]){
   if(!api.includes(token))throw new Error("Marketplace API missing required security/workflow element: "+token);
 if(api.includes("u.email AS creator_email"))throw new Error("Brand applicant views must not expose creator account email addresses.");
 }
 if(!api.includes("const status=Number.isInteger(e.status)?e.status:500;")||api.includes('return json({error:e.message||"Marketplace request failed."},e.status||500)'))throw new Error("Marketplace API must not expose raw internal error messages.");
+if(api.includes("deadline=b.deadline")||api.includes("validDate("))throw new Error("Marketplace must not validate or enforce application deadlines.");
+if(!api.includes("const platforms=new Set(")||!api.includes("Flipkart")||!api.includes("Pinterest")||!api.includes("LinkedIn"))throw new Error("Marketplace platform validation list is incomplete.");
 if(!api.includes("Creator slots cannot be lower than the number of creators already accepted.")||!api.includes("UPDATE marketplace_campaigns SET title=?,brand_name=?,description=?,platforms_json=?"))throw new Error("Brand campaign edits must validate every campaign field and preserve accepted creator capacity.");
 
 
@@ -70,7 +71,7 @@ if(page.includes("Find your next collaboration.")||page.includes('class="hero"')
 for(const token of ['grid-template-columns:repeat(3,minmax(0,1fr))','@media(max-width:1050px)','@media(max-width:767px)','minmax(0,1.8fr) minmax(260px,1fr)','class="create-aside"','id="liveCampaignTitle"','id="livePlanLimits"','id="livePlatforms"']){
  if(!page.includes(token))throw new Error("Marketplace responsive workspace layout is missing: "+token);
 }
-for(const platform of ["YouTube","TikTok","Instagram","Facebook","Twitch","X","Reddit","Bluesky","Mastodon"]){
+for(const platform of ["YouTube","TikTok","Instagram","Facebook","Twitch","X","Reddit","Bluesky","Mastodon","Snapchat","Threads","Pinterest","LinkedIn","Amazon","Flipkart","Meesho","Myntra","Nykaa","Shopify / Brand D2C Website","Telegram","Discord","Substack / Medium Blog","Product Hunt","Behance / Dribbble","Other Custom Website"]){
  if(!page.includes(platform+':"')&&!page.includes(platform+":'"))throw new Error("Marketplace platform chip icon is missing for "+platform+".");
 }
 if(!page.includes('data-tab="discover"')||!page.includes('data-tab="applications"')||!page.includes('data-tab="brand"')||!page.includes('data-tab="create"'))throw new Error("Marketplace must expose all four workspace tabs.");
