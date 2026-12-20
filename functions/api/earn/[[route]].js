@@ -54,7 +54,7 @@ async function schema(db){
  await db.prepare("INSERT OR IGNORE INTO reward_settings(id,coin_rate,default_timer_seconds,signup_bonus) VALUES (1,1,30,10)").run();
 }
 function validHttps(v){try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password&&u.hostname.includes(".")&&!u.hostname.endsWith(".local")&&!u.hostname.endsWith(".internal")}catch{return false}}
-function isMetaPublicLink(v){try{const h=new URL(v).hostname.toLowerCase().replace(/^www\\./,"");return h==="instagram.com"||h.endsWith(".instagram.com")||h==="facebook.com"||h.endsWith(".facebook.com")||h==="fb.watch"}catch{return false}}
+function isMetaPublicLink(v){try{const raw=new URL(v).hostname.toLowerCase(),h=raw.startsWith("www.")?raw.slice(4):raw;return h==="instagram.com"||h.endsWith(".instagram.com")||h==="facebook.com"||h.endsWith(".facebook.com")||h==="fb.watch"}catch{return false}}
 function safePublicTarget(v){try{const u=new URL(v),host=u.hostname.toLowerCase();return validHttps(v)&&host!=="localhost"&&!host.endsWith(".localhost")&&!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)&&!host.includes(":")&&!host.endsWith(".test")&&!host.endsWith(".invalid")}catch{return false}}
 async function reachablePublicTarget(v){if(!safePublicTarget(v))return false;try{let response=await fetch(v,{method:"HEAD",redirect:"manual",signal:AbortSignal.timeout(8000)});if(response.status===405||response.status===501)response=await fetch(v,{method:"GET",headers:{Range:"bytes=0-0"},redirect:"manual",signal:AbortSignal.timeout(8000)});return response.status>=200&&response.status<400}catch{return false}}
 async function handleRequest({request,env}){
