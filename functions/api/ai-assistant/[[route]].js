@@ -101,6 +101,11 @@ export async function onRequest({request,env}){
   await db.prepare("UPDATE ai_assistant_user_usage SET requests=requests+1 WHERE day_utc=? AND user_id=?").bind(day,who.id).run();
   try{
    const result=await assistantReply(env,db,day,system,messages);
+   // Record actual Gemini token usage in the daily safety ledger.
+   // Reaching the cap pauses subsequent requests until the next UTC reset.
+   if(result.engine==="Gemini AI"&&Number(result.neurons)>0){
+    await db.prepare("UPDATE ai_assistant_daily_usage SET neurons=neurons+?,paused_until=CASE WHEN neurons+?>=? THEN ? ELSE paused_until END,pause_reason=CASE WHEN neurons+?>=? THEN 'Daily AI token safety cap reached' ELSE pause_reason END,updated_at=CURRENT_TIMESTAMP WHERE day_utc=?").bind(Number(result.neurons),Number(result.neurons),DAILY_NEURON_STOP,reset,Number(result.neurons),DAILY_NEURON_STOP,day).run();
+   }
    let image=null,imageEngine=null;
    const latest=messages.at(-1).content;
    if(wantsImage(latest,mode)){
