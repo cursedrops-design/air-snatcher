@@ -23,7 +23,8 @@ class D1Mock{
  }
 }
 const db=new D1Mock();
-db.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT NOT NULL,display_name TEXT NOT NULL,status TEXT NOT NULL,role TEXT NOT NULL)");
+db.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,email TEXT NOT NULL,display_name TEXT NOT NULL,status TEXT NOT NULL,role TEXT NOT NULL,plan_key TEXT NOT NULL DEFAULT 'FREE')");
+db.sqlite.exec("CREATE TABLE user_entitlements(user_id TEXT PRIMARY KEY,plan_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',starts_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,expires_at TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
 db.sqlite.exec("CREATE TABLE staff_role_assignments(user_id TEXT PRIMARY KEY,permissions_json TEXT NOT NULL DEFAULT '[]',status TEXT NOT NULL DEFAULT 'ACTIVE')");
 db.sqlite.exec("CREATE TABLE primary_admins(user_id TEXT PRIMARY KEY,status TEXT NOT NULL)");
 const accounts={
@@ -32,9 +33,12 @@ const accounts={
  creator1:{id:"creator1",email:"creator1@example.test",name:"Creator One"},
  creator2:{id:"creator2",email:"creator2@example.test",name:"Creator Two"},
  creator3:{id:"creator3",email:"creator3@example.test",name:"Creator Three"},
- staff:{id:"staff",email:"staff@example.test",name:"Staff Member"}
+ staff:{id:"staff",email:"staff@example.test",name:"Staff Member"},
+ freeTester:{id:"freeTester",email:"free@example.test",name:"Free Tester"},
+ premiumTester:{id:"premiumTester",email:"premium@example.test",name:"Premium Tester"}
 };
 for(const a of Object.values(accounts))db.sqlite.prepare("INSERT INTO users(id,email,display_name,status,role) VALUES (?,?,?,'ACTIVE','USER')").run(a.id,a.email,a.name);
+db.sqlite.prepare("UPDATE users SET plan_key='PREMIUM' WHERE id IN ('advertiser','premiumTester')").run();
 db.sqlite.prepare("INSERT INTO staff_role_assignments(user_id,permissions_json,status) VALUES (?,?,'ACTIVE')").run(accounts.staff.id,JSON.stringify(["earn.view"]));
 const project="earn-center-test";
 const tokenFor=a=>{
@@ -67,7 +71,36 @@ let checks=0;
 const ok=(condition,message)=>{assert.ok(condition,message);checks++;console.log("PASS "+message)};
 
 try{
- let r=await call(accounts.advertiser,"mine");
+ let r=await call(accounts.freeTester,"plan");
+ ok(r.status===200&&r.data.plan_key==="FREE"&&r.data.active_tasks===0,"Free plan status reports zero active earning tasks");
+ r=await call(accounts.freeTester,"campaigns","POST",{brand_name:"Free Test",title:"Free tier four slot attempt",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback and clear recommendations.",reward_coins:1,slots:4});
+ ok(r.status===403&&r.data.error==="FREE_TIER_LIMIT_REACHED"&&r.data.limit==="creator_slots","Free plan rejects more than three creator slots before wallet escrow");
+ r=await call(accounts.freeTester,"campaigns","POST",{brand_name:"Free Test",title:"Free tier advanced category attempt",category:"THUMBNAIL_FEEDBACK",platform:"YouTube",brief:"Please provide a genuine A/B thumbnail and title test with detailed written feedback.",reward_coins:1,slots:1});
+ ok(r.status===403&&r.data.error==="FREE_TIER_LIMIT_REACHED"&&r.data.limit==="premium_feature","Free plan rejects Premium-only work categories");
+ r=await call(accounts.freeTester,"campaigns","POST",{brand_name:"Free Test",title:"Free tier featured attempt",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback and clear recommendations.",reward_coins:1,slots:1,boost_to_top:true});
+ ok(r.status===403&&r.data.error==="FREE_TIER_LIMIT_REACHED"&&r.data.limit==="premium_feature","Free plan rejects featured placement requests");
+ r=await call(accounts.freeTester,"campaigns","POST",{brand_name:"Free Test",title:"Free plan first task",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback and clear recommendations.",reward_coins:1,slots:3});
+ ok(r.status===201&&r.data.budget_held===3,"Free plan can publish one basic task with up to three creator slots");
+ const freeCampaignId=r.data.campaign_id;
+ r=await call(accounts.freeTester,"plan");
+ ok(r.status===200&&r.data.active_tasks===1,"Free plan usage increments to one active task");
+ const freeWalletBefore=db.sqlite.prepare("SELECT balance,held_balance FROM coin_wallets WHERE user_id='freeTester'").get();
+ r=await call(accounts.freeTester,"campaigns","POST",{brand_name:"Free Test",title:"Free plan second task",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback and clear recommendations.",reward_coins:1,slots:1});
+ ok(r.status===403&&r.data.error==="FREE_TIER_LIMIT_REACHED"&&r.data.limit==="active_tasks","Free plan rejects a second active task");
+ const freeWalletAfter=db.sqlite.prepare("SELECT balance,held_balance FROM coin_wallets WHERE user_id='freeTester'").get();
+ ok(freeWalletAfter.balance===freeWalletBefore.balance&&freeWalletAfter.held_balance===freeWalletBefore.held_balance,"Free plan rejection does not hold or deduct any AIR Coins");
+ r=await call(accounts.freeTester,"campaigns/"+freeCampaignId+"/refund","POST",{});
+ ok(r.status===200&&r.data.status==="CANCELLED","Free test campaign can be cancelled and its unused budget refunded");
+ r=await call(accounts.freeTester,"plan");
+ ok(r.status===200&&r.data.active_tasks===0,"Cancelling a Free campaign releases the active-task allowance");
+ await call(accounts.premiumTester,"mine");
+ db.sqlite.prepare("UPDATE coin_wallets SET balance=1000 WHERE user_id='premiumTester'").run();
+ r=await call(accounts.premiumTester,"campaigns","POST",{brand_name:"Premium Test",title:"Premium featured thumbnail test",category:"THUMBNAIL_FEEDBACK",platform:"YouTube",brief:"Please run a genuine A/B thumbnail and title test and submit a detailed comparison with recommendations.",reward_coins:1,slots:100,boost_to_top:true});
+ ok(r.status===201&&r.data.budget_held===100,"Premium plan can publish a Pro category with 100 slots and featured placement");
+ ok(db.sqlite.prepare("SELECT boost_to_top FROM earn_campaigns WHERE id=?").get(r.data.campaign_id).boost_to_top===1,"Premium featured placement is persisted in D1");
+ r=await call(accounts.premiumTester,"plan");
+ ok(r.status===200&&r.data.plan_key==="PREMIUM"&&r.data.limits.max_creator_slots===100,"Premium plan exposes 100 creator slots and Premium entitlements");
+ r=await call(accounts.advertiser,"mine");
  ok(r.status===200&&r.data.wallet.balance===10,"first Earn Center access grants the configured one-time 10-coin signup bonus");
  r=await call(accounts.advertiser,"campaigns","POST",{brand_name:"Test Brand",title:"Review our creator video",brand_name:"Test Brand",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Review the video structure, clarity, pacing and thumbnail. Submit a detailed written review with actionable improvements.",target_url:"https://example.com/video",thumbnail_url:"https://img.youtube.com/vi/DvkGHodgWEA/hqdefault.jpg",reward_coins:2,slots:2});
  ok(r.status===201&&r.data.budget_held===4,"campaign creation atomically holds the full creator budget");
