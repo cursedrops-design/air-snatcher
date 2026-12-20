@@ -155,6 +155,9 @@ assert(earnCenter.includes("/api/link-preview")&&earnCenter.includes("targetMedi
 assert(earnCenter.includes("function validateCreateForm()")&&earnCenter.includes("walletBalance<budget")&&earnCenter.includes("taskBudgetValidation"),"Earn Center publish button must validate required fields and show an insufficient-wallet message.");
 assert(earnCenter.includes("c.thumbnail_url")&&earnCenter.includes("a.thumbnail_url")&&earnApi.includes("PRAGMA table_info(earn_campaigns)")&&earnApi.includes("thumbnail_url,reward_coins"),"Earn Center thumbnails must be migrated into D1 and returned for Discover, My Tasks and My campaigns.");
 assert(earnApi.includes("notifyManagement(db,env")&&earnApi.includes("CAMPAIGN_PUBLISHED")&&earnApi.includes("PROOF_SUBMITTED")&&earnApi.includes("CREATOR_ACCEPTED"),"Earn Center user actions must create notifications for the user, campaign owner and management accounts.");
+assert(earnApi.includes('includes("earn.view")')&&read("functions/api/[[route]].js").includes('"earn.view"')&&read("primary-admin.html").includes('value="earn.view"')&&read("admin.html").includes("staffEarnNotifications"),"Earn Center notifications must be permission-gated and visible in the staff workspace when the Primary Owner grants earn.view.");
+assert(read("earn-center-admin.html").includes("data-open-notice")&&read("earn-center-admin.html").includes("Open related item"),"Primary Owner Earn Center notifications must open their related campaign or creator submission.");
+
 
 
 
