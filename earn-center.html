@@ -25,7 +25,7 @@
 <section id="campaigns" class="hidden"><h2 class="text-2xl font-black mb-1">My campaigns</h2><p class="muted text-sm mb-4">Review creator submissions and approve payment from your held budget.</p><div id="myCampaigns" class="space-y-4"></div></section>
 </div>
 <script type="module">
-import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";import{mountAiCreatorForCurrentUser}from"/ai-assistant-widget.js";
 const $=id=>document.getElementById(id);let auth,user,token="",discoverRows=[],walletBalance=0,walletReady=false,mediaPreview={thumbnail_url:"",title:"",platform:"",url:""},mediaTimer=0;
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function note(s){const raw=String(s||"");const technical=["Promise.all","join is not a function","TypeError","ReferenceError","SyntaxError","Unhandled","stack trace","Cannot read properties","is not a function","undefined is not","null is not","Unexpected token","Failed to execute","Maximum call stack"].some(x=>raw.includes(x));$("notice").textContent=technical?"Something went wrong while loading Earn Center. Please refresh and try again.":raw;$("notice").classList.remove("hidden");window.scrollTo({top:0,behavior:"smooth"})}
@@ -104,7 +104,5 @@ $("myCampaigns").onclick=async e=>{const refund=e.target.closest("[data-cancel-r
 async function boot(){$("createForm").elements.deadline.min=new Date().toISOString().slice(0,10);updateBudgetPreview();const c=await fetch("/api/config").then(r=>r.json());auth=getAuth(initializeApp(c.firebase));onAuthStateChanged(auth,async u=>{if(!u){location.replace("/login.html");return}user=u;try{const me=await u.getIdToken(),r=await fetch("/api/me",{headers:{Authorization:"Bearer "+me}}),d=await r.json();if(!r.ok||!d.user){location.replace("/login.html");return}if(d.user.is_primary_super_admin||d.user.is_staff){note("Management accounts cannot use User Earn Center.");return}await Promise.all([loadDiscover(),loadMine(),loadNotifications()]);clearNote();validateCreateForm()}catch(e){note(e.message)}})}
 window.addEventListener("focus",()=>{if(user)Promise.all([loadDiscover(),loadMine(),loadNotifications(),...($("campaigns").classList.contains("hidden")?[]:[loadCampaigns()])]).catch(e=>note(e.message))});
 setInterval(()=>{if(user&&!document.hidden)Promise.all([loadDiscover(),loadMine(),loadNotifications(),...($("campaigns").classList.contains("hidden")?[]:[loadCampaigns()])]).catch(e=>console.warn("Earn Center background refresh:",e.message))},45000);
-boot().catch(e=>note(e.message));
-</script>
-<script type="module">import{mountAiCreatorForCurrentUser}from"/ai-assistant-widget.js";mountAiCreatorForCurrentUser();</script>
-</body></html>
+boot().catch(e=>note(e.message));mountAiCreatorForCurrentUser();
+</script></body></html>
