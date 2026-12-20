@@ -1484,3 +1484,34 @@ body.user-luxury-silver.seasonal-festival .panel:before{border-color:var(--user-
  body.user-luxury-silver.seasonal-festival .glass,
  body.user-luxury-silver.seasonal-festival .taskcard{transition:border-color .2s,box-shadow .2s}
 }
+
+
+/* Shared compact AIR SNATCHER workspace rail */
+.as-compact-rail{position:fixed;z-index:120;left:0;top:0;width:68px;height:100vh;display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px 8px;box-sizing:border-box;box-shadow:0 8px 28px #00000012}
+.as-compact-rail.as-user{background:linear-gradient(180deg,#fff,#f1f6fb);border-right:1px solid #dbe3ed}
+.as-compact-rail.as-owner{background:linear-gradient(180deg,#062e26,#064e3b 58%,#022c22);border-right:1px solid #b78b3d}
+.as-rail-brand{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:#fff}
+.as-rail-brand img{width:34px;height:34px;object-fit:contain}
+.as-rail-nav{display:flex;flex-direction:column;gap:8px;width:100%;align-items:center;overflow:visible}
+.as-rail-button{width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:#48617c;font-size:22px;display:grid;place-items:center;cursor:pointer}
+.as-owner .as-rail-button{color:#f0dcae}
+.as-rail-button:hover,.as-rail-button:focus-visible{background:#e7eff9;color:#1e5a94;outline:none}
+.as-owner .as-rail-button:hover,.as-owner .as-rail-button:focus-visible{background:linear-gradient(120deg,#d8f3e4,#f3e5bd);color:#064e3b}
+.as-rail-flyout{display:none;position:fixed;left:76px;top:0;min-width:220px;max-width:min(300px,calc(100vw - 88px));padding:12px;border-radius:14px;background:#fff;color:#26384c;box-shadow:0 10px 30px #0000001f;border:1px solid #e2e8f0;z-index:125}
+.as-rail-flyout.open{display:block}
+.as-rail-flyout h2{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#7b8796;margin:4px 8px 8px}
+.as-rail-flyout a{display:block;padding:10px 11px;border-radius:9px;text-decoration:none;color:#334155;font-size:13px;font-weight:650}
+.as-rail-flyout a:hover,.as-rail-flyout a.active{background:#eaf1fa;color:#175b94}
+.as-rail-expand{margin-top:auto;width:44px;height:40px;border-radius:12px;border:1px solid #d5deea;background:#fff;color:#334155}
+.as-owner .as-rail-expand{background:#123d31;color:#f3dfae;border-color:#b78b3d}
+.as-workspace-utility{position:relative;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;margin:0 0 16px;border:1px solid #dce4ed;border-radius:14px;background:#ffffffed;box-shadow:0 6px 20px #182b4010;font-size:12px}
+.as-utility-title{font-size:14px;font-weight:850;margin-right:auto}
+.as-utility-notifications,.as-utility-wallet{padding:7px 10px;border-radius:999px;background:#eef3f8;color:#334155;font-weight:750}
+.as-utility-assistant,.as-utility-profile{border:1px solid #d5dfeb;border-radius:10px;padding:8px 11px;background:#fff;color:#334155;text-decoration:none;font-weight:750}
+.as-utility-assistant{background:#eaf2fb}
+.as-compact-rail.as-owner~* .as-workspace-utility{background:#0b4938;color:#fff;border-color:#b78b3d}
+.as-hide-redundant{display:none!important}
+body:has(.as-compact-rail.as-user),body:has(.as-compact-rail.as-owner){padding-left:68px!important}
+body:has(.as-compact-rail) .workspace-nav-shell,body:has(.as-compact-rail) .owner-sidebar{display:none!important}
+@media(max-width:700px){.as-compact-rail{width:60px;padding:9px 6px}.as-rail-brand,.as-rail-button{width:42px;height:42px}.as-rail-flyout{left:66px;max-height:75vh;overflow:auto}.as-workspace-utility{padding:9px;gap:6px}.as-utility-title{width:100%}body:has(.as-compact-rail.as-user),body:has(.as-compact-rail.as-owner){padding-left:60px!important}}
+@media(prefers-reduced-motion:reduce){.as-rail-button,.as-rail-flyout{transition:none!important}}
