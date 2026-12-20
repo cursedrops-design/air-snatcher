@@ -1187,6 +1187,13 @@ if(route==="primary-admin/support-tickets"){
    await db.prepare("CREATE TABLE IF NOT EXISTS reward_tasks (id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,platform TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',destination_url TEXT NOT NULL,reward_coins INTEGER NOT NULL CHECK(reward_coins>0),timer_seconds INTEGER NOT NULL DEFAULT 30,active INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,campaign_id TEXT,quantity INTEGER NOT NULL DEFAULT 1)").run();
    try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN campaign_id TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
    try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
+   let taskLimit=effectivePlan==="FREE"?2:null;
+   try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured;}catch{}
+   if(taskLimit!==null){
+    const taskCount=await db.prepare("SELECT (SELECT COUNT(*) FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?) + (SELECT COUNT(*) FROM reward_tasks rt INNER JOIN campaigns c ON c.id=rt.campaign_id WHERE c.owner_id=?) AS total").bind(user.id,user.id).first();
+    const usedTasks=Number(taskCount?.total||0);
+    if(usedTasks+1>taskLimit)return json({error:"Your "+effectivePlan+" plan allows "+taskLimit+" total campaign tasks. You currently use "+usedTasks+". Upgrade your plan or remove unused tasks to launch another campaign.",limit:taskLimit,used:usedTasks,requested:1,plan:effectivePlan},409);
+   }
    const wallet=await db.prepare("SELECT balance FROM coin_wallets WHERE user_id=?").bind(user.id).first(),balance=Number(wallet?.balance||0);
    if(balance<totalReward)return json({error:"Insufficient wallet balance. This campaign needs "+totalReward+" coins, but your available balance is "+balance+"."},409);
    const usageReservation=await reserveFacilityUsage(db,user.id,"campaigns");if(!usageReservation.allowed)return json({error:"Campaign creation is temporarily paused because your usage limit has been reached. Please wait until the next usage window or contact support.",facility:"campaigns",used:usageReservation.used,limit:usageReservation.limit},429);
