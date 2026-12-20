@@ -26,15 +26,15 @@ groups.forEach((group,index)=>{
 const button=document.createElement("button");button.type="button";button.className="as-rail-button";button.title=group[0];button.setAttribute("aria-label",group[0]);button.innerHTML='<span aria-hidden="true">'+glyphs[index]+'</span>';
 const fly=document.createElement("section");fly.className="as-rail-flyout";fly.innerHTML="<h2></h2>";fly.querySelector("h2").textContent=group[0];
 group[1].forEach(([label,href])=>{const item=findLink(label,href),a=document.createElement("a");a.href=item.href;a.textContent=item.label;if(item.active){a.classList.add("active");a.setAttribute("aria-current","page")}fly.append(a)});
-button.addEventListener("click",()=>{document.querySelectorAll(".as-rail-flyout.open").forEach(x=>x.classList.remove("open"));fly.classList.toggle("open")});
-button.addEventListener("mouseenter",()=>{document.querySelectorAll(".as-rail-flyout.open").forEach(x=>x.classList.remove("open"));fly.classList.add("open")});
+button.addEventListener("click",()=>{fly.style.top=Math.max(8,button.getBoundingClientRect().top)+"px";document.querySelectorAll(".as-rail-flyout.open").forEach(x=>x.classList.remove("open"));fly.classList.toggle("open")});
+button.addEventListener("mouseenter",()=>{fly.style.top=Math.max(8,button.getBoundingClientRect().top)+"px";document.querySelectorAll(".as-rail-flyout.open").forEach(x=>x.classList.remove("open"));fly.classList.add("open")});
 nav.append(button,fly);
 });
 rail.querySelector(".as-rail-expand").addEventListener("click",()=>rail.classList.toggle("expanded"));
 document.addEventListener("click",e=>{if(!rail.contains(e.target))rail.querySelectorAll(".as-rail-flyout.open").forEach(x=>x.classList.remove("open"))});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")rail.querySelectorAll(".as-rail-flyout.open").forEach(x=>x.classList.remove("open"))});
 document.body.prepend(rail);
-const main=document.querySelector("main,.owner-content")||document.body;
+const main=document.querySelector("main,.owner-content,.shell,.max-w-7xl")||document.body;
 const header=main.querySelector("header");
 const title=header?.querySelector("h1")?.textContent?.trim()||document.title.split("|")[0].trim();
 const utility=document.createElement("div");utility.className="as-workspace-utility";
