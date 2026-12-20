@@ -8,24 +8,30 @@ async function whoFrom(request,env){
  try{const p=JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));if(p.aud!==project||p.iss!=="https://securetoken.google.com/"+project||p.sub!==a.localId)throw 0}catch{throw Error("INVALID_TOKEN")}
  return {id:a.localId,email:String(a.email||"").toLowerCase()};
 }
+function fallbackMediaImage(imageValue,sourceValue){
+ if(imageValue)return imageValue;
+ try{const u=new URL(String(sourceValue||""));if(u.protocol!=="https:")return "";const host=u.hostname.toLowerCase().replace(/^www\\./,""),parts=u.pathname.split("/").filter(Boolean);let video="";
+ if(host==="youtu.be")video=parts[0]||"";
+ else if(["youtube.com","m.youtube.com","music.youtube.com","youtube-nocookie.com"].includes(host))video=u.searchParams.get("v")||(["shorts","embed","live","v"].includes(parts[0])?parts[1]||"":"");
+ if(/^[A-Za-z0-9_-]{11}$/.test(video))return "https://img.youtube.com/vi/"+video+"/hqdefault.jpg";
+ if(/\\.(png|jpe?g|webp|gif|avif)$/i.test(u.pathname))return u.href;
+ }catch{}return "";
+}
 async function schema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,transaction_type TEXT NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,reference_id TEXT,description TEXT NOT NULL DEFAULT '',metadata_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS creator_roadmap_progress (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,task_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','COMPLETED','REJECTED')),proof_url TEXT NOT NULL DEFAULT '',proof_note TEXT NOT NULL DEFAULT '',coins_awarded INTEGER NOT NULL DEFAULT 0,verified_by TEXT,verified_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,task_key))").run();
- await db.prepare("CREATE TABLE IF NOT EXISTS creator_thumbnail_tests (id TEXT PRIMARY KEY,title TEXT NOT NULL,context TEXT NOT NULL,option_a TEXT NOT NULL,option_b TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1)").run();
- for(const [table,column] of [["creator_thumbnail_tests","option_a_image_url"],["creator_thumbnail_tests","option_b_image_url"],["creator_feedback_requests","option_a_url"],["creator_feedback_requests","option_b_url"],["creator_feedback_requests","option_a_image_url"],["creator_feedback_requests","option_b_image_url"]]){try{await db.prepare("ALTER TABLE "+table+" ADD COLUMN "+column+" TEXT NOT NULL DEFAULT ''").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}}
+ await db.prepare("CREATE TABLE IF NOT EXISTS creator_thumbnail_tests (id TEXT PRIMARY KEY,title TEXT NOT NULL,context TEXT NOT NULL,option_a TEXT NOT NULL,option_b TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ for(const [table,column] of [["creator_thumbnail_tests","option_a_image_url"],["creator_thumbnail_tests","option_b_image_url"],["creator_thumbnail_tests","created_at"],["creator_feedback_requests","option_a_url"],["creator_feedback_requests","option_b_url"],["creator_feedback_requests","option_a_image_url"],["creator_feedback_requests","option_b_image_url"]]){try{await db.prepare("ALTER TABLE "+table+" ADD COLUMN "+column+" TEXT NOT NULL DEFAULT ''").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}}
+ await db.prepare("UPDATE creator_thumbnail_tests SET created_at=CURRENT_TIMESTAMP WHERE created_at IS NULL OR created_at=''").run();
+ await db.prepare("DELETE FROM creator_thumbnail_tests WHERE id LIKE 'thumb-test-%'").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS creator_thumbnail_votes (id TEXT PRIMARY KEY,test_id TEXT NOT NULL REFERENCES creator_thumbnail_tests(id),user_id TEXT NOT NULL REFERENCES users(id),choice TEXT NOT NULL CHECK(choice IN ('A','B')),feedback TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(test_id,user_id))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS creator_feedback_submissions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('CONTENT_AUDIT','COLLAB_PROOF')),target_url TEXT NOT NULL DEFAULT '',proof_url TEXT NOT NULL DEFAULT '',feedback TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),coins_awarded INTEGER NOT NULL DEFAULT 0,review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_creator_feedback_review ON creator_feedback_submissions(status,created_at)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS creator_feedback_requests (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',target_url TEXT NOT NULL DEFAULT '',option_a TEXT NOT NULL DEFAULT '',option_b TEXT NOT NULL DEFAULT '',coin_cost INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'PUBLISHED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_creator_feedback_requests_feed ON creator_feedback_requests(status,created_at DESC)").run();
  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_creator_feedback_coin_once ON coin_transactions(user_id,reference_id) WHERE transaction_type='CREATOR_FEEDBACK_REWARD'").run();
- const seeds=[
- ["thumb-test-01","Thumbnail test 01 · Creator education","A creator explains a practical skill in a short tutorial.","A · Close-up face, clear result, title: “Fix This in 5 Minutes”","B · Clean workspace, numbered steps, title: “5 Steps to a Better Setup”"],
- ["thumb-test-02","Thumbnail test 02 · Product review","A creator compares two everyday products for beginners.","A · Product close-up, bold price comparison, title: “Worth the Money?”","B · Side-by-side product view, concise pros/cons, title: “A vs B: The Real Difference”"],
- ["thumb-test-03","Thumbnail test 03 · Storytelling","A creator shares a personal learning journey.","A · Expressive portrait, curiosity-led title: “I Wish I Knew This Earlier”","B · Before/after visual, outcome-led title: “What Changed in 30 Days”"]
- ];
- for(const x of seeds)await db.prepare("INSERT OR IGNORE INTO creator_thumbnail_tests(id,title,context,option_a,option_b,active) VALUES (?,?,?,?,?,1)").bind(...x).run();
+
 }
 async function owner(db,who,env){
  if([env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(x=>String(x||"").trim().toLowerCase()).includes(who.email))return true;
@@ -77,7 +83,7 @@ export async function onRequest({request,env}){
   if(!user||user.role!=="USER"||user.status!=="ACTIVE")return json({error:"Creator Feedback tasks are available to standard User accounts only."},403);
   if(route===""&&request.method==="GET"){
    const [tests,votes,submissions,requests]=await Promise.all([
-    db.prepare("SELECT id,title,context,option_a,option_b,option_a_image_url,option_b_image_url FROM creator_thumbnail_tests WHERE active=1 AND id NOT LIKE 'thumb-test-%' ORDER BY created_at DESC LIMIT 60").all(),
+    db.prepare("SELECT id,title,context,option_a,option_b,option_a_image_url,option_b_image_url,created_at,(SELECT COUNT(*) FROM creator_thumbnail_votes v WHERE v.test_id=creator_thumbnail_tests.id) AS total_votes FROM creator_thumbnail_tests WHERE active=1 ORDER BY created_at DESC LIMIT 60").all(),
     db.prepare("SELECT test_id,choice,feedback FROM creator_thumbnail_votes WHERE user_id=?").bind(user.id).all(),
     db.prepare("SELECT id,kind,target_url,proof_url,feedback,status,coins_awarded,review_note,created_at FROM creator_feedback_submissions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all(),
     db.prepare("SELECT r.id,r.kind,r.title,r.description,r.target_url,r.option_a,r.option_b,r.option_a_url,r.option_b_url,r.option_a_image_url,r.option_b_image_url,r.coin_cost,r.created_at,u.display_name,u.email FROM creator_feedback_requests r JOIN users u ON u.id=r.user_id WHERE r.status='PUBLISHED' ORDER BY r.created_at DESC LIMIT 60").all()
@@ -85,7 +91,7 @@ export async function onRequest({request,env}){
    return json({thumbnail_tests:tests.results||[],votes:votes.results||[],submissions:submissions.results||[],requests:requests.results||[]});
   }
   if(route==="requests"&&request.method==="POST"){
-   const b=await request.json().catch(()=>null),kind=txt(b?.kind,30).toUpperCase(),title=txt(b?.title,120),description=txt(b?.description,1200),target=txt(b?.target_url,500),optionA=txt(b?.option_a,300),optionB=txt(b?.option_b,300),optionAUrl=txt(b?.option_a_url,1000),optionBUrl=txt(b?.option_b_url,1000),optionAImage=txt(b?.option_a_image_url,350000),optionBImage=txt(b?.option_b_image_url,350000);
+   const b=await request.json().catch(()=>null),kind=txt(b?.kind,30).toUpperCase(),title=txt(b?.title,120),description=txt(b?.description,1200),target=txt(b?.target_url,500),optionA=txt(b?.option_a,300),optionB=txt(b?.option_b,300),optionAUrl=txt(b?.option_a_url,1000),optionBUrl=txt(b?.option_b_url,1000),optionAImage=fallbackMediaImage(txt(b?.option_a_image_url,350000),optionAUrl),optionBImage=fallbackMediaImage(txt(b?.option_b_image_url,350000),optionBUrl);
    const pricing={THUMBNAIL_AB_TEST:30,SCRIPT_VIDEO_AUDIT:40,SHOUTOUT_COLLAB:50},cost=pricing[kind];
    if(!cost||title.length<5||description.length<20)return json({error:"Choose a request type, add a clear title and provide at least 20 characters of context."},400);
    if(kind==="THUMBNAIL_AB_TEST"&&(optionA.length<5||optionB.length<5))return json({error:"Add both thumbnail / title options (at least 5 characters each)."},400);
