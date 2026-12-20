@@ -88,7 +88,7 @@ assert(rewardsAdmin.includes(".sidefoot{color:#374151!important}")&&rewardsAdmin
 assert(rewardsPage.includes("/creator-feedback.html")&&rewardsPage.includes("0 / 4"),"Creator Hub must link to feedback tasks and show four roadmap milestones.");
 assert(creatorProfile.includes("status='VERIFIED'")&&creatorProfile.includes("avatar_url,subscriber_count"),"Public creator profile API must expose only verified profiles and YouTube metrics.");
 assert(creator.includes("✓ VERIFIED")&&creator.includes("subscribers"),"Public creator portfolio must display trust badges and YouTube subscriber count.");
-assert(marketplace.includes("SOCIAL_ACCOUNT_REQUIRED")&&marketplace.includes("compensation_type"),"Paid campaign applications must require at least one connected account.");
+assert(marketplace.includes("FOLLOWER_THRESHOLD_REQUIRED")&&marketplace.includes("creator_audience_verifications")&&marketplace.includes("compensation_type"),"Free creator campaign applications must require 2,000 manually verified followers, with VIP bypass.");
 assert(marketplace.includes("ADD COLUMN image_url TEXT NOT NULL DEFAULT")&&marketplace.includes("vip_only,image_url,status")&&marketplace.includes("vipOnly,imageUrl"),"Marketplace campaign image URLs must be migrated and persisted in D1.");
 assert(marketplace.includes("imageUrl&&!validHttps(imageUrl)")&&marketplace.includes("image_url=?,status=?"),"Campaign image URLs must be validated as HTTPS on create and edit.");
 assert(marketplacePage.includes('name="image_url"')&&marketplacePage.includes('image_url:fd.get("image_url")')&&marketplacePage.includes("campaign-visual-fallback.svg"),"Brand campaign creation must preview, save and gracefully fall back for campaign imagery.");
