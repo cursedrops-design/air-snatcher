@@ -148,6 +148,14 @@ assert(aiWidget.includes("position:fixed;right:0")&&aiWidget.includes("translate
 assert(connect.includes("function normalizeProvider")&&connect.includes("youtubeoauth")&&connect.includes("cache:\"no-store\"")&&connect.includes("history.replaceState"),"Social accounts must normalize provider aliases, fetch fresh D1 state and clean OAuth callback parameters.");
 assert(hub.includes("Post Feedback / Collab Request")&&!hub.includes("No A preview")&&!hub.includes("No B preview"),"Creator Feedback must have a visible request action and no static empty media placeholders.");
 assert(feedback.includes("id NOT LIKE 'thumb-test-%'")&&feedback.includes("creator_thumbnail_votes")&&feedback.includes("CREATOR_FEEDBACK_REWARD"),"Creator Feedback feed must use live requests and persistent unique votes/rewards, not seeded placeholder tests.");
+const earnCenter=read("earn-center.html"),earnApi=read("functions/api/earn/[[route]].js");
+assert(earnCenter.includes("const cards=await Promise.all(rows.map(async c=>")&&earnCenter.includes("cards.join(\"\" )")===false&&earnCenter.includes("cards.join(\"\")"),"Earn Center campaign renderer must await Promise.all before joining HTML cards.");
+assert(earnCenter.includes("function youtubeId(value)")&&earnCenter.includes('"shorts","embed","live","v"')&&earnCenter.includes("youtube.com/oembed")&&earnCenter.includes("img.youtube.com/vi/")&&earnCenter.includes("mqdefault.jpg"),"Earn Center must detect supported YouTube URLs, fetch oEmbed titles and fall back between thumbnail sizes.");
+assert(earnCenter.includes("/api/link-preview")&&earnCenter.includes("targetMediaPreview")&&earnCenter.includes("data.thumbnail_url=mediaPreview.thumbnail_url"),"Earn Center must preview direct images/social links and submit the fetched thumbnail URL.");
+assert(earnCenter.includes("function validateCreateForm()")&&earnCenter.includes("walletBalance<budget")&&earnCenter.includes("taskBudgetValidation"),"Earn Center publish button must validate required fields and show an insufficient-wallet message.");
+assert(earnCenter.includes("c.thumbnail_url")&&earnCenter.includes("a.thumbnail_url")&&earnApi.includes("PRAGMA table_info(earn_campaigns)")&&earnApi.includes("thumbnail_url,reward_coins"),"Earn Center thumbnails must be migrated into D1 and returned for Discover, My Tasks and My campaigns.");
+assert(earnApi.includes("notifyManagement(db,env")&&earnApi.includes("CAMPAIGN_PUBLISHED")&&earnApi.includes("PROOF_SUBMITTED")&&earnApi.includes("CREATOR_ACCEPTED"),"Earn Center user actions must create notifications for the user, campaign owner and management accounts.");
+
 
 
 assert(dashboard.includes('data-edit-campaign="')&&dashboard.includes('data-delete-campaign="')&&dashboard.includes("function renderCampaignAnalytics()"),"Existing campaign management and analytics must remain intact.");
