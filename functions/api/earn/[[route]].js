@@ -49,8 +49,8 @@ async function handleRequest({request,env}){
    const url=new URL(request.url),route=url.pathname.replace(/^\/api\/earn\/?/,"").replace(/\/$/,"");
    if(route==="admin/overview"&&request.method==="GET"){
     const configured=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(x=>String(x||"").toLowerCase().trim());
-    const primary=configuredPrimary||!!owner;
-    if(!primary)return json({error:"Primary Super Admin access required."},403);
+    const primary=configuredPrimary||!!owner,staffAccess=await db.prepare("SELECT permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(who.id).first(),staffCanView=staffAccess?.status==="ACTIVE"&&JSON.parse(staffAccess.permissions_json||"[]").includes("earn.view");
+    if(!primary&&!staffCanView)return json({error:"Earn Center notification permission is required."},403);
     const [campaigns,submissions]=await Promise.all([
      db.prepare("SELECT c.*,u.email AS owner_email,u.display_name AS owner_name FROM earn_campaigns c JOIN users u ON u.id=c.owner_id ORDER BY c.created_at DESC LIMIT 300").all(),
      db.prepare("SELECT a.*,c.title,c.platform,c.thumbnail_url,c.reward_coins,c.owner_id,u.display_name AS creator_name,u.email AS creator_email FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=a.creator_id ORDER BY CASE a.status WHEN 'SUBMITTED' THEN 0 ELSE 1 END,a.created_at DESC LIMIT 500").all()
