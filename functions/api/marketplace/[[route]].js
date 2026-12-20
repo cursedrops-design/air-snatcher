@@ -286,7 +286,12 @@ export async function onRequest({request,env}){
    if(!/^[A-Z]{2}$/.test(country)||!["UPI","BANK","PAYPAL","WISE","IBAN_SWIFT","GLOBAL_HANDLE"].includes(method))return json({error:"Choose a valid country and payout method."},400);
    const clean={};for(const [k,v] of Object.entries(details)){if(typeof v==="string"&&v.trim().length<=256)clean[k]=v.trim();}
    if(method==="UPI"&&(!/^[A-Za-z0-9._-]{2,100}@[A-Za-z][A-Za-z0-9.-]{1,63}$/.test(clean.upi_id||"")))return json({error:"Enter a valid-format UPI ID."},400);
-   if(method==="BANK"&&(!clean.account_holder||!clean.account_number||!/^[A-Z]{4}0[A-Z0-9]{6}$/.test((clean.ifsc||"").toUpperCase())))return json({error:"Enter account holder, account number and IFSC."},400);
+   if(method==="UPI"&&country!=="IN")return json({error:"UPI payout details are currently supported for India only."},400);
+   if(method==="BANK"){
+    if(!clean.account_holder||!clean.account_number)return json({error:"Enter the bank account holder and account number."},400);
+    if(country==="IN"&&!/^[A-Z]{4}0[A-Z0-9]{6}$/.test((clean.ifsc||"").toUpperCase()))return json({error:"For India, enter a valid IFSC code."},400);
+    if(country!=="IN"&&!clean.swift&&!clean.iban&&!clean.routing_number&&!clean.sort_code)return json({error:"For international bank transfers, provide IBAN or SWIFT/BIC (or a local routing / sort code)."},400);
+   }
    if(method==="PAYPAL"&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean.paypal_email||""))return json({error:"Enter a valid PayPal email."},400);
    if(method==="WISE"&&!clean.wise_email&&!clean.wise_tag)return json({error:"Enter a Wise email or tag."},400);
    if(method==="IBAN_SWIFT"&&(!clean.iban||!clean.swift))return json({error:"Enter IBAN and SWIFT/BIC."},400);
