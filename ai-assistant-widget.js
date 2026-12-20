@@ -39,7 +39,7 @@ export function mountAiCreator(api){
  if(document.getElementById("asAiLauncher"))return;
  const style=document.createElement("style");style.textContent=`
  #asAiLauncher{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 14px;border:1px solid #d6e0ea;border-radius:13px;background:linear-gradient(125deg,#fff,#e4ebf3);color:#26384c;box-shadow:0 5px 16px #26384c18;font-size:13px;font-weight:850;cursor:pointer;white-space:nowrap}
- #asAiLauncher .as-ai-spark{font-size:19px;line-height:1}
+ #asAiLauncher .as-ai-spark{font-size:19px;line-height:1}\n .as-ai-task-fill{margin-top:10px;border:1px solid #cbd5e1;border-radius:10px;background:#26384c;color:#fff;padding:9px 13px;font-size:12px;font-weight:850;cursor:pointer}\n .as-ai-task-fill:hover{background:#40556e}
  #asAiBackdrop{position:fixed;inset:0;z-index:1300;background:#11182770;backdrop-filter:blur(2px);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
  #asAiBackdrop.as-open{opacity:1;visibility:visible}
  #asAiPanel{position:fixed;right:0;top:0;bottom:0;z-index:1301;width:min(560px,100vw);height:100dvh;display:flex;flex-direction:column;overflow:hidden;border:0;border-left:1px solid #c3ceda;border-radius:22px 0 0 22px;background:linear-gradient(145deg,#fff,#f1f5f9);box-shadow:-18px 0 65px #17283b38;color:#26384c;transform:translateX(105%);transition:transform .28s cubic-bezier(.2,.75,.2,1);visibility:hidden}
@@ -79,11 +79,12 @@ export function mountAiCreator(api){
  document.body.appendChild(panel);
  const backdrop=document.createElement("div");backdrop.id="asAiBackdrop";backdrop.addEventListener("click",()=>close());document.body.appendChild(backdrop);
  const launcher=document.createElement("button");launcher.id="asAiLauncher";launcher.type="button";launcher.setAttribute("aria-label","Open AI Creator Assistant");launcher.title="Ask AI Creator";launcher.innerHTML='<span class="as-ai-spark" aria-hidden="true">✦</span><span>AI Assistant</span>';
+ const externalLauncher=document.getElementById("earnAiAssistantTrigger");
  const bell=document.getElementById("notificationBell");
- if(bell?.parentElement){bell.parentElement.parentElement.insertBefore(launcher,bell.parentElement);}
- else{
-  launcher.style.position="fixed";launcher.style.top="18px";launcher.style.right="18px";launcher.style.zIndex="1100";document.body.appendChild(launcher);
- }
+ if(externalLauncher){launcher.remove()}
+ else if(bell?.parentElement){bell.parentElement.parentElement.insertBefore(launcher,bell.parentElement);}
+ else{launcher.style.position="fixed";launcher.style.top="18px";launcher.style.right="18px";launcher.style.zIndex="1100";document.body.appendChild(launcher);}
+ const trigger=externalLauncher||launcher;
  const messages=panel.querySelector("#asAiMessages"),input=panel.querySelector("#asAiInput"),form=panel.querySelector("#asAiForm"),send=panel.querySelector("#asAiSend");let history=[],busy=false,lastContext="",mediaRecorder=null,audioChunks=[];
  const pageContext=()=>{
   const path=location.pathname.split("/").pop()||"dashboard.html";
@@ -91,6 +92,7 @@ export function mountAiCreator(api){
   const heading=document.querySelector("main>header h1")?.textContent?.trim()||document.querySelector("main h1")?.textContent?.trim()||document.title;
   const label=active?.textContent?.trim()||({ "dashboard.html":"Overview","marketplace.html":"Creator Marketplace","creator-feedback.html":"Creator Feedback","connect-accounts.html":"Social Accounts","rewards.html":"Creator Rewards","creator-onboarding.html":"Creator Onboarding"}[path]||heading);
   const section=document.querySelector("main section:not(.hidden) h2,main section:not(.hidden) h3")?.textContent?.trim();
+  if(path==="earn-center.html"){const category=document.querySelector('#createForm [name="category"]')?.value||"",platformValue=document.querySelector('#createForm [name="platform"]')?.value||"YouTube";return {page:"Earn Center",section:"Create a task",url:path,heading:"Earn Center",content_mode:"marketplace",platform:platformValue,work_category:category,task_context:"Create an earning task"};}
   return {page:label,section:section||"",url:path,heading,content_mode:panel.querySelector("#asAiMode")?.value||"general",platform:panel.querySelector("#asAiPlatform")?.value||"auto"};
  };
  const contextLabel=ctx=>ctx.section?ctx.page+" · "+ctx.section:ctx.page;
@@ -112,12 +114,17 @@ export function mountAiCreator(api){
     use.addEventListener("click",async()=>{try{const png=await exportImage();const detail={image:png,width:1920,height:1080,prompt:option.prompt||"",hook_text:toggle.checked?option.hook_text:"",option:index+1,resolution_note:"1920x1080 PNG canvas export; source dimensions depend on the free model."};window.dispatchEvent(new CustomEvent("air-snatcher:ai-image-ready",{detail}));use.textContent="Sent to Campaign";}catch(error){use.textContent="Export unavailable"}});
     card.append(download,use);grid.appendChild(card);exportImage().catch(()=>{download.textContent="HD export unavailable"});
    });item.appendChild(grid)}
+  if(location.pathname.endsWith("/earn-center.html")||location.pathname==="/earn-center.html"){
+   const useTask=document.createElement("button");useTask.type="button";useTask.className="as-ai-task-fill";useTask.textContent="Use in Task Form";
+   useTask.addEventListener("click",()=>{window.dispatchEvent(new CustomEvent("air-snatcher:ai-task-fill",{detail:{text:content,images:meta.images||[]}}));useTask.textContent="Sent to Task Form";});
+   item.appendChild(useTask);
+  }
   if(meta.imageError){const note=document.createElement("div");note.style.marginTop="8px";note.style.color="#9a3412";note.textContent="Image generation: "+meta.imageError;item.appendChild(note)}
   messages.appendChild(item);messages.scrollTop=messages.scrollHeight;return item;
  };
  const open=()=>{const ctx=pageContext(),label=contextLabel(ctx);if(label!==lastContext||!history.length)welcome();panel.classList.add("as-open");backdrop.classList.add("as-open");panel.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";input.focus();};
- const close=()=>{panel.classList.remove("as-open");backdrop.classList.remove("as-open");panel.setAttribute("aria-hidden","true");document.body.style.overflow="";launcher.focus();};
- launcher.addEventListener("click",open);panel.querySelector("#asAiClose").addEventListener("click",close);
+ const close=()=>{panel.classList.remove("as-open");backdrop.classList.remove("as-open");panel.setAttribute("aria-hidden","true");document.body.style.overflow="";trigger.focus();};
+ trigger.addEventListener("click",open);panel.querySelector("#asAiClose").addEventListener("click",close);
  panel.querySelector("#asAiNew").addEventListener("click",()=>{history=[];welcome();input.focus()});
  panel.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.prompt;form.requestSubmit()}));
  async function sendMessage(text,voiceBlob=null){
