@@ -1719,3 +1719,51 @@ body.primary-owner-emerald .owner-content>header h1{color:#fff!important}
  .as-rail-brand img{width:38px;height:38px;flex-basis:38px}
  .as-rail-flyout{width:min(290px,calc(100vw - 76px))}
 }
+
+
+/* 2026-12-20 PRIMARY OWNER CONTRAST HOTFIX
+   Keep the white brand card readable and preserve the emerald hero/banner palette. */
+body.primary-owner-emerald .owner-sidebar .owner-brand{
+  display:flex!important;align-items:center!important;gap:12px!important;
+  padding:12px!important;margin:0 0 30px!important;
+  background:#fff!important;border:1px solid #d1fae5!important;
+  border-radius:15px!important;color:#0f172a!important;
+  box-shadow:0 6px 18px #00000018!important;
+}
+body.primary-owner-emerald .owner-sidebar .owner-brand>img{
+  width:43px!important;height:43px!important;flex:0 0 43px!important;object-fit:contain!important;
+}
+body.primary-owner-emerald .owner-sidebar .owner-brand .owner-brand-copy{
+  display:flex!important;flex-direction:column!important;gap:4px!important;
+  min-width:0!important;white-space:nowrap!important;
+}
+body.primary-owner-emerald .owner-sidebar .owner-brand .owner-brand-copy strong{
+  display:block!important;color:#0f172a!important;
+  font-size:13px!important;font-weight:950!important;letter-spacing:.045em!important;
+}
+body.primary-owner-emerald .owner-sidebar .owner-brand .owner-brand-copy small{
+  display:block!important;color:#475569!important;
+  font-size:9px!important;font-weight:850!important;letter-spacing:.14em!important;
+}
+body.primary-owner-emerald .owner-content>header,
+body.primary-owner-emerald .owner-content .owner-hero{
+  color:#fff!important;
+}
+body.primary-owner-emerald .owner-content>header h1,
+body.primary-owner-emerald .owner-content>header h2,
+body.primary-owner-emerald .owner-content>header h3,
+body.primary-owner-emerald .owner-content>header .section-title,
+body.primary-owner-emerald .owner-content .owner-hero h1,
+body.primary-owner-emerald .owner-content .owner-hero h2,
+body.primary-owner-emerald .owner-content .owner-hero h3,
+body.primary-owner-emerald .owner-content .owner-hero .section-title{
+  color:#fff!important;
+}
+body.primary-owner-emerald .owner-content>header p,
+body.primary-owner-emerald .owner-content>header .muted,
+body.primary-owner-emerald .owner-content>header .text-xs,
+body.primary-owner-emerald .owner-content .owner-hero p,
+body.primary-owner-emerald .owner-content .owner-hero .muted,
+body.primary-owner-emerald .owner-content .owner-hero .text-xs{
+  color:#d1fae5!important;
+}
