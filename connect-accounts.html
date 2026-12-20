@@ -11,23 +11,27 @@ const logos={youtube:"https://cdn.simpleicons.org/youtube/FF0033",bluesky:"https
 const BIO_PROVIDERS=[{id:"reddit",name:"Reddit",logo:"https://cdn.simpleicons.org/reddit/FF4500"},{id:"twitch",name:"Twitch",logo:"https://cdn.simpleicons.org/twitch/9146FF"}];
 const TAGLINES={youtube:"Connect your channel to grow subscribers & views",twitch:"Link your stream channel for live & clip tasks",bluesky:"Connect your profile for social reach & engagement",mastodon:"Link your handle to share updates",reddit:"Connect your account for community engagement"};
 function notice(s){$("notice").textContent=s;$("notice").classList.remove("hidden")}
-async function api(path,opts={}){const u=auth.currentUser;if(!u)throw Error("Please sign in again.");const token=await u.getIdToken();const r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,...opts.headers}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed.");return d}
+async function api(path,opts={}){const u=auth.currentUser;if(!u)throw Error("Please sign in again.");const token=await u.getIdToken();const r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,...opts.headers},cache:"no-store"});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed.");return d}
 async function fetchLinkPreview(url){const response=await fetch("/api/link-preview",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({url})});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||"Public preview unavailable.");return data}
 function renderLinkPreview(container,data){container.innerHTML="";container.className="mt-3 rounded-xl border border-stone-200 bg-white p-3 flex gap-3 items-center";if(data.image_url){const image=document.createElement("img");image.src=data.image_url;image.alt="";image.className="w-20 h-20 rounded-lg object-cover bg-stone-100";image.onerror=()=>{image.onerror=null;image.src="/as-logo.webp"};container.append(image)}const copy=document.createElement("div");copy.className="min-w-0 flex-1";const title=document.createElement("div");title.className="font-bold text-sm";title.textContent=data.title||data.site_name||"Public profile";const description=document.createElement("p");description.className="text-xs muted mt-1";description.textContent=data.description||data.site_name||"Public social profile preview";const link=document.createElement("a");link.href=data.url;link.target="_blank";link.rel="noopener noreferrer";link.className="text-xs text-orange-700 underline mt-2 inline-block";link.textContent="Open profile ↗";copy.append(title,description,link);container.append(copy)}
+function normalizeProvider(value){const key=String(value||"").toLowerCase().replace(/[^a-z0-9]/g,"");return ({google:"youtube",googleoauth:"youtube",youtubeoauth:"youtube",yt:"youtube",twitchoauth:"twitch",redditapp:"reddit",mastodonoauth:"mastodon"})[key]||key}
 function render(data){
  $("list").innerHTML="";
- const connected=(data.providers||[]).filter(item=>PROVIDERS.includes(item.provider)).flatMap(item=>(Array.isArray(item.connected)?item.connected:[]));
- const attention=connected.filter(a=>!["VALID","EXPIRING_SOON"].includes(String(a.token_status||"UNKNOWN"))).length;
- const platformCount=(data.providers||[]).filter(p=>PROVIDERS.includes(p.provider)&&(p.connected||[]).length>0).length;
+ const normalizedProviders=[...(data.providers||[])].reduce((all,item)=>{const provider=normalizeProvider(item.provider||item.platform);if(!provider)return all;const existing=all.find(x=>x.provider===provider);const normalized={...item,provider,connected:Array.isArray(item.connected)?item.connected:[]};if(existing){existing.connected.push(...normalized.connected);existing.configured=existing.configured||normalized.configured}else all.push(normalized);return all;},[]);
+ const connected=normalizedProviders.flatMap(item=>item.connected.map(account=>({...account,provider:item.provider})));
+ const connectedPlatforms=new Set(connected.map(account=>normalizeProvider(account.provider)));
+
+ const attention=connected.filter(a=>["INVALID","EXPIRED","REVOKED","ERROR","NEEDS_REAUTH"].includes(String(a.token_status||"").toUpperCase())).length;
+ const platformCount=connectedPlatforms.size;
  $("metricConnected").textContent=String(connected.length);
  $("metricPlatforms").textContent=String(platformCount);
  $("metricAttention").textContent=String(attention);
  const accountPlan=data.account_plan||{used:connected.length,limit:2,plan_key:"FREE"};
- $("count").textContent=Number(accountPlan.used||0)+" / "+(Number(accountPlan.limit)>0?Number(accountPlan.limit):"Unlimited")+" total connected social accounts · "+accountPlan.plan_key+" plan";
+ $("count").textContent=connected.length+" / "+(Number(accountPlan.limit)>0?Number(accountPlan.limit):"Unlimited")+" total connected social accounts · "+accountPlan.plan_key+" plan";
  const manage=new URLSearchParams(location.search).get("manage")==="1";
  if(manage){$("pageEyebrow").textContent="WORKSPACE · SOCIAL ACCOUNTS";$("pageTitle").textContent="Manage social accounts";$("pageIntro").textContent="Review account health, check publishing readiness, connect additional profiles or disconnect accounts you no longer use.";}
 
- for(const p of (data.providers||[]).filter(item=>PROVIDERS.includes(item.provider))){
+ for(const p of normalizedProviders.filter(item=>PROVIDERS.includes(item.provider))){
   const accounts=Array.isArray(p.connected)?p.connected:[];
   const group=document.createElement("section");group.id="provider-"+p.provider;group.className="provider-card sm:col-span-2 rounded-2xl border border-stone-200 p-4 bg-white";
   const head=document.createElement("div");head.className="flex items-center gap-3";
@@ -81,12 +85,7 @@ function render(data){
   async function renderBioProviders(){
   let state={accounts:[]};try{state=await api("/api/social-verification/status")}catch(e){notice(e.message)}
   const accounts=state.accounts||[];
-  const verifiedCount=accounts.filter(a=>a.status==="VERIFIED").length,pendingCount=accounts.filter(a=>a.status==="PENDING").length;
-  $("metricConnected").textContent=String(Number($("metricConnected").textContent||0)+verifiedCount);
-  $("metricPlatforms").textContent=String(Number($("metricPlatforms").textContent||0)+verifiedCount);
-  $("metricAttention").textContent=String(Number($("metricAttention").textContent||0)+pendingCount);
-  const accountPlan=state.account_plan||{used:Number($("metricConnected").textContent||0),limit:2,plan_key:"FREE"};
-  $("count").textContent=Number(accountPlan.used||0)+" / "+(Number(accountPlan.limit)>0?Number(accountPlan.limit):"Unlimited")+" connected accounts · "+accountPlan.plan_key+" plan";
+  const accountPlan=state.account_plan||{used:0,limit:2,plan_key:"FREE"};
 
   for(const p of BIO_PROVIDERS){
    const existingAccounts=accounts.filter(a=>a.platform===p.id);
