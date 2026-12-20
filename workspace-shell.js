@@ -5,7 +5,7 @@ document.documentElement.dataset.asShell="1";
 const owner=!!document.querySelector(".owner-sidebar");
 const existing=[...document.querySelectorAll(owner?".owner-nav":".workspace-nav-list .navlink,.navbtn")];
 const defaults=[
-["Dashboard & Rewards",[["Overview","/dashboard.html#overview"],["Creator rewards","/rewards.html"],["Wallet & coins","/rewards.html#wallet"],["Creator feedback","/creator-feedback.html"],["VIP Plans","/dashboard.html#plans"]]],
+["Dashboard & Rewards",[["Overview","/dashboard.html#overview"],["Creator rewards","/rewards.html"],["Wallet & coins","/rewards.html#tab-wallet"],["Creator feedback","/creator-feedback.html"],["VIP Plans","/dashboard.html#plans"]]],
 ["Campaigns & Marketplace",[["Campaigns","/dashboard.html#campaigns"],["Earn Center","/earn-center.html"],["Creator marketplace","/marketplace.html"]]],
 ["Publishing Studio",[["Content planner","/dashboard.html#contentPlanner"],["Publishing studio","/dashboard.html#multiAccountPublishPanel"],["Publishing schedule","/dashboard.html#scheduledPublishingPanel"],["Publishing history","/dashboard.html#publishingHistory"]]],
 ["Analytics & Reports",[["Analytics","/dashboard.html#advancedAnalytics"],["Reports","/dashboard.html#campaignReportPanel"]]],
@@ -18,7 +18,7 @@ const ownerDefaults=[
 ["Support & Requests",[["Request inbox","/primary-admin.html#requests"],["Support inbox","/primary-admin.html#support"]]]
 ];
 const groups=owner?ownerDefaults:defaults;
-const findLink=(label,href)=>{const key=label.toLowerCase();const a=existing.find(x=>(x.textContent||"").trim().toLowerCase()===key)||existing.find(x=>(x.textContent||"").trim().toLowerCase().includes(key));const target=a?.getAttribute("href")||href,pathMatch=!!target&&!target.startsWith("#")&&new URL(target,location.href).pathname===location.pathname;return a?{label:a.textContent.trim(),href:target,active:a.classList.contains("active")||a.getAttribute("aria-current")==="page"||pathMatch,original:a}:{label,href,active:pathMatch,original:null}};
+const findLink=(label,href)=>{const key=label.toLowerCase();const a=existing.find(x=>(x.textContent||"").trim().toLowerCase()===key)||existing.find(x=>(x.textContent||"").trim().toLowerCase().includes(key));const target=a?.getAttribute("href")||href,pathMatch=!!target&&!target.startsWith("#")&&new URL(target,location.href).pathname===location.pathname&&(!new URL(target,location.href).hash||new URL(target,location.href).hash===location.hash);return a?{label:a.textContent.trim(),href:target,active:a.classList.contains("active")||a.getAttribute("aria-current")==="page"||pathMatch,original:a}:{label,href,active:pathMatch,original:null}};
 const rail=document.createElement("aside");rail.className="as-compact-rail "+(owner?"as-owner":"as-user");rail.setAttribute("aria-label",owner?"Primary Owner navigation":"Creator & Brand Workspace navigation");
 rail.innerHTML='<a class="as-rail-brand" href="'+(owner?"/primary-admin.html":"/dashboard.html#overview")+'" aria-label="AIR SNATCHER"><img src="/as-logo.webp" alt="AIR SNATCHER"></a><nav class="as-rail-nav"></nav><button class="as-rail-expand" type="button" aria-label="Expand or collapse navigation">☰</button>';
 rail.style.setProperty("--as-rail-width","248px");const nav=rail.querySelector("nav"),paths=["M3 10.5 12 3l9 7.5M5.5 9v11h13V9M9 20v-6h6v6","M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z","M4 20l2-6L17 3l4 4-11 11-6 2M14 6l4 4","M4 4h16v16H4zM8 8h8M8 12h8M8 16h5","M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"];
