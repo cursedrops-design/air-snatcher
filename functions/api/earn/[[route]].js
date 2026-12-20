@@ -187,6 +187,7 @@ async function handleRequest({request,env}){
    if(campaign.status===next)return json({success:true,status:next,unchanged:true});
    const changed=await db.prepare("UPDATE earn_campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND status<>'CLOSED'").bind(next,stateChange[1],who.id).run();
    if(!(changed.meta?.changes>0))return json({error:"Campaign status changed. Refresh and try again."},409);
+   await notify(db,who.id,"CAMPAIGN_STATUS","Campaign status updated","Your campaign "+campaign.id+" is now "+next.toLowerCase()+".",campaign.id);await notifyManagement(db,env,"CAMPAIGN_STATUS","Earning campaign "+next.toLowerCase(),"A creator changed a campaign status to "+next+".",campaign.id);
    return json({success:true,status:next});
   }
   const close=route.match(/^campaigns\/([a-f0-9-]{36})\/close$/i);
@@ -205,7 +206,7 @@ async function handleRequest({request,env}){
    if(!(result[0]?.meta?.changes>0))return json({error:"Campaign status changed or active creator work remains. Refresh and resolve outstanding tasks."},409);
    const settled=await db.prepare("SELECT budget_total,budget_spent FROM earn_campaigns WHERE id=?").bind(campaign.id).first();
    const refund=Math.max(0,Number(settled?.budget_total||0)-Number(settled?.budget_spent||0));
-   await notify(db,who.id,"CAMPAIGN_CLOSED","Campaign closed",refund+" unused AIR Coins were refunded.",campaign.id);
+   await notify(db,who.id,"CAMPAIGN_CLOSED","Campaign closed",refund+" unused AIR Coins were refunded.",campaign.id);await notifyManagement(db,env,"CAMPAIGN_CLOSED","Earning campaign closed",campaign.title+" was closed. "+refund+" unused AIR Coins were refunded.",campaign.id);
    return json({success:true,status:"CLOSED",refunded_coins:refund});
   }
   const submissions=route.match(/^campaigns\/([a-f0-9-]{36})\/submissions$/i);
