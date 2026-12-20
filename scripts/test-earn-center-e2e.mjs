@@ -71,7 +71,9 @@ let checks=0;
 const ok=(condition,message)=>{assert.ok(condition,message);checks++;console.log("PASS "+message)};
 
 try{
- let r=await call(accounts.freeTester,"plan");
+ let r=await call(accounts.freeTester,"mine");
+ ok(r.status===200&&r.data.wallet.balance===10,"Free test account initializes its wallet and one-time signup balance");
+ r=await call(accounts.freeTester,"plan");
  ok(r.status===200&&r.data.plan_key==="FREE"&&r.data.active_tasks===0,"Free plan status reports zero active earning tasks");
  r=await call(accounts.freeTester,"campaigns","POST",{brand_name:"Free Test",title:"Free tier four slot attempt",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback and clear recommendations.",reward_coins:1,slots:4});
  ok(r.status===403&&r.data.error==="FREE_TIER_LIMIT_REACHED"&&r.data.limit==="creator_slots","Free plan rejects more than three creator slots before wallet escrow");
