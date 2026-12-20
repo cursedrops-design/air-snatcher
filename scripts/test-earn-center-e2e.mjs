@@ -175,6 +175,7 @@ try{
  ok(r.status===403,"ordinary users cannot access Primary Owner global oversight");
  r=await call(accounts.advertiser,"campaigns","POST",{title:"Insufficient budget test",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with specific, actionable recommendations.",reward_coins:100,slots:2});
  ok(r.status===409,"campaign creation refuses insufficient available wallet balance");
+ r=await call(accounts.advertiser,"campaigns","POST",{title:"Bad",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback.",reward_coins:1,slots:1});
  ok(r.status===400&&r.data.status==="FAILED","invalid campaign creation is recorded with FAILED status before any coin hold");
  ok(db.sqlite.prepare("SELECT COUNT(*) AS n FROM earn_campaign_failures WHERE owner_id='advertiser' AND status='FAILED'").get().n>=4,"failed creation attempts are persisted for the user and Owner oversight");
  const availableBeforeRefund=db.sqlite.prepare("SELECT balance,held_balance FROM coin_wallets WHERE user_id='advertiser'").get();
