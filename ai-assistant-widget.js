@@ -92,7 +92,7 @@ export function mountAiCreator(api){
   const heading=document.querySelector("main>header h1")?.textContent?.trim()||document.querySelector("main h1")?.textContent?.trim()||document.title;
   const label=active?.textContent?.trim()||({ "dashboard.html":"Overview","marketplace.html":"Creator Marketplace","creator-feedback.html":"Creator Feedback","connect-accounts.html":"Social Accounts","rewards.html":"Creator Rewards","creator-onboarding.html":"Creator Onboarding"}[path]||heading);
   const section=document.querySelector("main section:not(.hidden) h2,main section:not(.hidden) h3")?.textContent?.trim();
-  if(path==="earn-center.html"){const category=document.querySelector('#createForm [name="category"]')?.value||"",platformValue=document.querySelector('#createForm [name="platform"]')?.value||"YouTube";return {page:"Earn Center",section:"Create a task",url:path,heading:"Earn Center",content_mode:"marketplace",platform:platformValue,work_category:category,task_context:"Create an earning task"};}
+  if(path.includes("earn-center")){const category=document.querySelector('#createForm [name="category"]')?.value||"",platformValue=document.querySelector('#createForm [name="platform"]')?.value||"YouTube";return {page:"Earn Center",section:"Create a task",url:path,heading:"Earn Center",content_mode:"marketplace",platform:platformValue,work_category:category,task_context:"Create an earning task"};}
   return {page:label,section:section||"",url:path,heading,content_mode:panel.querySelector("#asAiMode")?.value||"general",platform:panel.querySelector("#asAiPlatform")?.value||"auto"};
  };
  const contextLabel=ctx=>ctx.section?ctx.page+" · "+ctx.section:ctx.page;
@@ -112,9 +112,15 @@ export function mountAiCreator(api){
     const exportImage=async()=>{await draw();const png=canvas.toDataURL("image/png");download.href=png;download.download="air-snatcher-thumbnail-option-"+(index+1)+"-1920x1080.png";download.textContent="Download HD PNG";download.removeAttribute("aria-disabled");use.disabled=false;return png};
     toggle.addEventListener("change",()=>exportImage().catch(()=>{}));download.addEventListener("click",e=>{if(download.getAttribute("aria-disabled"))e.preventDefault()});
     use.addEventListener("click",async()=>{try{const png=await exportImage();const detail={image:png,width:1920,height:1080,prompt:option.prompt||"",hook_text:toggle.checked?option.hook_text:"",option:index+1,resolution_note:"1920x1080 PNG canvas export; source dimensions depend on the free model."};window.dispatchEvent(new CustomEvent("air-snatcher:ai-image-ready",{detail}));use.textContent="Sent to Campaign";}catch(error){use.textContent="Export unavailable"}});
-    card.append(download,use);grid.appendChild(card);exportImage().catch(()=>{download.textContent="HD export unavailable"});
+    card.append(download,use);
+    if(location.pathname.includes("earn-center")){
+     const useTaskImage=document.createElement("button");useTaskImage.type="button";useTaskImage.className="as-ai-task-fill";useTaskImage.textContent="Use in Task Form";
+     useTaskImage.addEventListener("click",async()=>{try{const png=await exportImage();window.dispatchEvent(new CustomEvent("air-snatcher:ai-task-fill",{detail:{text:content,images:[{...option,image:png}]}}));useTaskImage.textContent="Sent to Task Form";}catch(error){useTaskImage.textContent="Export unavailable"}});
+     card.appendChild(useTaskImage);
+    }
+    grid.appendChild(card);exportImage().catch(()=>{download.textContent="HD export unavailable"});
    });item.appendChild(grid)}
-  if(location.pathname.endsWith("/earn-center.html")||location.pathname==="/earn-center.html"){
+  if(location.pathname.includes("earn-center")){
    const useTask=document.createElement("button");useTask.type="button";useTask.className="as-ai-task-fill";useTask.textContent="Use in Task Form";
    useTask.addEventListener("click",()=>{window.dispatchEvent(new CustomEvent("air-snatcher:ai-task-fill",{detail:{text:content,images:meta.images||[]}}));useTask.textContent="Sent to Task Form";});
    item.appendChild(useTask);
