@@ -39,7 +39,9 @@ export function mountAiCreator(api){
  if(document.getElementById("asAiLauncher"))return;
  const style=document.createElement("style");style.textContent=`
  #asAiLauncher{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 14px;border:1px solid #d6e0ea;border-radius:13px;background:linear-gradient(125deg,#fff,#e4ebf3);color:#26384c;box-shadow:0 5px 16px #26384c18;font-size:13px;font-weight:850;cursor:pointer;white-space:nowrap}
- #asAiLauncher .as-ai-spark{font-size:19px;line-height:1}\n .as-ai-task-fill{margin-top:10px;border:1px solid #cbd5e1;border-radius:10px;background:#26384c;color:#fff;padding:9px 13px;font-size:12px;font-weight:850;cursor:pointer}\n .as-ai-task-fill:hover{background:#40556e}
+ #asAiLauncher .as-ai-spark{font-size:19px;line-height:1}
+ .as-ai-task-fill{margin-top:10px;border:1px solid #cbd5e1;border-radius:10px;background:#26384c;color:#fff;padding:9px 13px;font-size:12px;font-weight:850;cursor:pointer}
+ .as-ai-task-fill:hover{background:#40556e}
  #asAiBackdrop{position:fixed;inset:0;z-index:1300;background:#11182770;backdrop-filter:blur(2px);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
  #asAiBackdrop.as-open{opacity:1;visibility:visible}
  #asAiPanel{position:fixed;right:0;top:0;bottom:0;z-index:1301;width:min(560px,100vw);height:100dvh;display:flex;flex-direction:column;overflow:hidden;border:0;border-left:1px solid #c3ceda;border-radius:22px 0 0 22px;background:linear-gradient(145deg,#fff,#f1f5f9);box-shadow:-18px 0 65px #17283b38;color:#26384c;transform:translateX(105%);transition:transform .28s cubic-bezier(.2,.75,.2,1);visibility:hidden}
