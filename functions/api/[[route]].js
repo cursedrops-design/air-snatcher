@@ -7,6 +7,10 @@ async function ensureCampaignTaskOperationsSchema(db){
  for(const [column,definition] of [["priority","TEXT NOT NULL DEFAULT 'NORMAL'"],["workstream","TEXT NOT NULL DEFAULT 'OTHER'"],["assignee_label","TEXT NOT NULL DEFAULT ''"],["review_due_date","TEXT"]]){
   try{await db.prepare("ALTER TABLE campaign_tasks ADD COLUMN "+column+" "+definition).run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
  }
+ await db.prepare("CREATE TABLE IF NOT EXISTS reward_tasks (id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,platform TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',destination_url TEXT NOT NULL,reward_coins INTEGER NOT NULL CHECK(reward_coins>0),timer_seconds INTEGER NOT NULL DEFAULT 30,active INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,campaign_id TEXT,quantity INTEGER NOT NULL DEFAULT 1)").run();
+ for(const [column,definition] of [["campaign_id","TEXT"],["quantity","INTEGER NOT NULL DEFAULT 1"]]){
+  try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN "+column+" "+definition).run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
+ }
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_tasks_priority_due ON campaign_tasks(priority,due_date)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_campaign_tasks_review_due ON campaign_tasks(review_due_date,status)").run();
  campaignTaskOperationsSchemaReady=true;
@@ -1231,6 +1235,7 @@ if(route==="primary-admin/support-tickets"){
    const sourceId=campaignDuplicateMatch[1],body=await request.json().catch(()=>({}));
    const source=await db.prepare("SELECT id,name,objective,post_url,tier,channels_json FROM campaigns WHERE id=? AND owner_id=?").bind(sourceId,user.id).first();
    if(!source)return json({error:"Campaign not found."},404);
+   await ensureCampaignTaskOperationsSchema(db);
    const name=String(body.name||("Copy of "+source.name)).trim();
    if(name.length<2||name.length>100)return json({error:"Campaign name must be between 2 and 100 characters."},400);
    const includeTasks=body.include_tasks===true,includeContent=body.include_content===true;
