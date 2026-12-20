@@ -10,7 +10,7 @@ const originalFetch=globalThis.fetch;let providerMode="success",providerCalls=0,
 globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("identitytoolkit.googleapis.com"))return new Response(JSON.stringify({users:[{localId:user.id,email:user.email,emailVerified:true}]}),{status:200});
  if(String(url).includes("generativelanguage.googleapis.com")){
-  providerCalls++;lastGeminiRequest={url:String(url),body:JSON.parse(options.body||"{}")};
+  providerCalls++;lastGeminiRequest={url:String(url),headers:options.headers||{},body:JSON.parse(options.body||"{}")};
   if(providerMode==="quota")return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon."}]}}],usageMetadata:{totalTokenCount:58}}),{status:200});
  }
@@ -30,7 +30,7 @@ try{
  r=await call(baseEnv,{messages:[{role:"user",content:"kya karna he"}],page_context:{page:"Earn Center",section:"Create a task",content_mode:"marketplace",platform:"YouTube"}});
  ok(r.status===200&&/Haan, bilkul/.test(r.data.reply),"Gemini reply is returned to the client");
  ok(providerCalls===1&&lastGeminiRequest.url.includes("models/gemini-2.5-flash:generateContent"),"backend calls Gemini 2.5 Flash directly");
- ok(lastGeminiRequest.url.includes("key=gemini-test-secret")&&!JSON.stringify(r.data).includes("gemini-test-secret"),"Gemini API key is sent server-side and never returned in the response");
+ ok(lastGeminiRequest.headers["x-goog-api-key"]==="gemini-test-secret"&&!lastGeminiRequest.url.includes("gemini-test-secret")&&!JSON.stringify(r.data).includes("gemini-test-secret"),"Gemini API key is sent in a server-side header and never exposed in the URL or response");
  const system=lastGeminiRequest.body.systemInstruction.parts.map(p=>p.text).join(" ");
  ok(system.includes("Section: Create a task")&&system.includes("marketplace")&&system.includes("YouTube")&&/Hinglish/.test(system),"Gemini receives selected section, creation mode, platform and Hinglish language instructions");
  ok(lastGeminiRequest.body.contents[0].parts[0].text==="kya karna he","latest user message is included in Gemini contents");
