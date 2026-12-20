@@ -69,7 +69,7 @@ function renderPlanState(){
  $("slotsLockNotice").classList.toggle("is-visible",free&&Number(slots.value)>3);
  $("boostToTop").disabled=free;$("boostProHelper").classList.toggle("hidden",!free);
  $("boostLockNotice").classList.toggle("is-visible",free);
- [...$("createTaskCategory").options].forEach(o=>{if(o.dataset.proOnly==="true")o.textContent=o.textContent.replace(/\\s*🔒 Pro$/,"")+(free?" 🔒 Pro":"")});
+ [...$("createTaskCategory").options].forEach(o=>{if(o.dataset.proOnly==="true")o.textContent=o.textContent.replace(/\s*🔒 Pro$/,"")+(free?" 🔒 Pro":"")});
  validateCreateForm();
 }
 async function loadPlanState(){const p=await api("plan");planState={...planState,...p,loaded:true};renderPlanState();return p}
