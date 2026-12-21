@@ -146,7 +146,7 @@ if(!document.documentElement.dataset.connectDelegation){
   const button=target?.closest("button[data-connect-provider],button[data-bio-connect]");
   if(!button||!document.getElementById("list")?.contains(button))return;
   if(button.dataset.connectPending==='true')return;
-  if(button.dataset.atAccountLimit==='true'){notice('Your current plan has reached its connected-account limit. Upgrade your plan or disconnect an existing account to add another profile.');return;}
+  if(button.dataset.atAccountLimit==='true'){notice('Your plan includes one account per platform. Disconnect the existing profile before replacing it.');return;}
   if(button.hasAttribute("data-bio-connect")){
    button.dispatchEvent(new Event("bio-connect"));
    return;
