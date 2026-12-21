@@ -1067,11 +1067,6 @@ async function load(u){
   revealWorkspace();
   if(!ownerView){
    try{mountAiCreator(api)}catch(mountError){}
-   const socialGate=await api("/api/social-auth/status");
-   if(!socialGate.policy_accepted){redirecting=true;location.replace("/login.html");return}
-   const onboarding=await api("/api/rewards/onboarding");
-   if(!Number(socialGate.connected_count)&&!socialGate.onboarding_skipped&&!onboarding.completed){redirecting=true;location.replace("/connect-accounts.html");return}
-   if(!onboarding.completed&&(Number(socialGate.connected_count)>0||socialGate.onboarding_skipped))await api("/api/rewards/onboarding",{method:"POST",body:JSON.stringify({completed:true,source:"social_connect"})});
   }
   if(ownerView&&p.is_primary_super_admin){
    $("creatorRewardsLink")?.classList.add("hidden");document.querySelector('aside nav a[href="#plans"]')?.classList.add("hidden");$("ownerReturn")?.classList.remove("hidden");$("signOut")?.classList.add("hidden");
