@@ -24,6 +24,22 @@ assert.match(backend,/const configuredPrimaryOwner=\(!!identity\.emailVerified[\
 assert.match(backend,/lower\(email\)=\? AND \?=1[\s\S]*?identity\.emailVerified\?1:0/,"Active Primary Owner records may be resolved through the verified Firebase email when the Firebase UID changed");
 assert.match(backend,/if\(route==="admin\/theme-schedule"\)[\s\S]*?if\(!ownerAccess\)return json\(\{error:"Only the authenticated Primary Super Admin can manage User Panel theme schedules\."/,"Theme schedule changes must remain protected by Primary Owner authorization");
 
+for(const route of [
+ "primary-admin/request-inbox","primary-admin/team","primary-admin/usage","primary-admin/plans",
+ "primary-admin/payment-settings","primary-admin/users","primary-admin/campaigns","primary-admin/campaign-reports",
+ "primary-admin/campaign-report","primary-admin/campaign-analytics","primary-admin/support-tickets",
+ "primary-admin/scheduled-posts","primary-admin/account-closure-requests","primary-admin/announcements",
+ "primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/audit"
+]){
+ assert.ok(allowlist.includes('"'+route+'"'),route+" must be included in the unified Pages API allowlist");
+}
+assert.match(backend,/if\(route==="primary-admin\/request-inbox"\)[\s\S]*?if\(request\.method==="GET"\)/,"Owner request inbox must implement GET");
+assert.match(backend,/if\(route==="primary-admin\/team"\)[\s\S]*?if\(request\.method==="GET"\)/,"Owner team endpoint must implement GET");
+assert.match(backend,/if\(route==="primary-admin\/usage"&&request\.method==="GET"\)/,"Owner usage endpoint must implement GET");
+assert.match(backend,/if\(route==="primary-admin\/plans"&&request\.method==="GET"\)/,"Owner plans endpoint must implement GET");
+assert.match(backend,/if\(route==="primary-admin\/users"&&request\.method==="GET"\)/,"Owner users endpoint must implement GET");
+assert.match(backend,/if\(route==="primary-admin\/campaign-analytics"\)[\s\S]*?request\.method!=="GET"/,"Campaign analytics endpoint must implement GET");
+assert.match(backend,/if\(route==="admin\/theme-schedule"\)[\s\S]*?if\(request\.method==="GET"\)/,"Theme schedule endpoint must implement GET");
 assert.ok(allowlist.includes('"primary-admin/payment-settings"'),"Payment settings route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"primary-admin/manual-coins"'),"Primary Admin manual coin route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"membership-payment-settings"'),"User membership payment settings GET route must be in the Pages API allowlist");
