@@ -4,9 +4,9 @@ const source=(await import("node:fs")).readFileSync("functions/api/ai-assistant/
 const widgetSource=(await import("node:fs")).readFileSync("ai-assistant-widget.js","utf8");
 const {onRequest}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 class Statement{constructor(db,sql,args=[]){this.db=db;this.sql=sql;this.args=args}bind(...args){return new Statement(this.db,this.sql,args)}run(){const r=this.db.prepare(this.sql).run(...this.args);return {meta:{changes:Number(r.changes||0)}}}first(){return this.db.prepare(this.sql).get(...this.args)||null}}
-class D1{constructor(){this.sqlite=new DatabaseSync(":memory:");this.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT,status TEXT);INSERT INTO users VALUES ('user-1','USER','ACTIVE'),('owner-1','USER','ACTIVE');CREATE TABLE primary_admins(user_id TEXT PRIMARY KEY,status TEXT);INSERT INTO primary_admins VALUES ('owner-1','ACTIVE');CREATE TABLE staff_role_assignments(user_id TEXT PRIMARY KEY,role TEXT,status TEXT);")}prepare(sql){return new Statement(this.sqlite,sql)}}
-const db=new D1(),project="gemini-test",user={id:"user-1",email:"creator@example.test"},owner={id:"owner-1",email:"owner@example.test"};
-const makeToken=id=>"h."+Buffer.from(JSON.stringify({aud:project,iss:"https://securetoken.google.com/"+project,sub:id})).toString("base64url")+".s",token=makeToken(user.id),ownerToken=makeToken(owner.id);let activeIdentity=user;
+class D1{constructor(){this.sqlite=new DatabaseSync(":memory:");this.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT,status TEXT);INSERT INTO users VALUES ('user-1','USER','ACTIVE'),('owner-1','USER','ACTIVE'),('brand-1','BRAND','ACTIVE');CREATE TABLE primary_admins(user_id TEXT PRIMARY KEY,status TEXT);INSERT INTO primary_admins VALUES ('owner-1','ACTIVE');CREATE TABLE staff_role_assignments(user_id TEXT PRIMARY KEY,role TEXT,status TEXT);")}prepare(sql){return new Statement(this.sqlite,sql)}}
+const db=new D1(),project="gemini-test",user={id:"user-1",email:"creator@example.test"},owner={id:"owner-1",email:"owner@example.test"},brand={id:"brand-1",email:"brand@example.test"};
+const makeToken=id=>"h."+Buffer.from(JSON.stringify({aud:project,iss:"https://securetoken.google.com/"+project,sub:id})).toString("base64url")+".s",token=makeToken(user.id),ownerToken=makeToken(owner.id),brandToken=makeToken(brand.id);let activeIdentity=user;
 const originalFetch=globalThis.fetch;let providerMode="success",workerMode="success",providerCalls=0,workerCalls=0,lastWorkerRequest=null,lastGeminiRequest=null,lastImageRequest=null;
 globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("identitytoolkit.googleapis.com"))return new Response(JSON.stringify({users:[{localId:activeIdentity.id,email:activeIdentity.email,emailVerified:true}]}),{status:200});
@@ -76,8 +76,6 @@ try{
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI")&&providerCalls===callsBefore,"Gemini pause does not block the still-available Workers AI provider");
  db.sqlite.prepare("DELETE FROM ai_assistant_user_provider_usage").run();
- db.sqlite.prepare("DELETE FROM ai_assistant_user_heavy_usage").run();
- db.sqlite.prepare("DELETE FROM ai_assistant_user_minute_usage").run();
  db.sqlite.prepare("DELETE FROM ai_assistant_provider_pauses").run();
  db.sqlite.prepare("UPDATE ai_assistant_daily_usage SET requests=0,neurons=0,paused_until=NULL,pause_reason=''").run();
  db.sqlite.prepare("UPDATE ai_assistant_user_usage SET requests=0").run();
@@ -87,20 +85,14 @@ try{
  ok(r.status===200&&lastWorkerRequest.args.messages.some(m=>m.role==="system"&&m.content.includes("CONVERSATIONAL CHAT MODE")&&!m.content.includes("STRICT PUBLISHABLE POST MODE")),"casual greetings stay conversational even when the workspace is in social mode");
  r=await call(baseEnv,{messages:[{role:"user",content:"क्या कर रहे हो?"}],page_context:{page:"AI Creator",content_mode:"thumbnail",platform:"YouTube"}});
  ok(r.status===200&&r.data.intent==="text"&&!r.data.images,"Hindi conversational questions do not trigger thumbnail generation even inside thumbnail mode");
- for(let i=0;i<25;i++){r=await call(baseEnv);ok(r.status===200&&r.data.engine.includes("Gemini AI"),"casual conversation is not blocked by heavy-generation daily or minute limits ("+(i+1)+"/25)");}
- const day=new Date().toISOString().slice(0,10);
- ok(Number(db.sqlite.prepare("SELECT requests FROM ai_assistant_user_heavy_usage WHERE day_utc=? AND user_id=?").get(day,user.id)?.requests||0)===0,"casual chat does not consume the heavy-generation allowance");
- db.sqlite.prepare("INSERT OR REPLACE INTO ai_assistant_user_heavy_usage(day_utc,user_id,requests) VALUES (?,?,50)").run(day,user.id);
+ for(let i=0;i<25;i++){r=await call(baseEnv);ok(r.status===200,"casual conversation remains available across repeated requests ("+(i+1)+"/25)");}
  const heavyBody={messages:[{role:"user",content:"Write a social media post about creator marketing"}],page_context:{page:"AI Creator",content_mode:"marketplace",platform:"YouTube"}};
- r=await call(baseEnv,heavyBody);
- ok(r.status===429&&r.data.daily_limit===50,"regular users are capped at 50 heavy generations per UTC day");
- db.sqlite.prepare("UPDATE ai_assistant_user_heavy_usage SET requests=49 WHERE day_utc=? AND user_id=?").run(day,user.id);
- r=await call(baseEnv,heavyBody);
- ok(r.status===200&&r.data.usage.heavy_generations_today===50,"the fiftieth heavy generation succeeds and is counted exactly once");
- db.sqlite.prepare("UPDATE ai_assistant_user_heavy_usage SET requests=50 WHERE day_utc=? AND user_id=?").run(day,user.id);
  workerMode="success";
+ for(let i=0;i<60;i++){r=await call(baseEnv,heavyBody);ok(r.status===200&&r.data.usage.chat_limits==="unlimited"&&r.data.usage.daily_message_limit===null,"heavy generation has no daily or per-minute app cap ("+(i+1)+"/60)");}
  r=await call(baseEnv,heavyBody,ownerToken,owner);
- ok(r.status===200&&r.data.usage.owner_unlimited===true&&r.data.usage.heavy_generation_limit===null,"Primary Owner bypasses daily heavy-generation and user-minute caps");
+ ok(r.status===200&&r.data.usage.owner_unlimited===true&&r.data.usage.daily_message_limit===null,"Primary Owner also has unlimited app-level chat access");
+ r=await call(baseEnv,heavyBody,brandToken,brand);
+ ok(r.status===200&&r.data.usage.chat_limits==="unlimited","active Brand accounts can use the same unlimited AI Creator chat endpoint");
  console.log("AI Assistant free-provider tests passed: "+checks+" assertions.");
 }catch(e){console.error(e);process.exitCode=1}
 finally{globalThis.fetch=originalFetch;db.sqlite.close()}
