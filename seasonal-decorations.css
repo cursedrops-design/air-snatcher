@@ -62,3 +62,25 @@ body.user-luxury-silver.seasonal-festival .panel{background:linear-gradient(145d
 body.user-luxury-silver.seasonal-festival .navlink{color:#536276!important}
 body.user-luxury-silver.seasonal-festival .navlink.active,body.user-luxury-silver.seasonal-festival .navlink:hover{background:linear-gradient(115deg,#fff,#dce4ed)!important;color:#25364b!important;border-color:color-mix(in srgb,var(--user-festival-accent) 45%,#aebdcd)!important;box-shadow:0 6px 16px #26384c18!important}
 body.user-luxury-silver.seasonal-festival .primary,body.user-luxury-silver.seasonal-festival button.primary,body.user-luxury-silver.seasonal-festival .btn.primary,body.user-luxury-silver.seasonal-festival button[type=submit],body.user-luxury-silver.seasonal-festival #campaignForm>button,body.user-luxury-silver.seasonal-festival #taskForm button{background:linear-gradient(110deg,#26384c,#60748c 58%,#c4ced9)!important;color:#fff!important;border:1px solid var(--user-festival-accent)!important;box-shadow:0 8px 20px #26384c30,0 0 0 1px color-mix(in srgb,var(--user-festival-accent) 28%,transparent)!important}
+
+/* Christmas load-state fix: make the seasonal layer visible above the workspace without blocking input. */
+#as-seasonal-decorations{z-index:50!important;pointer-events:none!important}
+#as-seasonal-decorations .as-deco-garland{position:absolute;left:0;right:0;top:0;width:100%;height:76px;opacity:.96;filter:drop-shadow(0 3px 5px #0b2b1c55)}
+#as-seasonal-decorations .as-deco-particle-zone{z-index:51;height:190px}
+#as-seasonal-decorations .as-deco-snowflake{z-index:52;width:6px;height:6px;background:#fff;box-shadow:0 0 7px #d8f4ff,0 0 14px #fff}
+body.user-luxury-silver.seasonal-festival[data-festival-name="christmas"] main>header,
+body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] main>header{border-bottom:2px solid #176b43!important;outline:1px solid #c51f3a33;outline-offset:2px}
+.as-festival-header{position:relative!important;isolation:isolate}
+.as-festival-header:after{content:"";position:absolute;left:14px;right:14px;bottom:-3px;height:3px;border-radius:9px;background:linear-gradient(90deg,#176b43 0 35%,#fff 35% 38%,#c51f3a 38% 72%,#fff 72% 75%,#176b43 75%);opacity:.9;pointer-events:none}
+.as-seasonal-greeting{position:absolute;right:14px;top:12px;z-index:53;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border:1px solid #d8b5a0;border-radius:999px;background:linear-gradient(110deg,#fff8f0,#e8f4eb);color:#17623f;font-size:11px;font-weight:900;letter-spacing:.02em;box-shadow:0 4px 13px #122b1d20;pointer-events:none}
+.as-festival-logo-wrap{position:relative!important;overflow:visible!important}
+.as-santa-hat{position:absolute;z-index:55;left:22px;top:-13px;width:47px;height:37px;display:block;filter:drop-shadow(0 2px 3px #1115);pointer-events:none!important}
+.as-santa-hat svg{display:block;width:100%;height:100%;overflow:visible}
+body.user-luxury-silver.seasonal-festival[data-festival-name="christmas"] .navlink.active,
+body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] .navlink.active{border:1px solid #176b43!important;box-shadow:inset 0 0 0 1px #c51f3a55,0 0 0 2px #176b4322!important}
+body.user-luxury-silver.seasonal-festival[data-festival-name="christmas"] button.primary,
+body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] button.primary,
+body.user-luxury-silver.seasonal-festival[data-festival-name="christmas"] button[type="submit"],
+body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] button[type="submit"]{border-color:#176b43!important;box-shadow:0 0 0 1px #c51f3a66,0 7px 18px #163b2b22!important}
+@media(max-width:640px){#as-seasonal-decorations .as-deco-garland{height:54px}.as-seasonal-greeting{right:8px;top:8px;font-size:9px;padding:5px 8px}.as-santa-hat{left:19px;top:-10px;width:39px;height:31px}}
+@media(prefers-reduced-motion:reduce){#as-seasonal-decorations .as-deco-snowflake{animation:none!important;opacity:.5}}
