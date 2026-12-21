@@ -661,8 +661,16 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){
    const ownerRole=user.role==="PRIMARY_SUPER_ADMIN";
    const ownerRecord=await db.prepare("SELECT user_id,status FROM primary_admins WHERE status='ACTIVE' AND (user_id=? OR (lower(email)=? AND ?=1)) LIMIT 1").bind(user.id,String(identity.email||"").trim().toLowerCase(),identity.emailVerified?1:0).first();
-   const ownerAccess=(configuredPrimaryOwner||ownerRole||String(ownerRecord?.status||"").toUpperCase()==="ACTIVE")?{user_id:user.id}:null;
-   const staffAccess=ownerAccess?null:await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();
+   // Team provisioning can assign PRIMARY_SUPER_ADMIN in staff_role_assignments
+   // while the legacy users.role field remains USER. Treat that explicit,
+   // active assignment as the canonical owner role for every owner API.
+   const assignedRole=await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();
+   const assignedPrimaryOwner=assignedRole?.role==="PRIMARY_SUPER_ADMIN"&&assignedRole?.status==="ACTIVE";
+   const ownerAccess=(configuredPrimaryOwner||ownerRole||String(ownerRecord?.status||"").toUpperCase()==="ACTIVE"||assignedPrimaryOwner)?{user_id:user.id}:null;
+   if(assignedPrimaryOwner){
+    await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id,String(identity.email||user.email||"").trim().toLowerCase()).run();
+   }
+   const staffAccess=ownerAccess?null:assignedRole;
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
    if(route==="admin/manual-coins"||route==="primary-admin/manual-coins"){
     if(!ownerAccess)return json({error:"Manual coin adjustments are reserved for the authenticated Primary Super Admin."},403);
