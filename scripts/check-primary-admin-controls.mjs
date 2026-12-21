@@ -7,6 +7,8 @@ const admin=readFileSync("primary-admin.html","utf8");
 const dashboard=readFileSync("dashboard.html","utf8");
 const login=readFileSync("login.html","utf8");
 const userRoutes=readFileSync("functions/api/user/[[route]].js","utf8");
+const shell=readFileSync("workspace-shell.js","utf8");
+const unifiedCss=readFileSync("air-snatcher-unified.css","utf8");
 
 const allowlist=backend.slice(backend.indexOf('if(!["me"'),backend.indexOf("try{",backend.indexOf('if(!["me"')));
 assert.match(backend,/export async function onRequest\(context\)/,"Shared Pages API catch-all must export onRequest for every HTTP method");
@@ -42,6 +44,10 @@ assert.match(backend,/if\(route==="primary-admin\/users"&&request\.method==="GET
 assert.match(backend,/if\(route==="primary-admin\/campaign-analytics"\)[\s\S]*?request\.method!=="GET"/,"Campaign analytics endpoint must implement GET");
 assert.match(backend,/if\(route==="admin\/theme-schedule"\)[\s\S]*?if\(request\.method==="GET"\)/,"Theme schedule endpoint must implement GET");
 assert.doesNotMatch(backend,/OWNER_PREVIEW_READ_ONLY|Primary Owner preview is read-only in the User workspace|STANDARD_USER_REQUIRED/,"Owner preview and workspace-role blockers must not exist in the backend");
+assert.doesNotMatch(dashboard,/ownerView|owner-preview-notice|air_snatcher_owner_session|PRIMARY OWNER PREVIEW/,"The User Panel must not contain a Primary Owner preview mode or read-only controls");
+assert.doesNotMatch(admin,/ownerPreviewLink|owner_view=1|seasonalThemePreview|air_snatcher_owner_session/,"The Primary Admin panel must not launch the obsolete User Panel preview");
+assert.doesNotMatch(shell,/ownerInboxBlocked|Owner request inbox is paused|will not keep retrying automatically/,"Owner notifications must not permanently stop after a routing error");
+assert.match(unifiedCss,/\.as-workspace-utility,\.owner-content>header,\.owner-content>\.owner-hero\{position:relative!important;z-index:10003!important\}/,"Owner status banners must stay above the navigation flyout");
 assert.doesNotMatch(backend,/return json\(\{error:"Method not allowed\."\},405\);\s*}\s*const permissionByRoute/,"Primary Admin dispatcher must not return a premature 405 before endpoint handlers");
 assert.match(backend,/const permissionByRoute=[\s\S]*?if\(route==="primary-admin\/payment-settings"\)/,"All Primary Admin endpoint handlers must remain inside the authenticated Owner dispatcher");
 
