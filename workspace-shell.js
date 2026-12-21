@@ -80,7 +80,7 @@ async function openNotification(n,article){
   }else location.assign(target.href);
  }
 }
-let ownerInboxFailures=0,ownerInboxRetryAt=0,ownerInboxBlocked=false,notificationRefreshBusy=false;
+let ownerInboxFailures=0,ownerInboxRetryAt=0,notificationRefreshBusy=false;
 async function refreshNotifications(force=false){
  if(notificationRefreshBusy)return;
  if(owner&&force){ownerInboxBlocked=false;ownerInboxFailures=0;ownerInboxRetryAt=0}
