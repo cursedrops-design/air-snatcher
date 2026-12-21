@@ -561,8 +561,8 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    if(request.method==="POST"){
     const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
     if(body.ticket_id){
-     const ticketId=String(body.ticket_id).trim(),reply=String(body.message||"").trim();
-     if(!/^[a-f0-9-]{36}$/i.test(ticketId)||reply.length<1||reply.length>3000)return json({error:"Choose a valid request and enter a reply of up to 3,000 characters."},400);
+     const ticketId=String(body.ticket_id).trim(),userReply=String(body.message||"").trim(),reply=userReply+"\n\nUser ID: "+user.id;
+     if(!/^[a-f0-9-]{36}$/i.test(ticketId)||userReply.length<1||userReply.length>3000)return json({error:"Choose a valid request and enter a reply of up to 3,000 characters."},400);
      const ticket=await db.prepare("SELECT id,status FROM support_tickets WHERE id=? AND user_id=?").bind(ticketId,user.id).first();
      if(!ticket)return json({error:"Support request not found."},404);
      if(ticket.status==="RESOLVED")return json({error:"This request is resolved. Please open a new support request if you need more help."},409);
@@ -577,9 +577,9 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     }
    if(request.method==="POST"){
     const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
-    const subject=String(body.subject||"").trim(),message=String(body.message||"").trim(),category=String(body.category||"OTHER").trim().toUpperCase();
+    const subject=String(body.subject||"").trim(),userMessage=String(body.message||"").trim(),message=userMessage+"\n\nUser ID: "+user.id,category=String(body.category||"OTHER").trim().toUpperCase();
     if(subject.length<4||subject.length>120)return json({error:"Subject must be 4–120 characters."},400);
-    if(message.length<10||message.length>3000)return json({error:"Details must be 10–3000 characters."},400);
+    if(userMessage.length<10||userMessage.length>3000)return json({error:"Details must be 10–3000 characters."},400);
     if(!["ACCOUNT","CAMPAIGN","SOCIAL","BILLING","OTHER"].includes(category))return json({error:"Choose a valid support category."},400);
     const recent=await db.prepare("SELECT COUNT(*) AS total FROM support_tickets WHERE user_id=? AND created_at>=datetime('now','-1 day')").bind(user.id).first();
     if(Number(recent?.total||0)>=5)return json({error:"You can send up to 5 support requests per day."},429);
