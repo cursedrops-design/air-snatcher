@@ -43,7 +43,7 @@ function isCasualConversation(text){
  const s=String(text||"").trim().toLowerCase();
  if(/^(?:hi|hello|hey|heya|hii+|helo+|good morning|good afternoon|good evening|namaste|नमस्ते|हाय|हेलो)(?:[.!?,\s].*)?$/.test(s))return true;
  if(/^(?:kya kar rahe ho|tum kya kar rahe ho|kya chal raha hai|kaise ho|kaisa hai|kaisi ho|how are you|what are you doing|whats up|what's up|how is it going|tell me about yourself|क्या कर रहे हो|क्या कर रही हो|क्या चल रहा है|कैसे हो|आप कैसे हैं|क्या हाल है)(?:[.!?,\s].*)?$/.test(s))return true;
- const question=/^(?:what|why|how|who|when|where|can|could|would|is|are|do|does|did|tell me|explain|kya|kyun|kyu|kaise|kaun|kab|kahan|batao|samjhao|क्या|क्यों|कैसे|कौन|कब|कहाँ|बताओ|समझाओ)\b/i.test(s);
+ const question=/^(?:(?:what|why|how|who|when|where|can|could|would|is|are|do|does|did|tell me|explain|kya|kyun|kyu|kaise|kaun|kab|kahan|batao|samjhao)\b|क्या|क्यों|कैसे|कौन|कब|कहाँ|बताओ|समझाओ)/i.test(s);
  const directGeneration=/^(?:please\s+)?(?:write|create|make|generate|draft|design|prepare|build|compose|plan|produce|banao|bana do|likho|बनाओ|बना दो|लिखो)\b/i.test(s)||/^(?:can|could|would) you\s+(?:please\s+)?(?:write|create|make|generate|draft|design|prepare|build|compose|plan|produce)\b/i.test(s);
  return question&&!directGeneration;
 }
