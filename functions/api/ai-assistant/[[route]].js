@@ -239,9 +239,14 @@ export async function onRequest({request,env}){
  let who;try{who=await authenticate(request,env)}catch(e){const status={AUTH_REQUIRED:401,INVALID_TOKEN:401,EMAIL_VERIFICATION_REQUIRED:403,TOKEN_VERIFY_UNAVAILABLE:503}[e.message]||401;return json({error:e.message},status)}
  try{
   const user=await db.prepare("SELECT id,role,status FROM users WHERE id=?").bind(who.id).first();
-  const role=String(user?.role||"").toUpperCase();
+  const role=String(user?.role||"").trim().toUpperCase().replace(/[ -]+/g,"_");
   const configuredOwnerEmail=String(env.PRIMARY_SUPER_ADMIN_EMAIL||env.OWNER_EMAIL||"").trim().toLowerCase();
-  const isOwner=["OWNER","PRIMARY_ADMIN","PRIMARY_SUPER_ADMIN","PRIMARY_SUPERADMIN"].includes(role)||(Boolean(configuredOwnerEmail)&&who.email===configuredOwnerEmail);
+  let ownerRecord=null,ownerAssignment=null;
+  try{
+   ownerRecord=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();
+   ownerAssignment=await db.prepare("SELECT role,status FROM staff_role_assignments WHERE user_id=?").bind(who.id).first();
+  }catch{}
+  const isOwner=role==="OWNER"||role==="PRIMARY_ADMIN"||role==="PRIMARY_SUPER_ADMIN"||Boolean(ownerRecord)||(ownerAssignment?.role==="PRIMARY_SUPER_ADMIN"&&ownerAssignment?.status==="ACTIVE")||(Boolean(configuredOwnerEmail)&&who.email===configuredOwnerEmail);
   if((!user&&!isOwner)||(user?.status==="SUSPENDED"&&!isOwner)||(!isOwner&&user?.role!=="USER"))return json({error:"AI Creator is available to active User accounts and the Primary Super Admin only."},403);
   await ensureSchema(db);
   let body={},transcription="";
