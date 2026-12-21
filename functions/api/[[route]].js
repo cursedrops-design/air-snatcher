@@ -306,6 +306,12 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   await db.prepare("CREATE TABLE IF NOT EXISTS site_theme_schedules (id TEXT PRIMARY KEY,festival TEXT NOT NULL,style_id INTEGER NOT NULL CHECK(style_id BETWEEN 1 AND 10),enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),start_date TEXT NOT NULL,end_date TEXT NOT NULL,updated_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_site_theme_schedules_active_dates ON site_theme_schedules(enabled,start_date,end_date)").run();
   await db.prepare("CREATE TABLE IF NOT EXISTS platform_theme_settings (id INTEGER PRIMARY KEY CHECK(id=1),active_theme_key TEXT NOT NULL DEFAULT 'AUTO',updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS site_theme_migrations (migration_key TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  const legacyMigration=await db.prepare("SELECT migration_key FROM site_theme_migrations WHERE migration_key='legacy-platform-seasonal-v1'").first();
+  if(!legacyMigration){
+   try{await db.prepare("INSERT OR IGNORE INTO site_theme_schedules(id,festival,style_id,enabled,start_date,end_date,updated_by,created_at) SELECT id,CASE theme_key WHEN 'SANTA' THEN 'CHRISTMAS' WHEN 'KITE' THEN 'KITE_FESTIVAL' ELSE substr(theme_key,1,length(theme_key)-3) END,CASE WHEN theme_key IN ('SANTA','KITE','HOLI','DIWALI','EID','NEW_YEAR') THEN 1 ELSE CAST(substr(theme_key,-2) AS INTEGER) END,enabled,start_date,end_date,updated_by,created_at FROM platform_seasonal_theme_schedules").run()}catch(e){if(!/no such table/i.test(e.message||""))throw e;}
+   await db.prepare("INSERT OR IGNORE INTO site_theme_migrations(migration_key) VALUES ('legacy-platform-seasonal-v1')").run();
+  }
   await db.prepare("INSERT OR IGNORE INTO platform_theme_settings(id,active_theme_key) VALUES (1,'AUTO')").run();
   const setting=await db.prepare("SELECT active_theme_key FROM platform_theme_settings WHERE id=1").first();
   const override=String(setting?.active_theme_key||"AUTO");
@@ -596,8 +602,12 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     await db.prepare("CREATE INDEX IF NOT EXISTS idx_site_theme_schedules_active_dates ON site_theme_schedules(enabled,start_date,end_date)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS platform_theme_settings (id INTEGER PRIMARY KEY CHECK(id=1),active_theme_key TEXT NOT NULL DEFAULT 'AUTO',updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("INSERT OR IGNORE INTO platform_theme_settings(id,active_theme_key) VALUES (1,'AUTO')").run();
-    // One-time-safe compatibility copy from the earlier seasonal schedule table.
-    try{await db.prepare("INSERT OR IGNORE INTO site_theme_schedules(id,festival,style_id,enabled,start_date,end_date,updated_by,created_at) SELECT id,CASE theme_key WHEN 'SANTA' THEN 'CHRISTMAS' WHEN 'KITE' THEN 'KITE_FESTIVAL' ELSE substr(theme_key,1,length(theme_key)-3) END,CASE WHEN theme_key IN ('SANTA','KITE','HOLI','DIWALI','EID','NEW_YEAR') THEN 1 ELSE CAST(substr(theme_key,-2) AS INTEGER) END,enabled,start_date,end_date,updated_by,created_at FROM platform_seasonal_theme_schedules").run()}catch(e){if(!/no such table/i.test(e.message||""))throw e;}
+    await db.prepare("CREATE TABLE IF NOT EXISTS site_theme_migrations (migration_key TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    const legacyMigration=await db.prepare("SELECT migration_key FROM site_theme_migrations WHERE migration_key='legacy-platform-seasonal-v1'").first();
+    if(!legacyMigration){
+     try{await db.prepare("INSERT OR IGNORE INTO site_theme_schedules(id,festival,style_id,enabled,start_date,end_date,updated_by,created_at) SELECT id,CASE theme_key WHEN 'SANTA' THEN 'CHRISTMAS' WHEN 'KITE' THEN 'KITE_FESTIVAL' ELSE substr(theme_key,1,length(theme_key)-3) END,CASE WHEN theme_key IN ('SANTA','KITE','HOLI','DIWALI','EID','NEW_YEAR') THEN 1 ELSE CAST(substr(theme_key,-2) AS INTEGER) END,enabled,start_date,end_date,updated_by,created_at FROM platform_seasonal_theme_schedules").run()}catch(e){if(!/no such table/i.test(e.message||""))throw e;}
+     await db.prepare("INSERT OR IGNORE INTO site_theme_migrations(migration_key) VALUES ('legacy-platform-seasonal-v1')").run();
+    }
     if(request.method==="GET"){
      const [rows,setting]=await Promise.all([db.prepare("SELECT id,festival,style_id,enabled,start_date,end_date,updated_at FROM site_theme_schedules ORDER BY start_date,created_at").all(),db.prepare("SELECT active_theme_key,updated_at FROM platform_theme_settings WHERE id=1").first()]);
      const schedules=(rows.results||[]).map(x=>({...x,theme_key:String(x.festival).toUpperCase()+"_"+String(x.style_id).padStart(2,"0")}));
