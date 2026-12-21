@@ -74,13 +74,15 @@ try{
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI")&&providerCalls===callsBefore,"Gemini pause does not block the still-available Workers AI provider");
  db.sqlite.prepare("DELETE FROM ai_assistant_user_provider_usage").run();
+ db.sqlite.prepare("DELETE FROM ai_assistant_user_minute_usage").run();
  db.sqlite.prepare("DELETE FROM ai_assistant_provider_pauses").run();
  db.sqlite.prepare("UPDATE ai_assistant_daily_usage SET requests=0,neurons=0,paused_until=NULL,pause_reason=''").run();
  db.sqlite.prepare("UPDATE ai_assistant_user_usage SET requests=0").run();
  workerMode="unavailable";providerMode="success";
- for(let i=0;i<8;i++){r=await call(baseEnv);ok(r.status===200&&r.data.engine.includes("Gemini AI"),"per-provider free allowance keeps Gemini available after Workers AI failure ("+(i+1)+"/8)");}
+ for(let i=0;i<12;i++){r=await call(baseEnv);ok(r.status===200&&r.data.engine.includes("Gemini AI"),"more than eight daily requests remain available through verified-free Gemini ("+(i+1)+"/12)");}
+ for(let i=12;i<20;i++){r=await call(baseEnv);ok(r.status===200&&r.data.engine.includes("Gemini AI"),"per-user burst allowance supports up to twenty requests in a minute ("+(i+1)+"/20)");}
  r=await call(baseEnv);
- ok(r.status===429&&r.data.paused===true,"requests pause only after both configured free-provider allowances are exhausted");
+ ok(r.status===429&&r.data.retry_after_seconds===60,"only a short per-user burst limit applies; response includes Retry-After instead of a daily cap");
  console.log("AI Assistant free-provider tests passed: "+checks+" assertions.");
 }catch(e){console.error(e);process.exitCode=1}
 finally{globalThis.fetch=originalFetch;db.sqlite.close()}
