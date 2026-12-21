@@ -624,37 +624,37 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     const messages=await db.prepare("SELECT m.id,m.ticket_id,m.sender_role,m.message,m.created_at FROM support_ticket_messages m INNER JOIN support_tickets t ON t.id=m.ticket_id WHERE t.user_id=? ORDER BY m.created_at,m.rowid").bind(user.id).all();
     return json({tickets:rows.results||[],messages:messages.results||[]});
    }
-   if(request.method==="POST"){
-     const ticketId=String(body.ticket_id).trim(),userReply=String(body.message||"").trim(),reply=userReply+"\n\nUser ID: "+user.id;
-     if(!/^[a-f0-9-]{36}$/i.test(ticketId)||userReply.length<1||userReply.length>3000)return json({error:"Choose a valid request and enter a reply of up to 3,000 characters."},400);
-     const ticket=await db.prepare("SELECT id,status FROM support_tickets WHERE id=? AND user_id=?").bind(ticketId,user.id).first();
-     if(!ticket)return json({error:"Support request not found."},404);
-     if(ticket.status==="RESOLVED")return json({error:"This request is resolved. Please open a new support request if you need more help."},409);
-     const recent=await db.prepare("SELECT COUNT(*) AS total FROM support_ticket_messages WHERE sender_id=? AND sender_role='USER' AND created_at>=datetime('now','-1 day')").bind(user.id).first();
-     if(Number(recent?.total||0)>=20)return json({error:"You can send up to 20 support replies per day."},429);
-     await db.batch([
-      db.prepare("INSERT INTO support_ticket_messages (id,ticket_id,sender_role,sender_id,message) VALUES (?,?,'USER',?,?)").bind(crypto.randomUUID(),ticketId,user.id,reply),
-      db.prepare("UPDATE support_tickets SET status=CASE WHEN status='WAITING_USER' THEN 'IN_PROGRESS' ELSE status END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").bind(ticketId,user.id),
-      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SUPPORT_REPLY_SENT","SUPPORT_TICKET",ticketId,JSON.stringify({message_length:reply.length}))
+    if(request.method==="POST"){
+     const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
+     if(body.ticket_id){
+      const ticketId=String(body.ticket_id).trim(),userReply=String(body.message||"").trim(),reply=userReply+"\n\nUser ID: "+user.id;
+      if(!/^[a-f0-9-]{36}$/i.test(ticketId)||userReply.length<1||userReply.length>3000)return json({error:"Choose a valid request and enter a reply of up to 3,000 characters."},400);
+      const ticket=await db.prepare("SELECT id,status FROM support_tickets WHERE id=? AND user_id=?").bind(ticketId,user.id).first();
+      if(!ticket)return json({error:"Support request not found."},404);
+      if(ticket.status==="RESOLVED")return json({error:"This request is resolved. Please open a new support request if you need more help."},409);
+      const recent=await db.prepare("SELECT COUNT(*) AS total FROM support_ticket_messages WHERE sender_id=? AND sender_role='USER' AND created_at>=datetime('now','-1 day')").bind(user.id).first();
+      if(Number(recent?.total||0)>=20)return json({error:"You can send up to 20 support replies per day."},429);
+      await db.batch([
+       db.prepare("INSERT INTO support_ticket_messages (id,ticket_id,sender_role,sender_id,message) VALUES (?,?,'USER',?,?)").bind(crypto.randomUUID(),ticketId,user.id,reply),
+       db.prepare("UPDATE support_tickets SET status=CASE WHEN status='WAITING_USER' THEN 'IN_PROGRESS' ELSE status END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").bind(ticketId,user.id),
+       db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SUPPORT_REPLY_SENT","SUPPORT_TICKET",ticketId,JSON.stringify({message_length:reply.length}))
+      ]);
+      return json({success:true},201);
+     }
+     const subject=String(body.subject||"").trim(),userMessage=String(body.message||"").trim(),message=userMessage+"\n\nUser ID: "+user.id,category=String(body.category||"OTHER").trim().toUpperCase();
+     if(subject.length<4||subject.length>120)return json({error:"Subject must be 4–120 characters."},400);
+     if(userMessage.length<10||userMessage.length>3000)return json({error:"Details must be 10–3000 characters."},400);
+     if(!["ACCOUNT","CAMPAIGN","SOCIAL","BILLING","OTHER"].includes(category))return json({error:"Choose a valid support category."},400);
+     const recent=await db.prepare("SELECT COUNT(*) AS total FROM support_tickets WHERE user_id=? AND created_at>=datetime('now','-1 day')").bind(user.id).first();
+     if(Number(recent?.total||0)>=5)return json({error:"You can send up to 5 support requests per day."},429);
+     const id=crypto.randomUUID();await db.batch([
+      db.prepare("INSERT INTO support_tickets (id,user_id,subject,category,message) VALUES (?,?,?,?,?)").bind(id,user.id,subject,category,message),
+      db.prepare("INSERT INTO support_ticket_messages (id,ticket_id,sender_role,sender_id,message) VALUES (?,? ,'USER',?,?)").bind(crypto.randomUUID(),id,user.id,message),
+      db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SUPPORT_TICKET_CREATED","SUPPORT_TICKET",id,JSON.stringify({category,subject_length:subject.length}))
      ]);
-     return json({success:true},201);
+     return json({success:true,id},201);
     }
-   if(request.method==="POST"){
-    const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
-    const subject=String(body.subject||"").trim(),userMessage=String(body.message||"").trim(),message=userMessage+"\n\nUser ID: "+user.id,category=String(body.category||"OTHER").trim().toUpperCase();
-    if(subject.length<4||subject.length>120)return json({error:"Subject must be 4–120 characters."},400);
-    if(userMessage.length<10||userMessage.length>3000)return json({error:"Details must be 10–3000 characters."},400);
-    if(!["ACCOUNT","CAMPAIGN","SOCIAL","BILLING","OTHER"].includes(category))return json({error:"Choose a valid support category."},400);
-    const recent=await db.prepare("SELECT COUNT(*) AS total FROM support_tickets WHERE user_id=? AND created_at>=datetime('now','-1 day')").bind(user.id).first();
-    if(Number(recent?.total||0)>=5)return json({error:"You can send up to 5 support requests per day."},429);
-    const id=crypto.randomUUID();await db.batch([
-     db.prepare("INSERT INTO support_tickets (id,user_id,subject,category,message) VALUES (?,?,?,?,?)").bind(id,user.id,subject,category,message),
-     db.prepare("INSERT INTO support_ticket_messages (id,ticket_id,sender_role,sender_id,message) VALUES (?,?,'USER',?,?)").bind(crypto.randomUUID(),id,user.id,message),
-     db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SUPPORT_TICKET_CREATED","SUPPORT_TICKET",id,JSON.stringify({category,subject_length:subject.length}))
-    ]);
-    return json({success:true,id},201);
-   }
-   return json({error:"Method not allowed."},405);
+    return json({error:"Method not allowed."},405);
   }
   if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){
    const ownerRole=String(user.role||"").trim().toUpperCase()==="PRIMARY_SUPER_ADMIN";
