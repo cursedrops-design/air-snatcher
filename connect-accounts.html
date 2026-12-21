@@ -47,7 +47,7 @@ async function render(data){
   titleWrap.append(title,subtitle);head.append(logo,titleWrap);
   const add=document.createElement("button");add.type="button";add.className="rounded-xl px-4 py-2 text-sm font-bold connect";add.dataset.connectProvider=p.provider;add.dataset.connectType=p.provider==="bluesky"?"info":"oauth";const blueskyInfoOnly=p.provider==="bluesky";add.textContent=accounts.length?(p.provider==="mastodon"?"Switch account":"Connect / switch account"):"Connect";
   const accountPlan=data.account_plan||{used:connected.length,limit:2,plan_key:"FREE"},atAccountLimit=Number(accountPlan.limit)>0&&Number(accountPlan.used)>=Number(accountPlan.limit);
-  add.disabled=atAccountLimit;
+  add.dataset.atAccountLimit=atAccountLimit?'true':'false';add.setAttribute('aria-disabled',String(atAccountLimit));
   add.title=atAccountLimit?"Your "+accountPlan.plan_key+" plan has reached its "+accountPlan.limit+" connected-account limit":blueskyInfoOnly?"View Bluesky connection availability":Array.isArray(p.configuration_missing)&&p.configuration_missing.length?"Click to check connection setup: "+p.configuration_missing.join(", "):"Connect another "+names[p.provider]+" account";
   if(accounts.length)subtitle.textContent=accounts.length+" account"+(accounts.length===1?"":"s")+" connected";
   head.append(add);group.append(head);
@@ -97,7 +97,7 @@ async function render(data){
    const subtitle=document.createElement("div");subtitle.className="text-xs muted mt-1";const verifiedOnPlatform=existingAccounts.filter(a=>a.status==="VERIFIED").length;subtitle.textContent=verifiedOnPlatform?verifiedOnPlatform+" account"+(verifiedOnPlatform===1?"":"s")+" connected":TAGLINES[p.id];
    wrap.append(title,subtitle);head.append(logo,wrap);
    const action=document.createElement("button");action.type="button";action.className="rounded-xl px-4 py-2 text-sm font-bold connect";action.dataset.bioConnect=p.id;action.textContent=existingAccounts.length?"Connect another":"Connect";
-   action.disabled=atAccountLimit;action.title=atAccountLimit?"Your "+accountPlan.plan_key+" plan has reached its total connected-account limit":"Open "+p.name+" profile verification";head.append(action);group.append(head);
+   action.dataset.atAccountLimit=atAccountLimit?'true':'false';action.setAttribute('aria-disabled',String(atAccountLimit));action.title=atAccountLimit?"Your "+accountPlan.plan_key+" plan has reached its total connected-account limit":"Open "+p.name+" profile verification";head.append(action);group.append(head);
    for(const item of existingAccounts){const profileRow=document.createElement("div");profileRow.className="mt-3 rounded-lg border border-stone-200 bg-stone-50 p-3";const status=document.createElement("div");status.className="text-xs font-bold";status.textContent=item.status==="VERIFIED"?"CONNECTED · VERIFIED":item.status==="PENDING"?"PENDING OWNER REVIEW":item.status==="REJECTED"?"REVIEW REQUESTED":"VERIFICATION STARTED";const link=document.createElement("a");link.href=item.profile_url;link.target="_blank";link.rel="noopener noreferrer";link.className="block text-xs text-orange-700 underline mt-1";link.textContent="Open "+p.name+" profile ↗";profileRow.append(status,link);group.append(profileRow);fetchLinkPreview(item.profile_url).then(data=>{if(!data.image_url)return;const image=document.createElement("img");image.src=data.image_url;image.alt=p.name+" profile";image.className="w-16 h-16 rounded-xl object-cover mt-3";image.onerror=()=>{image.onerror=null;image.src="/as-logo.webp"};profileRow.prepend(image)}).catch(()=>{});if(item.status==="PENDING"){const note=document.createElement("p");note.className="text-xs muted mt-2";note.textContent="Your profile is being reviewed. We will update its status here.";group.append(note)}}
    const formWrap=document.createElement("div");formWrap.className="hidden mt-4 rounded-xl border border-stone-200 bg-stone-50 p-4";group.append(formWrap);
    action.addEventListener("bio-connect",()=>{formWrap.classList.toggle("hidden");if(!formWrap.dataset.built){
@@ -144,7 +144,8 @@ if(!document.documentElement.dataset.connectDelegation){
   const target=event.target instanceof Element?event.target:null;
   const button=target?.closest("button[data-connect-provider],button[data-bio-connect]");
   if(!button||!document.getElementById("list")?.contains(button))return;
-  if(button.disabled)return;
+  if(button.dataset.connectPending==='true')return;
+  if(button.dataset.atAccountLimit==='true'){notice('Your current plan has reached its connected-account limit. Upgrade your plan or disconnect an existing account to add another profile.');return;}
   if(button.hasAttribute("data-bio-connect")){
    button.dispatchEvent(new Event("bio-connect"));
    return;
@@ -160,7 +161,7 @@ if(!document.documentElement.dataset.connectDelegation){
    payload.instance_url=instance;
   }
   const original=button.textContent;
-  button.disabled=true;button.textContent="Opening…";
+  button.dataset.connectPending="true";button.setAttribute("aria-busy","true");button.textContent="Opening…";
   try{
    const result=await api("/api/social-auth/start",{method:"POST",body:JSON.stringify(payload)});
    if(!result.authorization_url)throw Error("The platform did not return an authorisation URL.");
@@ -169,7 +170,7 @@ if(!document.documentElement.dataset.connectDelegation){
    location.assign(target.href);
   }catch(error){
    notice(error.message||"Could not start this social account connection.");
-   button.disabled=false;button.textContent=original;
+   delete button.dataset.connectPending;button.removeAttribute("aria-busy");button.textContent=original;
   }
  });
 }
