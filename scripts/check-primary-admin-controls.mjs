@@ -5,8 +5,20 @@ const backend=readFileSync("functions/api/[[route]].js","utf8");
 const admin=readFileSync("primary-admin.html","utf8");
 const dashboard=readFileSync("dashboard.html","utf8");
 const login=readFileSync("login.html","utf8");
+const primaryRoutes=readFileSync("functions/api/primary-admin/[[route]].js","utf8");
+const adminRoutes=readFileSync("functions/api/admin/[[route]].js","utf8");
+const userRoutes=readFileSync("functions/api/user/[[route]].js","utf8");
 
 const allowlist=backend.slice(backend.indexOf('if(!["me"'),backend.indexOf("try{",backend.indexOf('if(!["me"')));
+assert.match(backend,/export async function onRequest\(context\)/,"Shared Pages API catch-all must export onRequest for every HTTP method");
+assert.match(backend,/request\.method==="OPTIONS"[\s\S]*?Access-Control-Allow-Methods/,"Shared Pages API must answer OPTIONS preflight requests");
+for(const [name,source] of [["Primary Admin",primaryRoutes],["Admin",adminRoutes],["User",userRoutes]]){
+ assert.match(source,/export async function onRequest\(context\)/,name+" nested Pages route must export an onRequest dispatcher");
+ assert.match(source,/handleApiRequest\(context\)/,name+" nested Pages route must delegate to the shared authenticated API router");
+}
+assert.match(backend,/const configuredPrimaryOwner=\(!!identity\.emailVerified[\s\S]*?\|\|user\.role==="PRIMARY_SUPER_ADMIN"/,"Persisted Primary Super Admin role must be recognized by Owner authorization");
+assert.match(backend,/if\(route==="admin\/theme-schedule"\)[\s\S]*?if\(!ownerAccess\)return json\(\{error:"Only the authenticated Primary Super Admin can manage User Panel theme schedules\."/,"Theme schedule changes must remain protected by Primary Owner authorization");
+
 assert.ok(allowlist.includes('"primary-admin/payment-settings"'),"Payment settings route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"primary-admin/manual-coins"'),"Primary Admin manual coin route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"membership-payment-settings"'),"User membership payment settings GET route must be in the Pages API allowlist");
