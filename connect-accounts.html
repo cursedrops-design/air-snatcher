@@ -10,7 +10,7 @@ const $=id=>document.getElementById(id);let auth;
 const PROVIDERS=["youtube","bluesky","mastodon"];
 const names={youtube:"YouTube",bluesky:"Bluesky",mastodon:"Mastodon"};
 const logos={youtube:"https://cdn.simpleicons.org/youtube/FF0033",bluesky:"https://cdn.simpleicons.org/bluesky/0285FF",mastodon:"https://cdn.simpleicons.org/mastodon/6364FF"};
-const BIO_PROVIDERS=[{id:"reddit",name:"Reddit",logo:"https://cdn.simpleicons.org/reddit/FF4500"},{id:"twitch",name:"Twitch",logo:"https://cdn.simpleicons.org/twitch/9146FF"}];
+const BIO_PROVIDERS=[{id:"facebook",name:"Facebook",logo:"https://cdn.simpleicons.org/facebook/0866FF"},{id:"instagram",name:"Instagram",logo:"https://cdn.simpleicons.org/instagram/E4405F"},{id:"reddit",name:"Reddit",logo:"https://cdn.simpleicons.org/reddit/FF4500"},{id:"twitch",name:"Twitch",logo:"https://cdn.simpleicons.org/twitch/9146FF"}];
 const TAGLINES={youtube:"Connect your channel to grow subscribers & views",twitch:"Link your stream channel for live & clip tasks",bluesky:"Connect your profile for social reach & engagement",mastodon:"Link your handle to share updates",reddit:"Connect your account for community engagement"};
 function notice(s){$("notice").textContent=s;$("notice").classList.remove("hidden")}
 async function api(path,opts={}){const u=auth.currentUser;if(!u)throw Error("Please sign in again.");const token=await u.getIdToken();const r=await fetch(path,{...opts,headers:{"Content-Type":"application/json",Authorization:"Bearer "+token,...opts.headers},cache:"no-store"});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed.");return d}
