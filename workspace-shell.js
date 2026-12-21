@@ -83,9 +83,8 @@ async function openNotification(n,article){
 let ownerInboxFailures=0,ownerInboxRetryAt=0,notificationRefreshBusy=false;
 async function refreshNotifications(force=false){
  if(notificationRefreshBusy)return;
- if(owner&&force){ownerInboxBlocked=false;ownerInboxFailures=0;ownerInboxRetryAt=0}
- if(owner&&ownerInboxBlocked){list.textContent="Owner request inbox is paused after an authorization or routing error. Fix the API, then press Refresh to retry.";return}
- if(owner&&Date.now()<ownerInboxRetryAt){list.textContent="Owner request inbox retry is paused briefly after a failed request.";return}
+ if(owner&&force){ownerInboxFailures=0;ownerInboxRetryAt=0}
+ if(owner&&Date.now()<ownerInboxRetryAt&&!force){list.textContent="Owner request inbox is retrying shortly after a temporary API error.";return}
  if(!user){list.textContent="Sign in to view notifications.";return}
  notificationRefreshBusy=true;
  list.textContent="Loading notifications…";
@@ -93,7 +92,7 @@ async function refreshNotifications(force=false){
   let rows=[],unread=0;
   if(owner){
    const d=await json("/api/primary-admin/request-inbox",await user.getIdToken());
-   ownerInboxFailures=0;ownerInboxRetryAt=0;ownerInboxBlocked=false;
+   ownerInboxFailures=0;ownerInboxRetryAt=0;
    rows=(d.items||[]).map(item=>{const type=String(item.type||"").toUpperCase();if(type==="AUDIENCE_VERIFICATION")return {...item,title:"Follower verification needs review",message:(item.display_name||"A creator")+" submitted a follower verification request. Claimed count: "+String(item.subject||"See profile details")+". Review the public profile in Marketplace Oversight.",category:type,href:"/marketplace-admin.html#audienceQueue"};if(type==="CREATOR_VERIFICATION")return {...item,title:"Creator verification needs review",message:(item.display_name||"A creator")+" submitted a verification request. Open the Primary Super Admin Creator Verification workspace to review the proof.",category:type};return {...item,title:item.subject||item.title||"Owner request",message:(item.display_name?item.display_name+" · ":"")+(item.details||item.message||"Open the relevant review workspace."),category:type};});
    unread=Number(d.unread_count??rows.filter(item=>!item.read_at).length);
   }else{
@@ -122,12 +121,11 @@ async function refreshNotifications(force=false){
   });
   window.AIR_SNATCHER_USER_STATE={...(window.AIR_SNATCHER_USER_STATE||{}),notifications:rows,unread_count:unread};window.dispatchEvent(new CustomEvent("air-snatcher:notifications-updated",{detail:{notifications:rows,unread_count:unread}}));
  }catch(error){
-  list.textContent="Notifications are temporarily unavailable. "+(owner?"The Owner inbox will not keep retrying automatically after a 403/405; use Refresh after the API is corrected.":"Please refresh to try again.");
+  list.textContent="Notifications are temporarily unavailable. Please refresh to try again.";
   countNode.textContent="0";
   if(owner){
    ownerInboxFailures++;
-   if(error.status===403||error.status===405){ownerInboxBlocked=true;ownerInboxRetryAt=Number.POSITIVE_INFINITY}
-   else ownerInboxRetryAt=Date.now()+Math.min(300000,5000*Math.pow(2,Math.min(ownerInboxFailures-1,6)));
+   ownerInboxRetryAt=Date.now()+Math.min(60000,2000*Math.pow(2,Math.min(ownerInboxFailures-1,5)));
   }
  }finally{notificationRefreshBusy=false}
 }
