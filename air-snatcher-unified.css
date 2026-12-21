@@ -1817,4 +1817,4 @@ body.primary-owner-emerald .owner-content .owner-hero .text-xs{
 
 /* AI drawer must cover workspace utility/header layers. */
 #asAiBackdrop{z-index:10009!important}#asAiPanel{z-index:10010!important}
-body.user-luxury-silver .as-workspace-utility .as-utility-title{color:#fff!important}
+body.user-luxury-silver .as-workspace-utility{background:#1f2937!important;border-color:#334155!important;color:#fff!important}body.user-luxury-silver .as-workspace-utility .as-utility-title{color:#fff!important}
