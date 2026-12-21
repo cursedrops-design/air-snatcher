@@ -1510,6 +1510,7 @@ body.user-luxury-silver.seasonal-festival .panel:before{border-color:var(--user-
 .as-utility-assistant,.as-utility-profile{border:1px solid #d5dfeb;border-radius:10px;padding:8px 11px;background:#fff;color:#334155;text-decoration:none;font-weight:750}
 .as-utility-assistant{background:#eaf2fb}
 .as-compact-rail.as-owner~* .as-workspace-utility{background:#0b4938;color:#fff;border-color:#b78b3d}
+.as-compact-rail.as-owner~* .as-workspace-utility .as-utility-title{color:#ffffff!important}
 .as-hide-redundant{display:none!important}
 body:has(.as-compact-rail.as-user),body:has(.as-compact-rail.as-owner){padding-left:68px!important}
 body:has(.as-compact-rail) .workspace-nav-shell,body:has(.as-compact-rail) .owner-sidebar{display:none!important}
