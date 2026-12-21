@@ -1818,3 +1818,51 @@ body.primary-owner-emerald .owner-content .owner-hero .text-xs{
 /* AI drawer must cover workspace utility/header layers. */
 #asAiBackdrop{z-index:10009!important}#asAiPanel{z-index:10010!important}
 body.user-luxury-silver .as-workspace-utility{background:#1f2937!important;border-color:#334155!important;color:#fff!important}body.user-luxury-silver .as-workspace-utility .as-utility-title{color:#fff!important}
+
+
+/* Owner notification dropdown: keep request details in a readable vertical flow. */
+.as-global-notifications .as-global-notice{
+  display:block!important;
+  position:relative!important;
+  float:none!important;
+  clear:both!important;
+  width:100%!important;
+  min-width:0!important;
+  box-sizing:border-box!important;
+  padding:12px 30px 13px 2px!important;
+  margin:0!important;
+  overflow:visible!important;
+  background:transparent!important;
+  color:#1f2937!important;
+  text-align:left!important;
+  white-space:normal!important;
+  overflow-wrap:anywhere!important;
+  isolation:isolate;
+}
+.as-global-notifications .as-global-notice>b,
+.as-global-notifications .as-global-notice>p,
+.as-global-notifications .as-global-notice>small,
+.as-global-notifications .as-global-notice>.as-global-notice-action{
+  position:relative!important;
+  display:block!important;
+  float:none!important;
+  width:auto!important;
+  max-width:100%!important;
+  height:auto!important;
+  min-height:0!important;
+  box-sizing:border-box!important;
+  margin:4px 0!important;
+  padding:0!important;
+  transform:none!important;
+  clip:auto!important;
+  white-space:pre-wrap!important;
+  overflow:visible!important;
+  overflow-wrap:anywhere!important;
+  word-break:break-word!important;
+  text-overflow:clip!important;
+}
+.as-global-notifications .as-global-notice>b{color:#172b24!important;font-size:13px!important;font-weight:850!important;line-height:1.4!important}
+.as-global-notifications .as-global-notice>p{color:#14523d!important;font-size:12px!important;line-height:1.55!important}
+.as-global-notifications .as-global-notice>small{color:#64748b!important;font-size:11px!important;line-height:1.45!important}
+.as-global-notifications .as-global-notice>.as-global-notice-action{color:#176345!important;font-size:12px!important;font-weight:800!important;text-decoration:underline!important}
+.as-global-notifications .as-global-notice>.as-global-unread{position:absolute!important;top:14px!important;right:5px!important;display:block!important;width:8px!important;height:8px!important;border-radius:50%!important;background:#16a34a!important}
