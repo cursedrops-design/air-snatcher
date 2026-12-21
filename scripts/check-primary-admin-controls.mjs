@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 const backend=readFileSync("functions/api/[[route]].js","utf8");
 const admin=readFileSync("primary-admin.html","utf8");
+const dashboard=readFileSync("dashboard.html","utf8");
 
 const allowlist=backend.slice(backend.indexOf('if(!["me"'),backend.indexOf("try{",backend.indexOf('if(!["me"')));
 assert.ok(allowlist.includes('"primary-admin/payment-settings"'),"Payment settings route must be in the Pages API allowlist");
@@ -18,5 +19,10 @@ assert.match(admin,/Loaded "\+rows\.length\+" saved plan configurations/,"Plan l
 assert.match(admin,/Could not load plan settings:/,"Plan loader must expose API failures instead of remaining stuck");
 assert.match(admin,/Plan settings saved and reloaded from the database/,"Plan save must confirm persisted values were fetched back");
 assert.match(admin,/Payment receiving details saved and verified from the database/,"Payment save must verify the saved settings by reading them back");
+
+assert.match(dashboard,/getIdToken\(!!forceRefresh\)/,"User workspace API must support forced Firebase token refresh");
+assert.match(dashboard,/r\.status===401[\s\S]*?send\(true\)/,"User workspace API must retry once with a refreshed token after 401");
+assert.match(dashboard,/credentials:"same-origin",cache:"no-store"/,"User workspace API must use same-origin credentials and bypass stale caches");
+assert.ok(dashboard.includes("25000"),"User workspace requests must allow enough time for D1-backed operations");
 
 console.log("Primary Admin coin permissions, plan loading/saving, and payment receiving routes passed.");
