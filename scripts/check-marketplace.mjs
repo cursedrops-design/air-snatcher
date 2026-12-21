@@ -79,7 +79,7 @@ for(const token of ["/api/marketplace/admin/campaigns","data-status","data-save"
 if(!dashboard.includes('href="/marketplace.html"'))throw new Error("User dashboard must link to Creator Marketplace.");
 if(!primary.includes('href="/marketplace-admin.html"'))throw new Error("Primary Super Admin panel must link to marketplace oversight.");
 const connect=read("connect-accounts.html"),social=read("functions/api/social-auth/[[route]].js");
-if(!connect.includes('const PROVIDERS=["youtube","bluesky","mastodon"]')||!connect.includes('BIO_PROVIDERS=[{id:"facebook"')||!connect.includes('{id:"instagram"')||!connect.includes('{id:"reddit"')||!connect.includes('{id:"twitch"'))throw new Error("OAuth providers must remain separate from the Facebook, Instagram, Reddit and Twitch manual profile-verification options.");
+if(!connect.includes('const PROVIDERS=["youtube","mastodon"]')||!connect.includes('BIO_PROVIDERS=[{id:"facebook"')||!connect.includes('{id:"instagram"')||!connect.includes('{id:"reddit"')||!connect.includes('{id:"twitch"')||!connect.includes('{id:"bluesky"')||!connect.includes('{id:"x"')||!connect.includes('{id:"linkedin"'))throw new Error("OAuth providers must remain separate from all seven manual profile-verification options.");
 if(!social.includes('if(action==="facebook"||action==="instagram"||action==="twitch"||action==="bluesky")'))throw new Error("Retired Meta, Twitch and legacy Bluesky API routes must fail closed before provider API requests.");
 if(social.includes("META_APP_ID")||social.includes("META_CLIENT_SECRET"))throw new Error("Meta app credentials must not be referenced by the social API.");
 
