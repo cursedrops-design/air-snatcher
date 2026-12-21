@@ -57,7 +57,7 @@ async function connectedAccountPlan(db,userId){
 async function checkConnectedAccountSlot(db,userId,profileUrl,platform,existing=false){
  const plan=await connectedAccountPlan(db,userId);
  if(existing)return {...plan,allowed:true};
- const normalized=String(profileUrl||"").trim().replace(/\\/+$/,"").toLowerCase();
+ const normalized=String(profileUrl||"").trim().replace(/\/+$/,"").toLowerCase();
  if(normalized){
   const duplicate=await db.prepare("SELECT 1 AS found FROM social_accounts WHERE user_id=? AND lower(rtrim(profile_url,'/'))=? UNION SELECT 1 AS found FROM reward_social_accounts WHERE user_id=? AND lower(rtrim(profile_url,'/'))=? UNION SELECT 1 AS found FROM social_bio_verifications WHERE user_id=? AND lower(rtrim(profile_url,'/'))=? LIMIT 1").bind(userId,normalized,userId,normalized,userId,normalized).first();
   if(duplicate)return {...plan,allowed:true,duplicate:true};
