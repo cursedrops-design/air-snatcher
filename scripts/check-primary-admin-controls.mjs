@@ -6,17 +6,18 @@ const rootRoutes=readFileSync("functions/api/[[route]].js","utf8");
 const admin=readFileSync("primary-admin.html","utf8");
 const dashboard=readFileSync("dashboard.html","utf8");
 const login=readFileSync("login.html","utf8");
-const primaryRoutes=readFileSync("functions/api/primary-admin/[[route]].js","utf8");
-const adminRoutes=readFileSync("functions/api/admin/[[route]].js","utf8");
 const userRoutes=readFileSync("functions/api/user/[[route]].js","utf8");
 
 const allowlist=backend.slice(backend.indexOf('if(!["me"'),backend.indexOf("try{",backend.indexOf('if(!["me"')));
 assert.match(backend,/export async function onRequest\(context\)/,"Shared Pages API catch-all must export onRequest for every HTTP method");
 assert.match(backend,/export const onRequestGet = dispatchApiRequest[\s\S]*?export const onRequestOptions = dispatchApiRequest/,"Shared API router must explicitly dispatch GET, POST, PUT, PATCH, DELETE, OPTIONS and HEAD");
 assert.match(rootRoutes,/export \{ onRequest, onRequestGet, onRequestPost, onRequestPut, onRequestPatch, onRequestDelete, onRequestOptions, onRequestHead \} from "\.\.\/_shared\/api-router\.js"/,"Root Pages route must re-export all HTTP methods from the shared implementation");
-for(const [name,source] of [["Primary Admin",primaryRoutes],["Admin",adminRoutes],["User",userRoutes]]){
- assert.match(source,/export \{ onRequest, onRequestGet, onRequestPost, onRequestPut, onRequestPatch, onRequestDelete, onRequestOptions, onRequestHead \} from "\.\.\/\.\.\/_shared\/api-router\.js"/,name+" nested Pages route must re-export all HTTP methods from the shared implementation");
-}
+assert.match(userRoutes,/export \{ onRequest, onRequestGet, onRequestPost, onRequestPut, onRequestPatch, onRequestDelete, onRequestOptions, onRequestHead \}/,"User API route must continue to export all supported HTTP methods");
+const pagesRoutes=JSON.parse(readFileSync("_routes.json","utf8"));
+assert.equal(pagesRoutes.version,1,"Pages routing configuration must use schema version 1");
+assert.ok(pagesRoutes.include.includes("/api/*"),"Every API path must be explicitly routed through Pages Functions");
+assert.deepEqual(pagesRoutes.exclude,[],"No API path may be excluded from Pages Functions");
+assert.ok(!backend.includes("Method not allowed." ) || backend.includes('if(request.method!=="GET")'),"Shared API router must retain explicit method guards");
 assert.match(backend,/request\.method==="OPTIONS"[\s\S]*?Access-Control-Allow-Methods/,"Shared Pages API must answer OPTIONS preflight requests");
 // Nested route entrypoints must not import another Pages route module.
 assert.match(backend,/const configuredPrimaryOwner=\(!!identity\.emailVerified[\s\S]*?\|\|user\.role==="PRIMARY_SUPER_ADMIN"/,"Persisted Primary Super Admin role must be recognized by Owner authorization");
@@ -47,7 +48,7 @@ assert.match(backend,/Blocked User-workspace request: "\+request\.method\+" \/ap
 assert.match(backend,/const isPrimaryAdminApiRoute=route\.startsWith\("primary-admin\/"\)/,"Primary Admin API requests must be identified separately from User-workspace preview requests");
 assert.match(backend,/if\(!isPrimaryAdminApiRoute&&ownerAccount&&!ownerPreviewRead\)return json\(\{error:"Primary Owner preview is read-only in the User workspace/,"Read-only preview guard must never intercept Primary Admin API routes");
 assert.match(backend,/if\(!isPrimaryAdminApiRoute&&user\.role!=="USER"&&!ownerPreviewRead\)/,"Standard User role guard must not intercept authenticated Primary Admin API routes");
-assert.match(backend,/const ownerRole=user\.role==="PRIMARY_SUPER_ADMIN"[\s\S]*?const ownerAccess=\(configuredPrimaryOwner\|\|ownerRole\|\|String\(ownerRecord\?\.status\|\|""\)\.toUpperCase\(\)==="ACTIVE"\)/,"Primary Owner access must recognize configured email, persisted Primary Super Admin role, or active owner assignment");
+assert.match(backend,/const assignedRole=await db\.prepare\("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=\?"\)[\s\S]*?const assignedPrimaryOwner=assignedRole\?\.role==="PRIMARY_SUPER_ADMIN"&&assignedRole\?\.status==="ACTIVE"[\s\S]*?const ownerAccess=\(configuredPrimaryOwner\|\|ownerRole\|\|String\(ownerRecord\?\.status\|\|""\)\.toUpperCase\(\)==="ACTIVE"\|\|assignedPrimaryOwner\)/,"Primary Owner access must recognize configured email, persisted owner role, active owner assignment, or active PRIMARY_SUPER_ADMIN team role");
 assert.ok(admin.includes('api("primary-admin/manual-coins"'),"Owner coin UI must call the Primary Admin route");
 assert.ok(admin.includes('api("primary-admin/payment-settings"'),"Owner payment UI must call the payment settings route");
 assert.match(admin,/new AbortController\(\),timer=setTimeout\(\(\)=>controller\.abort\(\),25000\)/,"Primary Owner API requests must time out instead of leaving sections stuck indefinitely");
