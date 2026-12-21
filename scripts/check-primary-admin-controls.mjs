@@ -28,7 +28,9 @@ assert.match(admin,/The server did not confirm the saved receiving details/,"Pay
 assert.match(backend,/if\(body\.action==="lookup"\)return json\(\{success:true,user:/,"Manual coin lookup must return a structured user and wallet JSON response");
 assert.match(backend,/return json\(\{success:true,user:\{id:target\.id,email:target\.email,display_name:target\.display_name\},action,amount,balance_before:before,balance_after:after,transaction_id:transactionId\}\)/,"Manual coin apply must return the confirmed post-update balance");
 assert.match(backend,/Blocked User-workspace request: "\+request\.method\+" \/api\/"\+route/,"Read-only preview failures must expose the exact blocked route and method without weakening access control");
-assert.match(backend,/if\(ownerAccount&&!ownerPreviewRead\)return json\(\{error:"Primary Owner preview is read-only in the User workspace/,"Read-only restriction must remain scoped to the User preview API and must not block Primary Admin management routes");
+assert.match(backend,/const isPrimaryAdminApiRoute=route\.startsWith\("primary-admin\/"\)/,"Primary Admin API requests must be identified separately from User-workspace preview requests");
+assert.match(backend,/if\(!isPrimaryAdminApiRoute&&ownerAccount&&!ownerPreviewRead\)return json\(\{error:"Primary Owner preview is read-only in the User workspace/,"Read-only preview guard must never intercept Primary Admin API routes");
+assert.match(backend,/if\(!isPrimaryAdminApiRoute&&user\.role!=="USER"&&!ownerPreviewRead\)/,"Standard User role guard must not intercept authenticated Primary Admin API routes");
 assert.match(backend,/const ownerAccess=configuredPrimaryOwner\?\{user_id:user\.id\}:await db\.prepare\("SELECT user_id FROM primary_admins WHERE user_id=\? AND status='ACTIVE'"/,"Owner management APIs must authorize the configured Primary Owner or active D1 owner record");
 assert.ok(admin.includes('api("primary-admin/manual-coins"'),"Owner coin UI must call the Primary Admin route");
 assert.ok(admin.includes('api("primary-admin/payment-settings"'),"Owner payment UI must call the payment settings route");
