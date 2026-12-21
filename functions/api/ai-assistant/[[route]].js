@@ -287,6 +287,6 @@ export async function onRequest({request,env}){
     }catch(error){imageError=error.message;}
    }
    const cleanReply=isPublishPost?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(isPublishPost&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);return json({reply:cleanReply,engine:result.engine,intent,image_prompt:result.image_prompt||undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{chat_limits:"unlimited",daily_message_limit:null,owner_unlimited:isOwner,reset_at:reset}});
-  }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
+  }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},503)}
  }catch(e){return json({error:"AI Creator service error. Please try again later."},500)}
 }
