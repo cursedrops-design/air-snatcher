@@ -19,6 +19,7 @@ async function authenticate(request,env){
 async function ensureSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_daily_usage (day_utc TEXT PRIMARY KEY,requests INTEGER NOT NULL DEFAULT 0,neurons REAL NOT NULL DEFAULT 0,paused_until TEXT,pause_reason TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_user_usage (day_utc TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,requests INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day_utc,user_id))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_provider_pauses (day_utc TEXT NOT NULL,provider TEXT NOT NULL,paused_until TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',PRIMARY KEY(day_utc,provider))").run();
 }
 const safeString=(v,n=100)=>String(v||"").slice(0,n);
 function wantsImage(text,mode){
@@ -101,19 +102,29 @@ async function workersText(env,db,day,system,messages){
  const answer=extractText(result).trim();if(!answer)throw Error("Cloudflare Workers AI returned an empty response");return answer;
 }
 async function assistantReply(env,db,day,system,messages,mode){
- const intent=fallbackImageIntent(messages.at(-1).content,mode);
- try{
-  const reply=await workersText(env,db,day,system,messages);
-  return{reply,engine:"Cloudflare Workers AI · Llama 3.1 8B",intent,image_prompt:"",image_options:[]};
- }catch(workersError){
-  if(workersError.status===429)throw Object.assign(Error("Cloudflare Workers AI free quota or rate limit is exhausted. AI is paused until the provider reset; no paid fallback was used."),{status:429,paused:true});
+ const intent=fallbackImageIntent(messages.at(-1).content,mode),reset=resetUTC();
+ const pause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='workers'").bind(day).first();
+ let workersError=null,workersPaused=Boolean(pause&&Date.parse(pause.paused_until)>Date.now());
+ if(!workersPaused){
   try{
-   const result=await geminiClassify(env,system,messages);
-   return{reply:result.reply_text,engine:"Gemini AI (free tier)",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
-  }catch(geminiError){
-   if(geminiError.status===429)throw Object.assign(Error("The configured free AI provider quota is exhausted. AI is paused until its reset; no paid provider was used."),{status:429,paused:true});
-   throw Error("Free AI engines are unavailable. Check the Cloudflare AI binding AI and WORKERS_AI_FREE_PLAN_CONFIRMED=true, or configure a verified-free Gemini fallback. No paid provider was used. "+(workersError.message||""));
+   const reply=await workersText(env,db,day,system,messages);
+   return{reply,engine:"Cloudflare Workers AI · Llama 3.1 8B",intent,image_prompt:"",image_options:[]};
+  }catch(error){
+   workersError=error;
+   const message=String(error?.message||"");
+   if(error?.status===429||/daily free-neuron safety cap reached/i.test(message)){
+    workersPaused=true;
+    await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,reset,message.slice(0,300)).run();
+   }
   }
+ }
+ try{
+  const result=await geminiClassify(env,system,messages);
+  return{reply:result.reply_text,engine:"Gemini AI (free tier)",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
+ }catch(geminiError){
+  if(geminiError.status===429)throw Object.assign(Error("The configured free AI provider quota is exhausted. AI is paused until its reset; no paid provider was used."),{status:429,paused:true});
+  const workerDetail=workersPaused?"Cloudflare Workers AI is paused until the next UTC reset.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
+  throw Error("No verified-free AI fallback is currently available. Configure GEMINI_API_KEY and confirm GEMINI_FREE_TIER_CONFIRMED=true only after verifying Google's free tier. "+workerDetail+" No paid provider was used.");
  }
 }
 async function transcribe(env,db,day,audio){
@@ -161,19 +172,15 @@ export async function onRequest({request,env}){
   await db.prepare("INSERT OR IGNORE INTO ai_assistant_user_usage(day_utc,user_id) VALUES (?,?)").bind(day,who.id).run();
   const global=await db.prepare("SELECT requests,neurons,paused_until FROM ai_assistant_daily_usage WHERE day_utc=?").bind(day).first();
   if(global?.paused_until&&Date.parse(global.paused_until)>Date.now())return json({error:"AI Creator has paused for today's free-usage protection. It will resume after 00:00 UTC.",paused:true,reset_at:global.paused_until},429);
-  if(Number(global?.requests||0)>=GLOBAL_DAILY_REQUEST_CAP||Number(global?.neurons||0)>=DAILY_NEURON_STOP){await db.prepare("UPDATE ai_assistant_daily_usage SET paused_until=?,pause_reason='Daily free-usage safety cap reached' WHERE day_utc=?").bind(reset,day).run();return json({error:"Daily AI safety limit reached. It will resume after 00:00 UTC.",paused:true,reset_at:reset},429)}
+  if(Number(global?.requests||0)>=GLOBAL_DAILY_REQUEST_CAP){await db.prepare("UPDATE ai_assistant_daily_usage SET paused_until=?,pause_reason='Daily free-usage safety cap reached' WHERE day_utc=?").bind(reset,day).run();return json({error:"Daily AI safety limit reached. It will resume after 00:00 UTC.",paused:true,reset_at:reset},429)}
   const personal=await db.prepare("SELECT requests FROM ai_assistant_user_usage WHERE day_utc=? AND user_id=?").bind(day,who.id).first();
   if(Number(personal?.requests||0)>=USER_DAILY_REQUEST_CAP)return json({error:"You have reached your daily AI chat limit. Try again after 00:00 UTC.",reset_at:reset},429);
-  const reserve=await db.prepare("UPDATE ai_assistant_daily_usage SET requests=requests+1,updated_at=CURRENT_TIMESTAMP WHERE day_utc=? AND requests<? AND neurons<? AND (paused_until IS NULL OR paused_until<=?)").bind(day,GLOBAL_DAILY_REQUEST_CAP,DAILY_NEURON_STOP,new Date().toISOString()).run();
+  const reserve=await db.prepare("UPDATE ai_assistant_daily_usage SET requests=requests+1,updated_at=CURRENT_TIMESTAMP WHERE day_utc=? AND requests<? AND (paused_until IS NULL OR paused_until<=?)").bind(day,GLOBAL_DAILY_REQUEST_CAP,new Date().toISOString()).run();
   if(!(reserve.meta?.changes>0))return json({error:"AI Creator is paused for today's free-usage protection.",paused:true,reset_at:reset},429);
   await db.prepare("UPDATE ai_assistant_user_usage SET requests=requests+1 WHERE day_utc=? AND user_id=?").bind(day,who.id).run();
   try{
    const result=await assistantReply(env,db,day,system,messages,mode);
-   // Record actual Gemini token usage in the daily safety ledger.
-   // Reaching the cap pauses subsequent requests until the next UTC reset.
-   if(result.engine==="Gemini AI"&&Number(result.neurons)>0){
-    await db.prepare("UPDATE ai_assistant_daily_usage SET neurons=neurons+?,paused_until=CASE WHEN neurons+?>=? THEN ? ELSE paused_until END,pause_reason=CASE WHEN neurons+?>=? THEN 'Daily AI token safety cap reached' ELSE pause_reason END,updated_at=CURRENT_TIMESTAMP WHERE day_utc=?").bind(Number(result.neurons),Number(result.neurons),DAILY_NEURON_STOP,reset,Number(result.neurons),DAILY_NEURON_STOP,day).run();
-   }
+
    let images=null,imageEngine=null,imageError=null;
    const latest=messages.at(-1).content;
    const intent=result.intent||fallbackImageIntent(latest,mode);
