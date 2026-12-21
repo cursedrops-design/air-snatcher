@@ -75,6 +75,7 @@ try{
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI")&&providerCalls===callsBefore,"Gemini pause does not block the still-available Workers AI provider");
  db.sqlite.prepare("DELETE FROM ai_assistant_user_provider_usage").run();
+ db.sqlite.prepare("DELETE FROM ai_assistant_user_heavy_usage").run();
  db.sqlite.prepare("DELETE FROM ai_assistant_user_minute_usage").run();
  db.sqlite.prepare("DELETE FROM ai_assistant_provider_pauses").run();
  db.sqlite.prepare("UPDATE ai_assistant_daily_usage SET requests=0,neurons=0,paused_until=NULL,pause_reason=''").run();
