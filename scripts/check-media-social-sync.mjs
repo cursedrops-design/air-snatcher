@@ -7,7 +7,7 @@ const must=(v,m)=>{if(!v)fail.push(m)};
 const earn=read("earn-center.html"),earnApi=read("functions/api/earn/[[route]].js");
 const feedback=read("creator-feedback.html"),feedbackApi=read("functions/api/creator-feedback/[[route]].js");
 const accounts=read("connect-accounts.html"),socialApi=read("functions/api/social-auth/[[route]].js");
-const login=read("login.html"),dashboard=read("dashboard.html"),rewardsApi=read("functions/api/rewards/[[route]].js"),earnPage=read("earn-center.html"),assistant=read("ai-assistant-widget.js"),shell=read("workspace-shell.js");
+const login=read("login.html"),dashboard=read("dashboard.html"),rewardsApi=read("functions/api/rewards/[[route]].js"),earnPage=read("earn-center.html"),assistant=read("ai-assistant-widget.js"),shell=read("workspace-shell.js"),apiRouter=read("functions/_shared/api-router.js");
 must(earn.includes("function youtubeId(value)")&&earn.includes('u.searchParams.get("v")')&&earn.includes('"shorts","embed","live","v"'),"Earn Center YouTube URL parser must support watch, short, Shorts and embed URLs");
 must(earn.includes("/api/link-preview")&&earn.includes("hqdefault.jpg")&&earn.includes("mqdefault.jpg"),"Earn Center must fetch server-side oEmbed metadata and provide YouTube thumbnail fallback");
 must(earn.includes("data.thumbnail_url=resolveTaskThumbnail({thumbnail_url:mediaPreview.thumbnail_url")&&earnApi.includes("thumbnail_url TEXT NOT NULL DEFAULT ''")&&earnApi.includes("target_url,thumbnail_url,reward_coins"),"Earn Center must send the normalized fetched thumbnail_url and persist it in D1");
