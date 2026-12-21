@@ -17,7 +17,7 @@ for(const [name,source] of [["Primary Admin",primaryRoutes],["Admin",adminRoutes
 }
 assert.match(backend,/request\.method==="OPTIONS"[\s\S]*?Access-Control-Allow-Methods/,"Shared Pages API must answer OPTIONS preflight requests");
 for(const [name,source] of [["Primary Admin",primaryRoutes],["Admin",adminRoutes],["User",userRoutes]]){
- assert.match(source,/export async function onRequest\(context\)/,name+" nested Pages route must export an onRequest dispatcher");
+ assert.match(source,/export const onRequest = dispatch/,name+" nested Pages route must export an onRequest dispatcher");
  assert.match(source,/handleApiRequest\(context\)/,name+" nested Pages route must delegate to the shared authenticated API router");
 }
 assert.match(backend,/const configuredPrimaryOwner=\(!!identity\.emailVerified[\s\S]*?\|\|user\.role==="PRIMARY_SUPER_ADMIN"/,"Persisted Primary Super Admin role must be recognized by Owner authorization");
