@@ -161,7 +161,7 @@ async function assistantReply(env,db,day,userId,system,messages,mode,isOwner=fal
  }else if(!workersPaused&&freeWorkersEnabled(env)&&!workerSlot){workersError=Error("Cloudflare Workers AI is not currently eligible for this request.");}
  const geminiIsPaused=Boolean(geminiPause&&Date.parse(geminiPause.paused_until)>Date.now());
  const geminiConfigured=Boolean(env.GEMINI_API_KEY&&env.GEMINI_FREE_TIER_CONFIRMED==="true");
- const geminiSlot=geminiIsPaused||!geminiConfigured?false:await reserveUserProvider(db,day,userId,"gemini");
+ const geminiSlot=geminiIsPaused||!geminiConfigured?false:await reserveUserProvider(db,day,userId,"gemini",isOwner);
  if(!geminiIsPaused&&geminiSlot){
   try{
    const result=heavyGeneration?await geminiClassify(env,system,messages):await gemini(env,system,messages,600);
