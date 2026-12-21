@@ -48,3 +48,17 @@ body.user-luxury-silver.seasonal-festival .workspace-nav-shell{border-right-colo
 @keyframes as-sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}
 @media(prefers-reduced-motion:reduce){.as-deco-snowflake,.as-deco-confetti,.as-deco-hanging{animation:none!important}.as-deco-snowflake,.as-deco-confetti{opacity:.45}}
 @media(max-width:640px){.as-festival-corner{width:48px;height:48px}.as-deco-hanging{width:34px;height:60px}.as-deco-particle-zone{height:140px}}
+
+
+/* Final base lock: festival ornaments decorate, but do not replace the existing Luxury Silver surfaces. */
+body.user-luxury-silver.seasonal-festival{background:radial-gradient(ellipse at 8% 0%,#fff 0,transparent 38%),radial-gradient(ellipse at 100% 18%,#dbe4ee 0,transparent 34%),linear-gradient(135deg,#f3f6fa,#e8edf3 52%,#f8fafc)!important;color:#202d3c!important}
+body.user-luxury-silver.seasonal-festival main.flex-1{background:linear-gradient(135deg,#f3f6fa,#e8edf3 52%,#f8fafc)!important}
+body.user-luxury-silver.seasonal-festival .workspace-nav-shell,body.user-luxury-silver.seasonal-festival>div>aside{background:linear-gradient(180deg,#fbfcfe 0%,#e9eef4 55%,#dce3eb 100%)!important;border-right:1px solid #b9c5d2!important;box-shadow:9px 0 30px #26384c12!important}
+body.user-luxury-silver.seasonal-festival .workspace-nav-shell>a{background:linear-gradient(120deg,#fff,#e4eaf1)!important;border-color:#c6d0dc!important}
+body.user-luxury-silver.seasonal-festival main>header{background:linear-gradient(115deg,#24364b,#50647c 58%,#8998a9)!important;border:1px solid #d4dce5!important;border-top:3px solid var(--user-festival-accent)!important;color:#fff!important;box-shadow:0 12px 30px color-mix(in srgb,var(--user-festival-accent) 16%,#26384c10)!important}
+body.user-luxury-silver.seasonal-festival main>header h1{color:#fff!important}
+body.user-luxury-silver.seasonal-festival main>header p,body.user-luxury-silver.seasonal-festival main>header .text-stone-400,body.user-luxury-silver.seasonal-festival main>header .text-stone-500{color:#e8edf3!important}
+body.user-luxury-silver.seasonal-festival .panel{background:linear-gradient(145deg,#fff 0%,#f8fafc 58%,#edf1f6 100%)!important;border:1px solid #c4ced9!important;box-shadow:0 12px 30px #26384c10,inset 0 1px #fff!important;color:#202d3c!important}
+body.user-luxury-silver.seasonal-festival .navlink{color:#536276!important}
+body.user-luxury-silver.seasonal-festival .navlink.active,body.user-luxury-silver.seasonal-festival .navlink:hover{background:linear-gradient(115deg,#fff,#dce4ed)!important;color:#25364b!important;border-color:color-mix(in srgb,var(--user-festival-accent) 45%,#aebdcd)!important;box-shadow:0 6px 16px #26384c18!important}
+body.user-luxury-silver.seasonal-festival .primary,body.user-luxury-silver.seasonal-festival #campaignForm>button,body.user-luxury-silver.seasonal-festival #taskForm button{background:linear-gradient(110deg,#26384c,#60748c 58%,#c4ced9)!important;color:#fff!important;border:1px solid var(--user-festival-accent)!important;box-shadow:0 8px 20px #26384c30,0 0 0 1px color-mix(in srgb,var(--user-festival-accent) 28%,transparent)!important}
