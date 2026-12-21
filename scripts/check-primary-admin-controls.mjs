@@ -11,6 +11,10 @@ const userRoutes=readFileSync("functions/api/user/[[route]].js","utf8");
 
 const allowlist=backend.slice(backend.indexOf('if(!["me"'),backend.indexOf("try{",backend.indexOf('if(!["me"')));
 assert.match(backend,/export async function onRequest\(context\)/,"Shared Pages API catch-all must export onRequest for every HTTP method");
+assert.match(backend,/export const onRequestGet = dispatchApiRequest[\s\S]*?export const onRequestOptions = dispatchApiRequest/,"Shared API router must explicitly dispatch GET, POST, PUT, PATCH, DELETE, OPTIONS and HEAD");
+for(const [name,source] of [["Primary Admin",primaryRoutes],["Admin",adminRoutes],["User",userRoutes]]){
+ assert.match(source,/export const onRequestGet = dispatch[\s\S]*?export const onRequestOptions = dispatch/,name+" nested Pages route must explicitly dispatch all HTTP methods");
+}
 assert.match(backend,/request\.method==="OPTIONS"[\s\S]*?Access-Control-Allow-Methods/,"Shared Pages API must answer OPTIONS preflight requests");
 for(const [name,source] of [["Primary Admin",primaryRoutes],["Admin",adminRoutes],["User",userRoutes]]){
  assert.match(source,/export async function onRequest\(context\)/,name+" nested Pages route must export an onRequest dispatcher");
