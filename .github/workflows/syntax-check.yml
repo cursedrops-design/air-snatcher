@@ -7,6 +7,7 @@ on:
       - "functions/**/*.js"
       - "*.html"
       - "workspace-shell.js"
+      - "ai-assistant-widget.js"
       - "air-snatcher-unified.css"
       - "schema.sql"
       - "README.md"
@@ -127,6 +128,8 @@ jobs:
           if-no-files-found: ignore
       - name: Test Gemini AI Assistant, multilingual context and free-tier quota safeguards
         run: node scripts/test-gemini-ai-assistant.mjs
+      - name: Test clean AI post generation, sanitization and copy-paste flow
+        run: node scripts/check-ai-post-cleanup.mjs
       - name: Install Chromium for browser QA
         run: |
           npm install --no-save --no-package-lock playwright
