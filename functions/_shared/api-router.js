@@ -660,7 +660,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   }
   if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){
    const ownerRole=user.role==="PRIMARY_SUPER_ADMIN";
-   const ownerRecord=await db.prepare("SELECT user_id,status FROM primary_admins WHERE user_id=?").bind(user.id).first();
+   const ownerRecord=await db.prepare("SELECT user_id,status FROM primary_admins WHERE status='ACTIVE' AND (user_id=? OR (lower(email)=? AND ?=1)) LIMIT 1").bind(user.id,String(identity.email||"").trim().toLowerCase(),identity.emailVerified?1:0).first();
    const ownerAccess=(configuredPrimaryOwner||ownerRole||String(ownerRecord?.status||"").toUpperCase()==="ACTIVE")?{user_id:user.id}:null;
    const staffAccess=ownerAccess?null:await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
