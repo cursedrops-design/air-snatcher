@@ -293,9 +293,21 @@ async function loadSupportTickets(){
 }
 $("supportTicketsRefresh")?.addEventListener("click",loadSupportTickets);
 $("supportTicketForm")?.addEventListener("submit",async e=>{
- e.preventDefault();const b=$("supportTicketSend"),n=$("supportTicketNotice");b.disabled=true;n.textContent="Sending…";
- try{await api("/api/support-tickets",{method:"POST",body:JSON.stringify({subject:$("supportTicketSubject").value,category:$("supportTicketCategory").value,message:$("supportTicketMessage").value,user_id:currentUserId})});$("supportTicketForm").reset();n.textContent="Request sent.";await loadSupportTickets()}
- catch(x){n.textContent=x.message}finally{b.disabled=false}
+ e.preventDefault();
+ const form=$("supportTicketForm"),b=$("supportTicketSend"),n=$("supportTicketNotice");
+ const subject=String($("supportTicketSubject")?.value||"").trim();
+ const category=String($("supportTicketCategory")?.value||"OTHER").trim().toUpperCase();
+ const message=String($("supportTicketMessage")?.value||"").trim();
+ if(subject.length<4||subject.length>120){n.textContent="Subject must contain 4–120 characters (spaces at the beginning/end are ignored).";$("supportTicketSubject")?.focus();return}
+ if(message.length<10||message.length>3000){n.textContent="Details must contain 10–3,000 characters (spaces at the beginning/end are ignored).";$("supportTicketMessage")?.focus();return}
+ if(!["ACCOUNT","CAMPAIGN","SOCIAL","BILLING","OTHER"].includes(category)){n.textContent="Please choose a valid support category.";return}
+ b.disabled=true;n.textContent="Sending…";
+ try{
+  await api("/api/support-tickets",{method:"POST",body:JSON.stringify({subject,category,message})});
+  form.reset();n.textContent="Request sent successfully.";await loadSupportTickets();
+ }catch(x){
+  n.textContent=x?.details?.error||x.message||"Could not send your support request. Please try again.";
+ }finally{b.disabled=false}
 });
 let campaignCache=[];
 let campaignContentLibraryCache=[],campaignContentApprovalCache=[];
