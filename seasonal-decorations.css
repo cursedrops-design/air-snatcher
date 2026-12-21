@@ -1,0 +1,50 @@
+/* Lightweight decorative overlay: all ornaments ignore pointer input and leave Silver surfaces intact. */
+#as-seasonal-decorations{position:fixed;inset:0;z-index:40;pointer-events:none!important;overflow:hidden;contain:layout paint style;color:var(--user-festival-accent);--deco-speed:9s}
+#as-seasonal-decorations *{pointer-events:none!important}
+.as-deco-topline{position:absolute;left:0;right:0;top:0;height:4px;background:linear-gradient(90deg,var(--user-festival-accent),var(--user-festival-accent-2),#d8b56a,var(--user-festival-accent));opacity:.8;box-shadow:0 1px 8px var(--user-festival-glow)}
+.as-deco-particle-zone{position:absolute;left:0;right:0;top:0;height:190px;overflow:hidden}
+.as-deco-snowflake{position:absolute;top:-18px;width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 8px #8fcde8;opacity:.8;animation:as-snowfall var(--deco-speed) linear infinite}
+.as-deco-confetti{position:absolute;top:-20px;width:7px;height:12px;border-radius:2px;background:var(--user-festival-accent-2);opacity:.8;animation:as-confetti-fall 5s linear infinite;transform:rotate(25deg)}
+.as-deco-powder{position:absolute;inset:0;opacity:.13}
+.as-deco-powder i{position:absolute;width:60px;height:60px;border-radius:50%;background:hsl(var(--powder-hue),85%,55%);filter:blur(13px)}
+.as-deco-hanging{position:absolute;top:0;width:45px;height:76px;transform-origin:top center;animation:as-sway 4s ease-in-out infinite}
+.as-deco-hanging svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 5px 9px #c58a2b55)}
+.as-festival-header{position:relative!important;isolation:isolate;overflow:visible!important;border-top:3px solid color-mix(in srgb,var(--user-festival-accent) 60%,#fff)!important}
+.as-festival-corner{position:absolute;z-index:3;width:68px;height:68px;opacity:.72;pointer-events:none!important}
+.as-festival-corner svg{width:100%;height:100%;display:block}
+.as-deco-corner-left{left:-8px;top:-9px;transform:rotate(-8deg)}
+.as-deco-corner-right{right:-8px;top:-9px;transform:scaleX(-1) rotate(-8deg)}
+.as-deco-extra{position:absolute;right:18px;bottom:14px;width:44px;height:44px;opacity:.16}
+.as-deco-extra svg{width:100%;height:100%}
+.as-festival-logo-wrap{position:relative!important}
+.as-santa-hat{position:absolute;top:-7px;left:27px;width:25px;height:22px;z-index:5;pointer-events:none!important;transform:rotate(10deg)}
+.as-santa-hat svg{width:100%;height:100%;filter:drop-shadow(0 2px 2px #0002)}
+.as-deco-powder-corner{width:100px;height:100px;border-radius:50%;filter:blur(15px);opacity:.5;background:radial-gradient(circle at 35% 40%,#f4a1d7 0 15%,transparent 42%),radial-gradient(circle at 65% 60%,#eec65f 0 17%,transparent 48%),radial-gradient(circle at 45% 75%,#8ec8ef 0 15%,transparent 45%)}
+body.user-luxury-silver.seasonal-festival{background:#f4f5f7!important;color:#27313d!important}
+body.user-luxury-silver.seasonal-festival .workspace-nav-shell,body.user-luxury-silver.seasonal-festival aside{background:#fff!important;color:#27313d!important;border-color:#e2e8f0!important}
+body.user-luxury-silver.seasonal-festival main>header{background:#fff!important;color:#27313d!important;border:1px solid #e2e8f0!important;border-top:3px solid var(--user-festival-accent)!important;box-shadow:0 8px 22px #3341550d!important}
+body.user-luxury-silver.seasonal-festival main>header h1,body.user-luxury-silver.seasonal-festival main>header p,body.user-luxury-silver.seasonal-festival main>header .text-stone-400,body.user-luxury-silver.seasonal-festival main>header .text-stone-500{color:inherit!important}
+body.user-luxury-silver.seasonal-festival .panel,body.user-luxury-silver.seasonal-festival .campaign,body.user-luxury-silver.seasonal-festival .form-card,body.user-luxury-silver.seasonal-festival .summary-card,body.user-luxury-silver.seasonal-festival .card{background:#fff!important;color:#27313d!important;border-color:#e1e6ed!important;box-shadow:0 6px 20px #3341550b!important}
+body.user-luxury-silver.seasonal-festival .navlink.active{background:#f1f4f7!important;color:#334155!important;border-color:color-mix(in srgb,var(--user-festival-accent) 38%,#e2e8f0)!important}
+body.user-luxury-silver.seasonal-festival button.primary,body.user-luxury-silver.seasonal-festival .btn.primary,body.user-luxury-silver.seasonal-festival button[type=submit]{border-color:var(--user-festival-accent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--user-festival-accent) 32%,transparent),0 3px 10px color-mix(in srgb,var(--user-festival-accent) 12%,transparent)!important}
+body.user-luxury-silver.seasonal-festival .workspace-nav-shell{border-right-color:color-mix(in srgb,var(--user-festival-accent) 17%,#e2e8f0)!important}
+#as-seasonal-decorations[data-festival=CHRISTMAS] .as-deco-topline{background:repeating-linear-gradient(90deg,#b91c3c 0 18px,#fff 18px 25px,#176b4b 25px 43px)}
+#as-seasonal-decorations[data-festival=DIWALI] .as-deco-topline{background:linear-gradient(90deg,#d69b31,#fff0a7,#b76a18,#f8d778)}
+#as-seasonal-decorations[data-festival=EID] .as-deco-topline{background:linear-gradient(90deg,#0f6c53,#d6b35b,#0f6c53)}
+#as-seasonal-decorations[data-festival=HOLI] .as-deco-topline{background:linear-gradient(90deg,#e44f9c,#f5bd45,#4ba9d6,#8b63c9)}
+#as-seasonal-decorations[data-festival=NEW_YEAR] .as-deco-topline{background:linear-gradient(90deg,#6656a8,#e4bf62,#2c8c92,#d45d79)}
+#as-seasonal-decorations[data-style="1"]{--deco-speed:10s}
+#as-seasonal-decorations[data-style="2"]{--deco-speed:8s}
+#as-seasonal-decorations[data-style="3"] .as-deco-topline{height:6px}
+#as-seasonal-decorations[data-style="4"] .as-festival-corner{width:56px;height:56px}
+#as-seasonal-decorations[data-style="5"] .as-festival-corner{width:82px;height:82px;opacity:.55}
+#as-seasonal-decorations[data-style="6"] .as-deco-topline{height:5px;box-shadow:0 2px 13px var(--user-festival-accent)}
+#as-seasonal-decorations[data-style="7"] .as-deco-hanging{width:54px;height:88px}
+#as-seasonal-decorations[data-style="8"] .as-deco-extra{width:58px;height:58px;opacity:.24}
+#as-seasonal-decorations[data-style="9"] .as-festival-corner{opacity:.9;filter:drop-shadow(0 3px 5px var(--user-festival-glow))}
+#as-seasonal-decorations[data-style="10"] .as-deco-topline{height:7px;background:linear-gradient(90deg,var(--user-festival-accent),#fff,var(--user-festival-accent-2),#fff,var(--user-festival-accent))}
+@keyframes as-snowfall{0%{transform:translate3d(0,-10px,0);opacity:0}10%{opacity:.9}100%{transform:translate3d(var(--drift,12px),210px,0);opacity:0}}
+@keyframes as-confetti-fall{0%{transform:translate3d(0,-12px,0) rotate(0);opacity:0}12%{opacity:.9}100%{transform:translate3d(var(--drift,14px),210px,0) rotate(300deg);opacity:0}}
+@keyframes as-sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}
+@media(prefers-reduced-motion:reduce){.as-deco-snowflake,.as-deco-confetti,.as-deco-hanging{animation:none!important}.as-deco-snowflake,.as-deco-confetti{opacity:.45}}
+@media(max-width:640px){.as-festival-corner{width:48px;height:48px}.as-deco-hanging{width:34px;height:60px}.as-deco-particle-zone{height:140px}}
