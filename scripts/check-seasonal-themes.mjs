@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 const catalogContext={window:{}};
 vm.runInNewContext(readFileSync("seasonal-theme-catalog.js","utf8"),catalogContext);
 const themes=catalogContext.window.AIR_SNATCHER_SEASONAL_THEMES;
-const workerSource=readFileSync("functions/api/[[route]].js","utf8");
+const workerSource=readFileSync("functions/_shared/api-router.js","utf8");
 const dashboardSource=readFileSync("dashboard.html","utf8");
 assert.match(workerSource,/normalizeDate=value=>/,"Active theme endpoint must normalize saved schedule dates");
 assert.ok(workerSource.includes('^(\\d{1,2})-(\\d{1,2})-(\\d{4})$'),"Active theme endpoint must accept DD-MM-YYYY schedules");
