@@ -441,7 +441,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   // The verified configured Primary Owner is authoritative even if an older D1
   // primary_admins row is missing or has a stale status.
   const configuredOwnerEmails=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(value=>String(value||"").trim().toLowerCase()).filter(Boolean);
-  const configuredPrimaryOwner=(!!identity.emailVerified&&configuredOwnerEmails.includes(String(identity.email||"").trim().toLowerCase()))||user.role==="PRIMARY_SUPER_ADMIN";
+  const configuredPrimaryOwner=(!!identity.emailVerified&&configuredOwnerEmails.includes(String(identity.email||"").trim().toLowerCase()))||String(user.role||"").trim().toUpperCase()==="PRIMARY_SUPER_ADMIN";
   if(configuredPrimaryOwner){
    await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id,identity.email).run();
   }
@@ -466,7 +466,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    if(!(ownerUpdate.meta?.changes>0))await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP)").bind(user.id,identity.email).run();
    return json({success:true,primary_admin:{email:identity.email,status:"ACTIVE"}});
   }
-  if(route==="me"&&request.method==="GET"){const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();const staff=await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();return json({user:{...user,is_owner:!!owner,is_primary_super_admin:!!owner,staff_role:staff?.role||null,staff_status:staff?.status||null,staff_permissions:staff?.status==='ACTIVE'?JSON.parse(staff.permissions_json||'[]'):[]}});}
+  if(route==="me"&&request.method==="GET"){const owner=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();const staff=await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();const primaryOwner=!!owner||String(user.role||"").trim().toUpperCase()==="PRIMARY_SUPER_ADMIN"||(String(staff?.role||"").trim().toUpperCase()==="PRIMARY_SUPER_ADMIN"&&String(staff?.status||"").trim().toUpperCase()==="ACTIVE");return json({user:{...user,is_owner:primaryOwner,is_primary_super_admin:primaryOwner,staff_role:staff?.role||null,staff_status:staff?.status||null,staff_permissions:staff?.status==='ACTIVE'?JSON.parse(staff.permissions_json||'[]'):[]}});}
   if(route==="rewards/wallet"&&request.method==="GET"){
    await db.prepare("CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
    await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id,balance) VALUES (?,0)").bind(user.id).run();
@@ -659,13 +659,13 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    return json({error:"Method not allowed."},405);
   }
   if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){
-   const ownerRole=user.role==="PRIMARY_SUPER_ADMIN";
+   const ownerRole=String(user.role||"").trim().toUpperCase()==="PRIMARY_SUPER_ADMIN";
    const ownerRecord=await db.prepare("SELECT user_id,status FROM primary_admins WHERE status='ACTIVE' AND (user_id=? OR (lower(email)=? AND ?=1)) LIMIT 1").bind(user.id,String(identity.email||"").trim().toLowerCase(),identity.emailVerified?1:0).first();
    // Team provisioning can assign PRIMARY_SUPER_ADMIN in staff_role_assignments
    // while the legacy users.role field remains USER. Treat that explicit,
    // active assignment as the canonical owner role for every owner API.
    const assignedRole=await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();
-   const assignedPrimaryOwner=assignedRole?.role==="PRIMARY_SUPER_ADMIN"&&assignedRole?.status==="ACTIVE";
+   const assignedPrimaryOwner=String(assignedRole?.role||"").trim().toUpperCase()==="PRIMARY_SUPER_ADMIN"&&String(assignedRole?.status||"").trim().toUpperCase()==="ACTIVE";
    const ownerAccess=(configuredPrimaryOwner||ownerRole||String(ownerRecord?.status||"").toUpperCase()==="ACTIVE"||assignedPrimaryOwner)?{user_id:user.id}:null;
    if(assignedPrimaryOwner){
     await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id,String(identity.email||user.email||"").trim().toLowerCase()).run();
