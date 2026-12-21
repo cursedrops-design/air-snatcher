@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 const backend=readFileSync("functions/api/[[route]].js","utf8");
 const admin=readFileSync("primary-admin.html","utf8");
 const dashboard=readFileSync("dashboard.html","utf8");
+const login=readFileSync("login.html","utf8");
 
 const allowlist=backend.slice(backend.indexOf('if(!["me"'),backend.indexOf("try{",backend.indexOf('if(!["me"')));
 assert.ok(allowlist.includes('"primary-admin/payment-settings"'),"Payment settings route must be in the Pages API allowlist");
@@ -25,4 +26,7 @@ assert.match(dashboard,/r\.status===401[\s\S]*?send\(true\)/,"User workspace API
 assert.match(dashboard,/credentials:"same-origin",cache:"no-store"/,"User workspace API must use same-origin credentials and bypass stale caches");
 assert.ok(dashboard.includes("25000"),"User workspace requests must allow enough time for D1-backed operations");
 
+assert.match(login,/getIdToken\(!!forceRefresh\)/,"Login and redirect API must support forced Firebase token refresh");
+assert.match(login,/r\.status===401[\s\S]*?send\(true\)/,"Login API must retry once with a refreshed token after 401");
+assert.match(login,/credentials:"same-origin",cache:"no-store"/,"Login API must bypass stale cached responses");
 console.log("Primary Admin coin permissions, plan loading/saving, and payment receiving routes passed.");
