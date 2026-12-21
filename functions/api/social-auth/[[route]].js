@@ -50,7 +50,7 @@ async function connectedAccountPlan(db,userId){
  const configured=Number(limits.connected_social_accounts);
  const limit=plan==="FREE"?0:(Number.isFinite(configured)&&configured>=0?configured:(defaults[plan]??2));
  const configuredPerPlatform=Number(limits.connected_accounts_per_platform);
- const platform_limit=Number.isFinite(configuredPerPlatform)&&configuredPerPlatform>=0?configuredPerPlatform:1;
+ const platform_limit=Number.isFinite(configuredPerPlatform)&&configuredPerPlatform>=0?configuredPerPlatform:(plan==="FREE"?1:(limit===0?0:limit));
  const usage=await db.prepare("SELECT COUNT(*) AS total FROM (SELECT CASE WHEN trim(profile_url)<>'' THEN lower(rtrim(profile_url,'/')) ELSE lower(provider||':'||provider_user_id) END AS profile_key FROM social_accounts WHERE user_id=? UNION SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED' AND trim(profile_url)<>'' UNION SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM social_bio_verifications WHERE user_id=? AND status IN ('STARTED','PENDING') AND trim(profile_url)<>'')").bind(userId,userId,userId).first();
  return {plan_key:plan,limit:Number.isFinite(limit)?limit:0,platform_limit,used:Number(usage?.total||0)};
 }
