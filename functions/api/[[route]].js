@@ -416,7 +416,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   if(configuredPrimaryOwner){
    await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id,identity.email).run();
   }
-  if(user.role==="USER"&&!["bootstrap","me","primary-admin/bootstrap"].includes(route)){
+  if(user.role==="USER"&&!["bootstrap","me","rewards/wallet","primary-admin/bootstrap"].includes(route)){
    const ownerGate=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
    const staffGate=await db.prepare("SELECT user_id FROM staff_role_assignments WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
    if(!ownerGate&&!staffGate){
