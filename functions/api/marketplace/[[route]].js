@@ -147,6 +147,9 @@ export async function onRequest({request,env}){
    const b=await request.json().catch(()=>({})),profile=text(b.profile_url,500),count=Number(b.follower_count);
    if(!validHttps(profile)||!Number.isInteger(count)||count<0||count>1000000000)return json({error:"Submit a public HTTPS profile URL and a valid follower/subscriber count."},400);
    await db.prepare("INSERT INTO creator_audience_verifications(user_id,profile_url,claimed_count,verified_count,status,review_note,reviewed_by,reviewed_at,updated_at) VALUES(?,?,?,0,'PENDING','','',NULL,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET profile_url=excluded.profile_url,claimed_count=excluded.claimed_count,verified_count=0,status='PENDING',review_note='',reviewed_by=NULL,reviewed_at=NULL,updated_at=CURRENT_TIMESTAMP").bind(user.id,profile,count).run();
+   // A resubmission is a new review event; clear stale read markers so Owner/Staff receive a fresh unread alert.
+   await db.prepare("CREATE TABLE IF NOT EXISTS primary_admin_request_reads (user_id TEXT NOT NULL,request_type TEXT NOT NULL,request_id TEXT NOT NULL,read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,request_type,request_id))").run();
+   await db.prepare("DELETE FROM primary_admin_request_reads WHERE request_type='AUDIENCE_VERIFICATION' AND request_id=?").bind(user.id).run();
    const saved=await db.prepare("SELECT user_id,status,claimed_count,verified_count,profile_url,updated_at FROM creator_audience_verifications WHERE user_id=?").bind(user.id).first();
    if(!saved||saved.status!=="PENDING"||Number(saved.claimed_count)!==count)return json({error:"Follower verification request could not be confirmed in the shared database."},500);
    return json({success:true,request_id:saved.user_id,status:saved.status,claimed_count:Number(saved.claimed_count||0),verified_count:Number(saved.verified_count||0),submitted_at:saved.updated_at},201);
