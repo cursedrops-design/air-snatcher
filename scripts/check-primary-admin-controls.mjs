@@ -7,6 +7,7 @@ const admin=readFileSync("primary-admin.html","utf8");
 const allowlist=backend.slice(backend.indexOf('if(!["me"'),backend.indexOf("try{",backend.indexOf('if(!["me"')));
 assert.ok(allowlist.includes('"primary-admin/payment-settings"'),"Payment settings route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"primary-admin/manual-coins"'),"Primary Admin manual coin route must be in the Pages API allowlist");
+assert.ok(allowlist.includes('"membership-payment-settings"'),"User membership payment settings GET route must be in the Pages API allowlist");
 assert.match(backend,/if\(route==="admin\/manual-coins"\|\|route==="primary-admin\/manual-coins"\)/,"Manual coin route must support the Primary Admin endpoint");
 assert.match(backend,/if\(route==="primary-admin\/payment-settings"\)[\s\S]*?if\(request\.method==="GET"\)[\s\S]*?if\(request\.method==="PUT"\)/,"Payment settings must support authenticated fetch and save");
 assert.match(backend,/if\(route==="primary-admin\/plans"&&request\.method==="GET"\)\{\s*await ensureVipMembershipSchema\(db\)/,"Plan fetch must initialize persisted default limits before reading");
