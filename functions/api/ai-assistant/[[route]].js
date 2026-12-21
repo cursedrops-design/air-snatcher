@@ -27,6 +27,16 @@ async function reserveUserProvider(db,day,userId,provider){
  await db.prepare("INSERT INTO ai_assistant_user_provider_usage(day_utc,user_id,provider,requests) VALUES (?,?,?,1) ON CONFLICT(day_utc,user_id,provider) DO UPDATE SET requests=requests+1").bind(day,userId,provider).run();
  return true;
 }
+async function providerPause(db,provider){
+ return db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE provider=? ORDER BY day_utc DESC LIMIT 1").bind(provider).first();
+}
+function providerPauseUntil(error,knownReset){
+ const retry=String(error?.retryAfter||"").trim();
+ if(retry){const seconds=Number(retry);if(Number.isFinite(seconds)&&seconds>=0)return new Date(Date.now()+seconds*1000).toISOString();const parsed=Date.parse(retry);if(Number.isFinite(parsed))return new Date(parsed).toISOString();}
+ const delay=String(error?.retryDelay||"").match(/^(\d+(?:\.\d+)?)s$/i);
+ if(delay)return new Date(Date.now()+Number(delay[1])*1000).toISOString();
+ return knownReset||"9999-12-31T23:59:59.999Z";
+}
 async function reserveUserMinute(db,userId){
  const minute=new Date().toISOString().slice(0,16);
  const result=await db.prepare("INSERT INTO ai_assistant_user_minute_usage(minute_utc,user_id,requests) VALUES (?,?,1) ON CONFLICT(minute_utc,user_id) DO UPDATE SET requests=requests+1 WHERE requests<?").bind(minute,userId,USER_REQUESTS_PER_MINUTE_CAP).run();
@@ -74,7 +84,7 @@ async function gemini(env,system,messages,maxTokens=700){
  if(!env.GEMINI_API_KEY)throw Error("Gemini API key is missing. Add GEMINI_API_KEY in Cloudflare Pages Settings and trigger a fresh deployment.");
  if(env.GEMINI_FREE_TIER_CONFIRMED!=="true")throw Error("Gemini free-tier protection is not confirmed. Set GEMINI_FREE_TIER_CONFIRMED=true only after verifying the free tier.");
  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.65,maxOutputTokens:maxTokens,topP:.9}}),signal:AbortSignal.timeout(22000)});
- const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data?.error?.message||"Gemini unavailable"),{status:response.status});
+ const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data?.error?.message||"Gemini unavailable"),{status:response.status,retryAfter:response.headers.get("Retry-After"),retryDelay:data?.error?.details?.find?.(x=>x?.["@type"]?.includes("RetryInfo"))?.retryDelay});
  const answer=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw Error("Gemini returned an empty response");return {answer,neurons:Number(data?.usageMetadata?.totalTokenCount||0)};
 }
 async function geminiClassify(env,system,messages){
@@ -83,7 +93,7 @@ async function geminiClassify(env,system,messages){
  const rules="Return JSON only. Detect English, Hinglish, Hindi, typos and phonetic spellings. Choose image for image/photo/picture/thumbnail/banner/poster generation; choose campaign_pack for complete campaign packs; otherwise text. Write genuinely topic-specific copy: identify the actual subject, use concrete relevant details, explain why it matters, and avoid generic attention/opportunity/engagement boilerplate, invented facts, filler hooks or reusable templates. Preserve uncertainty when a real-world claim cannot be verified. Always create image_prompt from the exact user subject, even for text/social-post intent. Image options must align directly with the core subject, action, setting and emotional mood of the generated reply_text caption; do not create a visually exciting but unrelated scene. If a request names a copyrighted movie, franchise, character or celebrity, transform it into original generic visual ingredients and do not copy signature costumes, logos, props, exact scenes or actor likenesses. Image prompts must be realistic, high-quality editorial or documentary photography that faithfully depicts the actual subject and context, with natural lighting, believable proportions, accurate recognizable details, realistic textures and a restrained natural color palette. Do not force brand colors, emerald green, champagne gold, abstract shapes, surrealism, illustration or unrelated objects unless the user explicitly requests them. For image/campaign_pack return exactly 3 DISTINCT subject-relevant visual concepts; vary camera angle/composition/storytelling only when appropriate to the topic, and do not default to chase scenes or generic thumbnail tropes. Each prompt is detailed English, professional, 16:9 and must include 'no text, no letters, no watermark, no logos'. Never ask the image model to draw text. Each hook_text is uppercase, short 2-4 words. reply_text uses the user's language/script. image_options must contain exactly 3 objects with title, style, prompt, hook_text; text intent uses an empty array."
  const schema={type:"OBJECT",properties:{intent:{type:"STRING",enum:["text","image","campaign_pack"]},reply_text:{type:"STRING"},image_prompt:{type:"STRING"},image_options:{type:"ARRAY",items:{type:"OBJECT",properties:{title:{type:"STRING"},style:{type:"STRING"},prompt:{type:"STRING"},hook_text:{type:"STRING"}},required:["title","style","prompt","hook_text"]}}},required:["intent","reply_text","image_prompt","image_options"]};
  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:1800,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(30000)});
- const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data?.error?.message||"Gemini classifier unavailable"),{status:response.status});
+ const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data?.error?.message||"Gemini classifier unavailable"),{status:response.status,retryAfter:response.headers.get("Retry-After"),retryDelay:data?.error?.details?.find?.(x=>x?.["@type"]?.includes("RetryInfo"))?.retryDelay});
  const raw=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();let parsed;try{parsed=JSON.parse(raw)}catch{throw Error("Gemini returned invalid structured thumbnail output.");}
  if(!["text","image","campaign_pack"].includes(parsed.intent)||typeof parsed.reply_text!=="string")throw Error("Gemini structured output was incomplete");
  const image_options=Array.isArray(parsed.image_options)?parsed.image_options.slice(0,3).map((x,i)=>({title:safeString(x.title||"Option "+(i+1),80),style:safeString(x.style||"Creator thumbnail concept",100),prompt:safeString(x.prompt||parsed.image_prompt,1800),hook_text:safeString(x.hook_text||["NEVER CAUGHT!","THE BIG CHASE","WHAT HAPPENED?"][i],32).toUpperCase()})):[];
@@ -114,8 +124,8 @@ async function workersText(env,db,day,system,messages,maxTokens=900){
 }
 async function assistantReply(env,db,day,userId,system,messages,mode){
  const intent=fallbackImageIntent(messages.at(-1).content,mode),reset=resetUTC();
- const workerPause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='workers'").bind(day).first();
- const geminiPause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='gemini'").bind(day).first();
+ const workerPause=await providerPause(db,"workers");
+ const geminiPause=await providerPause(db,"gemini");
  let workersError=null,workersPaused=Boolean(workerPause&&Date.parse(workerPause.paused_until)>Date.now());
  const workerSlot=workersPaused||!freeWorkersEnabled(env)?false:await reserveUserProvider(db,day,userId,"workers");
  if(!workersPaused&&workerSlot){
@@ -127,7 +137,7 @@ async function assistantReply(env,db,day,userId,system,messages,mode){
    const message=String(error?.message||"");
    if(error?.status===429||/daily free-neuron safety cap reached/i.test(message)){
     workersPaused=true;
-    await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,reset,message.slice(0,300)).run();
+    await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,providerPauseUntil(error,/daily free-neuron safety cap reached/i.test(message)?reset:null),message.slice(0,300)).run();
    }
   }
  }else if(!workersPaused&&freeWorkersEnabled(env)&&!workerSlot){workersError=Error("This account has used its daily free Cloudflare Workers AI allowance.");}
@@ -140,11 +150,11 @@ async function assistantReply(env,db,day,userId,system,messages,mode){
    return{reply:result.reply_text,engine:"Gemini AI (free tier)",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
   }catch(geminiError){
    if(geminiError.status===429){
-    await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'gemini',?,?)").bind(day,reset,String(geminiError.message||"Gemini free quota exhausted").slice(0,300)).run();
+    await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'gemini',?,?)").bind(day,providerPauseUntil(geminiError,null),String(geminiError.message||"Gemini free quota exhausted").slice(0,300)).run();
    }
    const workerDetail=workersPaused?"Cloudflare Workers AI is paused until the next UTC reset.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
    const geminiDetail=String(geminiError?.message||"Gemini request failed").replace(/AIza[0-9A-Za-z_-]{20,}/g,"[redacted]").replace(/(key=)[^&\\s]+/gi,"$1[redacted]").slice(0,240);
-   if(geminiError.status===429)throw Object.assign(Error("Gemini's verified-free quota is exhausted. Other providers will remain available; Gemini will retry after the confirmed UTC reset. "+workerDetail),{status:503});
+   if(geminiError.status===429)throw Object.assign(Error("Gemini's verified-free quota is exhausted. Other providers will remain available; Gemini is paused until its Retry-After window or quota reset is confirmed. "+workerDetail),{status:503});
    throw Error("No verified-free AI fallback is currently available. Gemini fallback reason: "+geminiDetail+". "+workerDetail+" No paid provider was used.");
   }
  }
@@ -173,24 +183,24 @@ async function expandVisualOptions(env,db,day,userId,topic,caption,platform){
  const system=`You are AIR SNATCHER's visual art director. Convert the user's topic into three rich, concrete, copyright-safe image-generation prompts. Do not pass through movie/franchise/character/celebrity names or request an actor's likeness. If the topic references a copyrighted film or character, translate only its broad genre, mood, setting, and action into original generic visual elements; do not reproduce costumes, logos, signature props, named characters, or exact scenes. Caption alignment is mandatory: identify the caption's central subject, action, setting and emotional mood, and make every image prompt visibly depict that same idea. Never invent a different scene just to make it exciting. Each prompt must describe the main subject, action, environment, lighting, camera/composition, atmosphere and realistic details in clear English. Make three genuinely distinct but on-topic compositions. No text in the image; hook_text is separate overlay copy. Return JSON only in this exact shape: {"image_options":[{"title":"string","style":"string","prompt":"string","hook_text":"string"},{"title":"string","style":"string","prompt":"string","hook_text":"string"},{"title":"string","style":"string","prompt":"string","hook_text":"string"}]}.`;
  const userMessage="USER TOPIC / REQUEST:\n"+String(topic||"").slice(0,2200)+"\n\nGENERATED POST CAPTION (the visual must illustrate this exact subject and action):\n"+String(caption||"").slice(0,2600)+"\n\nSELECTED PLATFORM: "+String(platform||"general social").slice(0,80)+"\nCreate three 16:9 concepts unless the platform is a vertical story/reel format; then use 9:16 framing. Return only the required JSON.";
  const messages=[{role:"user",content:userMessage}],reset=resetUTC();
- const workerPause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='workers'").bind(day).first();
+ const workerPause=await providerPause(db,"workers");
  if(freeWorkersEnabled(env)&&!(workerPause&&Date.parse(workerPause.paused_until)>Date.now())&&await reserveUserProvider(db,day,userId,"workers")){
   try{
    const raw=await workersText(env,db,day,system,messages,1250);
    return parseVisualOptions(raw,topic);
   }catch(error){
    if(error?.status===429||/daily free-neuron safety cap reached/i.test(String(error?.message||""))){
-    await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,reset,String(error.message||"Workers AI free quota exhausted").slice(0,300)).run();
+    await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,providerPauseUntil(error,/daily free-neuron safety cap reached/i.test(String(error?.message||""))?reset:null),String(error.message||"Workers AI free quota exhausted").slice(0,300)).run();
    }
   }
  }
- const geminiPause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='gemini'").bind(day).first();
+ const geminiPause=await providerPause(db,"gemini");
  if(env.GEMINI_API_KEY&&env.GEMINI_FREE_TIER_CONFIRMED==="true"&&!(geminiPause&&Date.parse(geminiPause.paused_until)>Date.now())&&await reserveUserProvider(db,day,userId,"gemini")){
   try{
    const result=await gemini(env,system,messages,1500);
    return parseVisualOptions(result.answer,topic);
   }catch(error){
-   if(error?.status===429)await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'gemini',?,?)").bind(day,reset,String(error.message||"Gemini free quota exhausted").slice(0,300)).run();
+   if(error?.status===429)await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'gemini',?,?)").bind(day,providerPauseUntil(error,null),String(error.message||"Gemini free quota exhausted").slice(0,300)).run();
   }
  }
  throw Error("A verified-free AI provider could not expand the image prompt. Image generation was safely skipped rather than sending a generic or caption-mismatched prompt.");
@@ -240,7 +250,7 @@ export async function onRequest({request,env}){
   await db.prepare("INSERT OR IGNORE INTO ai_assistant_user_usage(day_utc,user_id) VALUES (?,?)").bind(day,who.id).run();
   await db.prepare("DELETE FROM ai_assistant_user_minute_usage WHERE minute_utc<?").bind(new Date(Date.now()-86400000).toISOString().slice(0,16)).run();
   const personal=await db.prepare("SELECT requests FROM ai_assistant_user_usage WHERE day_utc=? AND user_id=?").bind(day,who.id).first();
-  if(!(await reserveUserMinute(db,who.id)))return json({error:"You are sending requests too quickly. Please wait a few seconds and try again.",retry_after_seconds:60,paused:false},429,{"Retry-After":"60"});
+  if(!(await reserveUserMinute(db,who.id)))return json({error:"You are sending requests too quickly. Please wait up to 60 seconds and try again.",retry_after_seconds:60,paused:false},429,{"Retry-After":"60"});
   await db.prepare("UPDATE ai_assistant_daily_usage SET requests=requests+1,updated_at=CURRENT_TIMESTAMP WHERE day_utc=?").bind(day).run();
   await db.prepare("UPDATE ai_assistant_user_usage SET requests=requests+1 WHERE day_utc=? AND user_id=?").bind(day,who.id).run();
   try{
