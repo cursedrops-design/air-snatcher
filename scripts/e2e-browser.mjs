@@ -74,10 +74,17 @@ async function mockedWorkspace(browser,role){
  ].join("\n");
  await ctx.route("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js",route=>route.fulfill({status:200,headers:{"access-control-allow-origin":"*"},contentType:"application/javascript",body:authModule}));
  await ctx.route("**/api/**",async route=>{
-  const url=new URL(route.request().url()),path=url.pathname;
+  const url=new URL(route.request().url()),path=url.pathname,method=route.request().method();
+  let body={};try{body=route.request().postDataJSON()||{}}catch{}
   const user=role==="owner"?{id:"e2e-owner",email:"qa-owner@example.test",display_name:"QA Owner",username:"qa_owner",role:"PRIMARY_SUPER_ADMIN",status:"ACTIVE",is_primary_super_admin:true,staff_permissions:[]}:{id:"e2e-user",email:"qa-user@example.test",display_name:"QA User",username:"qa_user",role:"USER",status:"ACTIVE",plan_key:"FREE",plan_tier:"FREE",is_primary_super_admin:false};
   let data={success:true,campaigns:[],tasks:[],applications:[],submissions:[],notifications:[],tickets:[],team:[],users:[],policies:[],plans:[],reports:[],announcements:[],requests:[],enquiries:[],scheduled_posts:[],posts:[],activity:[],accounts:[],providers:[],events:[],data:[],account_plan:{used:0,limit:2,plan_key:"FREE"},metrics:{},summary:{},settings:{}};
-  if(path==="/api/config")data={firebase:{apiKey:"e2e-key",authDomain:"e2e.invalid",projectId:"e2e-project",appId:"e2e-app"}};
+  if(path==="/api/primary-admin/plans")data={plans:[{plan_key:"FREE",display_name:"Free",limits_json:'{"campaigns":5,"tasks":2}',active:1}]};
+  else if(path==="/api/primary-admin/plan"&&method==="PUT")data={success:true,plan:{plan_key:body.plan_key,display_name:body.display_name,limits_json:JSON.stringify(body.limits),active:body.active?1:0}};
+  else if(path==="/api/primary-admin/payment-settings"&&method==="GET")data={settings:{upi_id:"",upi_qr_url:"",account_holder_name:"",bank_name:"",account_number:"",ifsc_code:"",swift_code:""}};
+  else if(path==="/api/primary-admin/payment-settings"&&method==="PUT")data={success:true,settings:body};
+  else if(path==="/api/primary-admin/manual-coins"&&method==="POST"&&body.action==="lookup")data={success:true,user:{id:"e2e-user",email:"qa-user@example.test",display_name:"QA User",status:"ACTIVE"},wallet:{balance:40,held_balance:0,total_earned:40,total_spent:0}};
+  else if(path==="/api/primary-admin/manual-coins"&&method==="POST"&&body.action==="apply")data={success:true,user:{id:"e2e-user",email:"qa-user@example.test",display_name:"QA User"},action:body.coin_action,amount:body.amount,balance_before:40,balance_after:body.coin_action==="ADD"?40+Number(body.amount):40-Number(body.amount),transaction_id:"e2e-coin-transaction"};
+  else if(path==="/api/config")data={firebase:{apiKey:"e2e-key",authDomain:"e2e.invalid",projectId:"e2e-project",appId:"e2e-app"}};
   else if(path==="/api/me")data={user};
   else if(path==="/api/social-auth/status")data={policy_accepted:true,connected_count:1,onboarding_skipped:true};
   else if(path==="/api/rewards/onboarding")data={completed:true};
@@ -118,6 +125,13 @@ async function mockedWorkspace(browser,role){
   await p.locator("aside.as-compact-rail .as-rail-flyout").evaluateAll(els=>els.forEach(el=>el.classList.add("open")));const links=p.locator('aside.as-compact-rail .as-rail-flyout a[href*="/primary-admin.html#"]'),n=await links.count(),hrefs=new Set();
   check(n>=9,"Simulated Primary Owner workspace renders grouped internal routes");
   for(let i=0;i<n;i++){const a=links.nth(i),h=await a.getAttribute("href"),hash=(h||"").split("#").pop(),target=hash?p.locator("#"+hash):p.locator("__missing__");check(!hrefs.has(h),"Simulated Owner route is unique: "+h);hrefs.add(h);await a.evaluate(el=>el.click());await wait(160);check(await target.count()>0&&await target.isVisible(),"Simulated Owner section "+h+" opens independently");}
+  p.on("dialog",dialog=>dialog.accept());
+  await p.evaluate(()=>{location.hash="planSection"});await wait(180);
+  await p.locator('#planForm [name="display_name"]').fill("Free QA saved");await p.locator('#planForm [name="campaigns_limit"]').fill("7");await p.locator('#planForm button').click();await p.waitForFunction(()=>document.querySelector("#planNotice")?.textContent?.includes("saved and reloaded"),null,{timeout:10000}).catch(()=>{});check((await p.locator("#planNotice").textContent()).includes("saved and reloaded"),"Primary Owner Save plan settings receives verified JSON and reloads the saved plan");
+  await p.locator('#vipPaymentSettingsForm [name="upi_id"]').fill("qa-owner@upi");await p.locator('#vipPaymentSettingsForm button[type="submit"]').click();await p.waitForFunction(()=>document.querySelector("#vipPaymentSettingsNotice")?.textContent?.includes("saved and verified"),null,{timeout:10000}).catch(()=>{});check((await p.locator("#vipPaymentSettingsNotice").textContent()).includes("saved and verified"),"Primary Owner Payment Receiving Details saves and confirms the returned record");
+  await p.evaluate(()=>{location.hash="manualCoinControlCard"});await wait(180);
+  await p.locator("#manualCoinUser").fill("qa-user@example.test");await p.locator("#manualCoinLookup").click();await p.waitForFunction(()=>document.querySelector("#manualCoinStatus")?.textContent?.includes("Ready to apply"),null,{timeout:10000}).catch(()=>{});check((await p.locator("#manualCoinLookupResult").textContent()).includes("40 AIR Coins"),"Primary Owner Lookup finds a standard User and reads the wallet balance");
+  await p.locator("#manualCoinAmount").fill("5");await p.locator("#manualCoinReason").fill("QA regression adjustment");await p.locator("#manualCoinForm").evaluate(form=>form.requestSubmit());await p.waitForFunction(()=>document.querySelector("#manualCoinStatus")?.textContent?.includes("Database confirmed"),null,{timeout:10000}).catch(()=>{});check((await p.locator("#manualCoinStatus").textContent()).includes("Database confirmed"),"Primary Owner Apply Coin Update validates and displays the confirmed returned balance");
   await visit(p,"/earn-center-admin.html");await p.waitForFunction(()=>document.querySelector("h1")?.textContent?.includes("Earn Center Oversight"),null,{timeout:30000});
   check(await p.locator("#notifications").isVisible()&&await p.locator("#campaignCount").isVisible(),"Primary Owner Earn Center page renders global notification inbox and campaign metrics");
   check(await p.locator("#markAllRead").isVisible(),"Primary Owner can access the global notification read control");
