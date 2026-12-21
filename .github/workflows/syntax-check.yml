@@ -36,6 +36,7 @@ jobs:
           node --check 'workspace-shell.js'
           node --check 'ai-assistant-widget.js'
           node --check 'seasonal-theme.js'
+          node --check 'seasonal-decorations.js'
           node --check 'seasonal-theme-catalog.js'
           node --check 'functions/api/[[route]].js'
           node --check 'functions/api/social-auth/[[route]].js'
