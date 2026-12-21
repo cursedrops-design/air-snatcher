@@ -605,17 +605,20 @@ async function loadPolicies(){const d=await api("primary-admin/usage");const row
 function limitLabel(value,fallback){if(Number.isInteger(value))return value===0?'No numeric cap':value.toLocaleString();return fallback}
 async function loadVipPaymentSettings(){
  const form=$("vipPaymentSettingsForm");if(!form)return;
- try{const d=await api("primary-admin/payment-settings"),p=d.settings||{};for(const key of ["upi_id","upi_qr_url","account_holder_name","bank_name","account_number","ifsc_code","swift_code"])form.elements[key].value=p[key]||"";$("vipPaymentSettingsNotice").textContent="Saved receiving details loaded."}
- catch(e){$("vipPaymentSettingsNotice").textContent=e.message}
+ try{const d=await api("primary-admin/payment-settings"),p=d.settings||{};for(const key of ["upi_id","upi_qr_url","account_holder_name","bank_name","account_number","ifsc_code","swift_code"])form.elements[key].value=p[key]||"";$("vipPaymentSettingsNotice").textContent="Saved receiving details loaded from the database."}
+ catch(e){$("vipPaymentSettingsNotice").textContent="Could not load payment receiving details: "+e.message}
 }
 $("vipPaymentSettingsForm")?.addEventListener("submit",async e=>{
  e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');button.disabled=true;$("vipPaymentSettingsNotice").textContent="Saving…";
- try{const values=Object.fromEntries(new FormData(form));await api("primary-admin/payment-settings",{method:"PUT",body:JSON.stringify(values)});$("vipPaymentSettingsNotice").textContent="Payment receiving details saved to air-snatcher-db."}
+ try{const values=Object.fromEntries(new FormData(form));await api("primary-admin/payment-settings",{method:"PUT",body:JSON.stringify(values)});const saved=await api("primary-admin/payment-settings");const p=saved.settings||{};for(const key of Object.keys(values))form.elements[key].value=p[key]||"";$("vipPaymentSettingsNotice").textContent="Payment receiving details saved and verified from the database."}
  catch(error){$("vipPaymentSettingsNotice").textContent=error.message}
  finally{button.disabled=false}
 });
 async function loadPlans(){
- const d=await api("primary-admin/plans"),rows=d.plans||[];
+ const notice=$("planNotice"),list=$("planList");
+ notice.textContent="Loading saved plan limits…";list.textContent="Loading plans…";
+ try{
+ const d=await api("primary-admin/plans"),rows=Array.isArray(d.plans)?d.plans:[];
  const cards=rows.map(p=>{
   let limits={};try{limits=JSON.parse(p.limits_json||"{}")}catch{}
   const campaignFallback=p.plan_key==="FREE"?"5 (built-in)":"Not configured";
@@ -636,6 +639,12 @@ async function loadPlans(){
   fill(plan);$("planForm").scrollIntoView({behavior:"smooth",block:"center"});
   $("planNotice").textContent="Editing "+plan.display_name+". Update the fields and save when ready.";
  }));
+ notice.textContent="Loaded "+rows.length+" saved plan configurations.";
+ }catch(error){
+  list.textContent="Could not load plan settings: "+(error.message||"Request failed.");
+  notice.textContent="Plan loading failed. Retry after checking your Owner session.";
+  throw error;
+ }
 }
 $("loginForm").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{if(!auth||typeof signInWithEmailAndPassword!=="function")throw Error("Firebase authentication is not ready yet. Click Retry secure sign-in and try again.");await signInWithEmailAndPassword(auth,f.get("email"),f.get("password"));await refresh()}catch(x){note(x.message,true)}}; $("ownerForgotPassword").onclick=async()=>{const email=$("loginForm").elements.email.value.trim(),button=$("ownerForgotPassword"),notice=$("ownerForgotNotice");notice.textContent="";if(!email){notice.textContent="Enter your Owner email address above first.";return;}button.disabled=true;notice.textContent="Sending password reset email…";try{if(typeof sendPasswordResetEmail!=="function")throw Error("Password recovery is not ready. Reload this page and retry.");await sendPasswordResetEmail(auth,email,{url:location.origin+"/primary-admin.html",handleCodeInApp:false});notice.textContent="If this is a registered account, a password reset link has been sent. Check the inbox and spam folder."; }catch(err){notice.textContent=err.code==="auth/invalid-email"?"Enter a valid email address.":err.code==="auth/too-many-requests"?"Too many attempts. Please wait before trying again.":String(err.code||"").startsWith("auth/")?"We could not process the reset request right now. If the account exists, check the inbox or try again later.":err.message||"Could not send the reset email.";}finally{button.disabled=false;}};
 $("bootstrapForm").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;try{const secret=new FormData(form).get("secret");await api("primary-admin/bootstrap",{method:"POST",headers:{"X-Owner-Bootstrap-Secret":secret},body:"{}"});form.reset();await refresh()}catch(x){note(x.message,true)}};
@@ -646,7 +655,7 @@ $("manualCoinLookup")?.addEventListener("click",async()=>{
  const input=$("manualCoinUser"),status=$("manualCoinStatus"),result=$("manualCoinLookupResult"),button=$("manualCoinLookup"),key=input.value.trim();
  manualCoinLookup=null;result.classList.add("hidden");if(!key){status.textContent="Enter a User ID or email first.";return}
  button.disabled=true;status.textContent="Loading...";
- try{const d=await api("admin/manual-coins",{method:"POST",body:JSON.stringify({action:"lookup",user_id_or_email:key})});manualCoinLookup=d;result.textContent=(d.user.display_name||"User")+" · "+d.user.email+" · Current balance: "+Number(d.wallet.balance||0).toLocaleString()+" AIR Coins · ID: "+d.user.id;result.classList.remove("hidden");status.textContent="User found. Ready to apply a coin update."}
+ try{const d=await api("primary-admin/manual-coins",{method:"POST",body:JSON.stringify({action:"lookup",user_id_or_email:key})});manualCoinLookup=d;result.textContent=(d.user.display_name||"User")+" · "+d.user.email+" · Current balance: "+Number(d.wallet.balance||0).toLocaleString()+" AIR Coins · ID: "+d.user.id;result.classList.remove("hidden");status.textContent="User found. Ready to apply a coin update."}
  catch(error){status.textContent=error.message}
  finally{button.disabled=false}
 });
@@ -657,11 +666,11 @@ $("manualCoinForm")?.addEventListener("submit",async e=>{
  if(!Number.isSafeInteger(amount)||amount<1||amount>10000000||reason.length<5){status.textContent="Enter a valid whole coin amount and an audit reason of at least 5 characters.";return}
  if(!confirm((action==="ADD"?"Add ":"Remove ")+amount.toLocaleString()+" AIR Coins "+(action==="ADD"?"to ":"from ")+(manualCoinLookup.user.display_name||manualCoinLookup.user.email)+"?"))return;
  button.disabled=true;status.textContent="Loading…";
- try{const d=await api("admin/manual-coins",{method:"POST",body:JSON.stringify({action:"apply",user_id_or_email:manualCoinLookup.user.id,coin_action:action,amount,reason})});manualCoinLookup.wallet.balance=d.balance_after;$("manualCoinLookupResult").textContent=(d.user.display_name||"User")+" · "+d.user.email+" · Current balance: "+Number(d.balance_after).toLocaleString()+" AIR Coins · ID: "+d.user.id;status.textContent="Updated successfully · "+(action==="ADD"?"+":"−")+amount.toLocaleString()+" AIR Coins.";$("manualCoinAmount").value="";$("manualCoinReason").value=""}
+ try{const d=await api("primary-admin/manual-coins",{method:"POST",body:JSON.stringify({action:"apply",user_id_or_email:manualCoinLookup.user.id,coin_action:action,amount,reason})});manualCoinLookup.wallet.balance=d.balance_after;$("manualCoinLookupResult").textContent=(d.user.display_name||"User")+" · "+d.user.email+" · Current balance: "+Number(d.balance_after).toLocaleString()+" AIR Coins · ID: "+d.user.id;status.textContent="Updated successfully · "+(action==="ADD"?"+":"−")+amount.toLocaleString()+" AIR Coins.";$("manualCoinAmount").value="";$("manualCoinReason").value=""}
  catch(error){status.textContent=/Insufficient user balance/i.test(error.message)?"Insufficient user balance":error.message}
  finally{button.disabled=false}
 });
-$("planForm").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget;try{const limits=JSON.parse(f.limits.value);if(!limits||Array.isArray(limits)||typeof limits!=="object")throw Error("Additional limits must be a JSON object.");for(const [field,key] of [["campaigns_limit","campaigns"],["tasks_limit","tasks"]]){const raw=f.elements[field].value.trim();if(raw==="")delete limits[key];else{const value=Number(raw);if(!Number.isSafeInteger(value)||value<0)throw Error("Enter a valid "+key+" limit.");limits[key]=value}}await api("primary-admin/plan",{method:"PUT",body:JSON.stringify({plan_key:f.plan_key.value,display_name:f.display_name.value,limits,active:f.active.checked})});$("planNotice").textContent="Saved.";await loadPlans()}catch(x){$("planNotice").textContent=x.message}};
+$("planForm").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,button=f.querySelector('button[type="submit"],button:not([type])');if(button)button.disabled=true;$("planNotice").textContent="Saving plan limits…";try{const limits=JSON.parse(f.limits.value);if(!limits||Array.isArray(limits)||typeof limits!=="object")throw Error("Additional limits must be a JSON object.");for(const [field,key] of [["campaigns_limit","campaigns"],["tasks_limit","tasks"]]){const raw=f.elements[field].value.trim();if(raw==="")delete limits[key];else{const value=Number(raw);if(!Number.isSafeInteger(value)||value<0)throw Error("Enter a valid "+key+" limit.");limits[key]=value}}await api("primary-admin/plan",{method:"PUT",body:JSON.stringify({plan_key:f.plan_key.value,display_name:f.display_name.value,limits,active:f.active.checked})});$("planNotice").textContent="Plan settings saved. Reloading saved values…";await loadPlans();$("planNotice").textContent="Plan settings saved and reloaded from the database."}catch(x){$("planNotice").textContent="Save failed: "+(x.message||"Request failed.")}finally{if(button)button.disabled=false}};
 let ownerCampaignSearchTimer,membershipEnquirySearchTimer;
 $("membershipEnquiryRefresh").onclick=()=>loadMembershipEnquiries();
 $("membershipMilestoneButton").onclick=()=>openMembershipPaymentReadiness();
