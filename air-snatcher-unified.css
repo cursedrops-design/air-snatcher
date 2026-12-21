@@ -1809,3 +1809,7 @@ body.primary-owner-emerald .owner-content .owner-hero .text-xs{
   }
   .as-compact-rail.as-owner:not(.collapsed) .as-rail-brand .as-rail-brand-copy{display:flex!important}
 }
+
+/* Keep the Owner status/overview banner above the navigation flyout so it is never obscured. */
+.as-workspace-utility,.owner-content>header,.owner-content>.owner-hero{position:relative!important;z-index:10003!important}
+.as-compact-rail .as-rail-flyout{left:calc(var(--as-rail-width,248px) + 8px)!important;max-height:calc(100vh - 16px);overflow-y:auto}
