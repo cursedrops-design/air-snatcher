@@ -3,7 +3,7 @@ const GEMINI_MODEL="gemini-3.5-flash-lite";
 const WORKERS_TEXT_MODEL="@cf/meta/llama-3.1-8b-instruct";
 const WORKERS_WHISPER_MODEL="@cf/openai/whisper";
 const WORKERS_IMAGE_MODEL="@cf/black-forest-labs/flux-1-schnell";
-const GLOBAL_DAILY_REQUEST_CAP=80,USER_DAILY_REQUEST_CAP=8,DAILY_NEURON_STOP=7000;
+const GLOBAL_DAILY_REQUEST_CAP=80,USER_PROVIDER_DAILY_REQUEST_CAP=8,DAILY_NEURON_STOP=7000;
 const dayUTC=()=>new Date().toISOString().slice(0,10);
 const resetUTC=()=>{const d=new Date();d.setUTCHours(24,0,0,0);return d.toISOString()};
 const freeWorkersEnabled=env=>Boolean(env.AI&&env.WORKERS_AI_FREE_PLAN_CONFIRMED==="true");
@@ -20,6 +20,11 @@ async function ensureSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_daily_usage (day_utc TEXT PRIMARY KEY,requests INTEGER NOT NULL DEFAULT 0,neurons REAL NOT NULL DEFAULT 0,paused_until TEXT,pause_reason TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_user_usage (day_utc TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,requests INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day_utc,user_id))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_provider_pauses (day_utc TEXT NOT NULL,provider TEXT NOT NULL,paused_until TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',PRIMARY KEY(day_utc,provider))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_user_provider_usage (day_utc TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,provider TEXT NOT NULL,requests INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day_utc,user_id,provider))").run();
+}
+async function reserveUserProvider(db,day,userId,provider){
+ const result=await db.prepare("INSERT INTO ai_assistant_user_provider_usage(day_utc,user_id,provider,requests) VALUES (?,?,?,1) ON CONFLICT(day_utc,user_id,provider) DO UPDATE SET requests=requests+1 WHERE requests<?").bind(day,userId,provider,USER_PROVIDER_DAILY_REQUEST_CAP).run();
+ return result.meta?.changes>0;
 }
 const safeString=(v,n=100)=>String(v||"").slice(0,n);
 function wantsImage(text,mode){
@@ -101,11 +106,13 @@ async function workersText(env,db,day,system,messages){
  const result=await env.AI.run(WORKERS_TEXT_MODEL,{messages:modelMessages,max_tokens:900,temperature:.65,top_p:.9});
  const answer=extractText(result).trim();if(!answer)throw Error("Cloudflare Workers AI returned an empty response");return answer;
 }
-async function assistantReply(env,db,day,system,messages,mode){
+async function assistantReply(env,db,day,userId,system,messages,mode){
  const intent=fallbackImageIntent(messages.at(-1).content,mode),reset=resetUTC();
- const pause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='workers'").bind(day).first();
- let workersError=null,workersPaused=Boolean(pause&&Date.parse(pause.paused_until)>Date.now());
- if(!workersPaused){
+ const workerPause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='workers'").bind(day).first();
+ const geminiPause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='gemini'").bind(day).first();
+ let workersError=null,workersPaused=Boolean(workerPause&&Date.parse(workerPause.paused_until)>Date.now());
+ const workerSlot=workersPaused?false:await reserveUserProvider(db,day,userId,"workers");
+ if(!workersPaused&&workerSlot){
   try{
    const reply=await workersText(env,db,day,system,messages);
    return{reply,engine:"Cloudflare Workers AI · Llama 3.1 8B",intent,image_prompt:"",image_options:[]};
@@ -117,16 +124,26 @@ async function assistantReply(env,db,day,system,messages,mode){
     await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,reset,message.slice(0,300)).run();
    }
   }
+ }else if(!workersPaused&&!workerSlot){workersError=Error("This account has used its daily free Cloudflare Workers AI allowance.");}
+ const geminiIsPaused=Boolean(geminiPause&&Date.parse(geminiPause.paused_until)>Date.now());
+ const geminiSlot=geminiIsPaused?false:await reserveUserProvider(db,day,userId,"gemini");
+ if(!geminiIsPaused&&geminiSlot){
+  try{
+   const result=await geminiClassify(env,system,messages);
+   return{reply:result.reply_text,engine:"Gemini AI (free tier)",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
+  }catch(geminiError){
+   if(geminiError.status===429){
+    await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'gemini',?,?)").bind(day,reset,String(geminiError.message||"Gemini free quota exhausted").slice(0,300)).run();
+   }
+   const workerDetail=workersPaused?"Cloudflare Workers AI is paused until the next UTC reset.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
+   const geminiDetail=String(geminiError?.message||"Gemini request failed").replace(/AIza[0-9A-Za-z_-]{20,}/g,"[redacted]").replace(/(key=)[^&\\s]+/gi,"$1[redacted]").slice(0,240);
+   if(geminiError.status===429)throw Object.assign(Error("Gemini's verified-free quota is exhausted. Other providers will remain available; Gemini will retry after the confirmed UTC reset. "+workerDetail),{status:503});
+   throw Error("No verified-free AI fallback is currently available. Gemini fallback reason: "+geminiDetail+". "+workerDetail+" No paid provider was used.");
+  }
  }
- try{
-  const result=await geminiClassify(env,system,messages);
-  return{reply:result.reply_text,engine:"Gemini AI (free tier)",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
- }catch(geminiError){
-  if(geminiError.status===429)throw Object.assign(Error("The configured free AI provider quota is exhausted. AI is paused until its reset; no paid provider was used."),{status:429,paused:true});
-  const workerDetail=workersPaused?"Cloudflare Workers AI is paused until the next UTC reset.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
-  const geminiDetail=String(geminiError?.message||"Gemini request failed").replace(/AIza[0-9A-Za-z_-]{20,}/g,"[redacted]").replace(/(key=)[^&\\s]+/gi,"$1[redacted]").slice(0,240);
-  throw Error("No verified-free AI fallback is currently available. Gemini fallback reason: "+geminiDetail+". "+workerDetail+" No paid provider was used.");
- }
+ if(!geminiIsPaused&&!geminiSlot)workersError=workersError||Error("This account has used its daily free Gemini allowance.");
+ const workersDetail=workersPaused?"Cloudflare Workers AI is paused until the next UTC reset.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
+ throw Object.assign(Error("All currently eligible free AI providers are unavailable for this account. The daily per-provider limits or provider quotas are exhausted. AI will automatically retry after the confirmed UTC reset. "+workersDetail),{status:429,paused:true});
 }
 async function transcribe(env,db,day,audio){
  if(!freeWorkersEnabled(env))throw Error("Voice transcription is disabled until Cloudflare Workers AI Free Plan is explicitly confirmed.");
@@ -172,15 +189,13 @@ export async function onRequest({request,env}){
   await db.prepare("INSERT OR IGNORE INTO ai_assistant_daily_usage(day_utc) VALUES (?)").bind(day).run();
   await db.prepare("INSERT OR IGNORE INTO ai_assistant_user_usage(day_utc,user_id) VALUES (?,?)").bind(day,who.id).run();
   const global=await db.prepare("SELECT requests,neurons,paused_until,pause_reason FROM ai_assistant_daily_usage WHERE day_utc=?").bind(day).first();
-  if(global?.paused_until&&Date.parse(global.paused_until)>Date.now()&&/Gemini|configured free AI provider quota/i.test(String(global.pause_reason||"")))return json({error:"The verified-free AI provider quota is exhausted. It will resume after the confirmed reset.",paused:true,reset_at:global.paused_until},429);
   if(Number(global?.requests||0)>=GLOBAL_DAILY_REQUEST_CAP){await db.prepare("UPDATE ai_assistant_daily_usage SET paused_until=?,pause_reason='Daily free-usage safety cap reached' WHERE day_utc=?").bind(reset,day).run();return json({error:"Daily AI safety limit reached. It will resume after 00:00 UTC.",paused:true,reset_at:reset},429)}
   const personal=await db.prepare("SELECT requests FROM ai_assistant_user_usage WHERE day_utc=? AND user_id=?").bind(day,who.id).first();
-  if(Number(personal?.requests||0)>=USER_DAILY_REQUEST_CAP)return json({error:"You have reached your daily AI chat limit. Try again after 00:00 UTC.",reset_at:reset},429);
   const reserve=await db.prepare("UPDATE ai_assistant_daily_usage SET requests=requests+1,updated_at=CURRENT_TIMESTAMP WHERE day_utc=? AND requests<?").bind(day,GLOBAL_DAILY_REQUEST_CAP).run();
   if(!(reserve.meta?.changes>0))return json({error:"AI Creator is paused for today's free-usage protection.",paused:true,reset_at:reset},429);
   await db.prepare("UPDATE ai_assistant_user_usage SET requests=requests+1 WHERE day_utc=? AND user_id=?").bind(day,who.id).run();
   try{
-   const result=await assistantReply(env,db,day,system,messages,mode);
+   const result=await assistantReply(env,db,day,who.id,system,messages,mode);
 
    let images=null,imageEngine=null,imageError=null;
    const latest=messages.at(-1).content;
@@ -194,7 +209,7 @@ export async function onRequest({request,env}){
     try{images=await generateFreeImages(env,db,day,options);imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";}
     catch(error){imageError=error.message;}
    }
-   const cleanReply=isPublishPost?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(isPublishPost&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);return json({reply:cleanReply,engine:result.engine,intent,image_prompt:result.image_prompt||undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{daily_requests_remaining:Math.max(0,USER_DAILY_REQUEST_CAP-Number(personal?.requests||0)-1),reset_at:reset}});
-  }catch(e){if(e.status===429&&e.paused)await db.prepare("UPDATE ai_assistant_daily_usage SET paused_until=?,pause_reason=?,updated_at=CURRENT_TIMESTAMP WHERE day_utc=?").bind(reset,e.message,day).run();return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
+   const cleanReply=isPublishPost?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(isPublishPost&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);return json({reply:cleanReply,engine:result.engine,intent,image_prompt:result.image_prompt||undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{daily_requests_remaining:Math.max(0,(USER_PROVIDER_DAILY_REQUEST_CAP*2)-Number(personal?.requests||0)-1),reset_at:reset}});
+  }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
  }catch(e){return json({error:"AI Creator service error. Please try again later."},500)}
 }
