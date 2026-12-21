@@ -8,8 +8,39 @@ const themes=catalogContext.window.AIR_SNATCHER_SEASONAL_THEMES;
 const workerSource=readFileSync("functions/api/[[route]].js","utf8");
 const dashboardSource=readFileSync("dashboard.html","utf8");
 assert.match(workerSource,/normalizeDate=value=>/,"Active theme endpoint must normalize saved schedule dates");
-assert.match(workerSource,/\d{1,2}-\d{1,2}-\d{4}/,"Active theme endpoint must accept DD-MM-YYYY schedules");
-assert.match(workerSource,/\d{4}-\d{1,2}-\d{1,2}/,"Active theme endpoint must accept YYYY-MM-DD schedules");
+assert.ok(workerSource.includes(String.raw`^(\d{1,2})-(\d{1,2})-(\d{4})import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import assert from "node:assert/strict";
+
+const catalogContext={window:{}};
+vm.runInNewContext(readFileSync("seasonal-theme-catalog.js","utf8"),catalogContext);
+const themes=catalogContext.window.AIR_SNATCHER_SEASONAL_THEMES;
+const workerSource=readFileSync("functions/api/[[route]].js","utf8");
+const dashboardSource=readFileSync("dashboard.html","utf8");
+assert.match(workerSource,/normalizeDate=value=>/,"Active theme endpoint must normalize saved schedule dates");
+),"Active theme endpoint must accept DD-MM-YYYY schedules");
+assert.ok(workerSource.includes(String.raw`^(\d{4})-(\d{1,2})-(\d{1,2})import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import assert from "node:assert/strict";
+
+const catalogContext={window:{}};
+vm.runInNewContext(readFileSync("seasonal-theme-catalog.js","utf8"),catalogContext);
+const themes=catalogContext.window.AIR_SNATCHER_SEASONAL_THEMES;
+const workerSource=readFileSync("functions/api/[[route]].js","utf8");
+const dashboardSource=readFileSync("dashboard.html","utf8");
+assert.match(workerSource,/normalizeDate=value=>/,"Active theme endpoint must normalize saved schedule dates");
+assert.ok(workerSource.includes(String.raw`^(\d{1,2})-(\d{1,2})-(\d{4})import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import assert from "node:assert/strict";
+
+const catalogContext={window:{}};
+vm.runInNewContext(readFileSync("seasonal-theme-catalog.js","utf8"),catalogContext);
+const themes=catalogContext.window.AIR_SNATCHER_SEASONAL_THEMES;
+const workerSource=readFileSync("functions/api/[[route]].js","utf8");
+const dashboardSource=readFileSync("dashboard.html","utf8");
+assert.match(workerSource,/normalizeDate=value=>/,"Active theme endpoint must normalize saved schedule dates");
+),"Active theme endpoint must accept DD-MM-YYYY schedules");
+),"Active theme endpoint must accept YYYY-MM-DD schedules");
 assert.match(dashboardSource,/withTimeout\(u\.reload\(\),8000/,"Account refresh must have a timeout");
 assert.match(dashboardSource,/finally\{\s*if\(!redirecting\)\{revealWorkspace\(\)/,"Dashboard must reveal its workspace even when account loading fails");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
