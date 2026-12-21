@@ -17,6 +17,14 @@ assert.match(backend,/if\(route==="admin\/manual-coins"\|\|route==="primary-admi
 assert.match(backend,/if\(route==="primary-admin\/payment-settings"\)[\s\S]*?if\(request\.method==="GET"\)[\s\S]*?if\(request\.method==="PUT"\)/,"Payment settings must support authenticated fetch and save");
 assert.match(backend,/if\(route==="primary-admin\/plans"&&request\.method==="GET"\)\{\s*await ensureVipMembershipSchema\(db\)/,"Plan fetch must initialize persisted default limits before reading");
 assert.match(backend,/if\(route==="primary-admin\/plan"&&request\.method==="PUT"\)\{\s*await ensureVipMembershipSchema\(db\)/,"Plan save must initialize schema before writing");
+assert.match(backend,/INSERT INTO plan_catalog\(plan_key,display_name,limits_json,active,updated_at\) VALUES\(\?,\?,\?,\?,CURRENT_TIMESTAMP\) ON CONFLICT\(plan_key\) DO UPDATE/,"Plan save must upsert even if a catalog row is missing");
+assert.match(backend,/Plan settings could not be verified after saving/,"Plan save must verify the D1 value before returning success");
+assert.match(backend,/INSERT INTO vip_payment_settings\(id,upi_id,upi_qr_url,account_holder_name,bank_name,account_number,ifsc_code,swift_code,updated_by,updated_at\) VALUES\(1,/,"Payment receiving details must use a D1 upsert");
+assert.match(backend,/Payment receiving details could not be verified after saving/,"Payment settings must be read back from D1 before success");
+assert.match(admin,/const raw=await r\.text\(\);let d=null/,"Owner API must safely parse empty and invalid JSON responses");
+assert.match(admin,/The Owner API returned an empty or invalid JSON response/,"Owner API must report empty responses with the HTTP status");
+assert.match(admin,/The server did not confirm the saved plan settings/,"Plan form must require a verified save response");
+assert.match(admin,/The server did not confirm the saved receiving details/,"Payment form must require a verified save response");
 assert.ok(admin.includes('api("primary-admin/manual-coins"'),"Owner coin UI must call the Primary Admin route");
 assert.ok(admin.includes('api("primary-admin/payment-settings"'),"Owner payment UI must call the payment settings route");
 assert.match(admin,/new AbortController\(\),timer=setTimeout\(\(\)=>controller\.abort\(\),25000\)/,"Primary Owner API requests must time out instead of leaving sections stuck indefinitely");
