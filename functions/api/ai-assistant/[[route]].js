@@ -124,7 +124,8 @@ async function assistantReply(env,db,day,system,messages,mode){
  }catch(geminiError){
   if(geminiError.status===429)throw Object.assign(Error("The configured free AI provider quota is exhausted. AI is paused until its reset; no paid provider was used."),{status:429,paused:true});
   const workerDetail=workersPaused?"Cloudflare Workers AI is paused until the next UTC reset.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
-  throw Error("No verified-free AI fallback is currently available. Configure GEMINI_API_KEY and confirm GEMINI_FREE_TIER_CONFIRMED=true only after verifying Google's free tier. "+workerDetail+" No paid provider was used.");
+  const geminiDetail=String(geminiError?.message||"Gemini request failed").replace(/AIza[0-9A-Za-z_-]{20,}/g,"[redacted]").replace(/(key=)[^&\\s]+/gi,"$1[redacted]").slice(0,240);
+  throw Error("No verified-free AI fallback is currently available. Gemini fallback reason: "+geminiDetail+". "+workerDetail+" No paid provider was used.");
  }
 }
 async function transcribe(env,db,day,audio){
