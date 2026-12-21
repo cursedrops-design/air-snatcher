@@ -28,7 +28,7 @@ function makeDocument(){
 async function apply(payload,search=""){
  const document=makeDocument(),decorationCalls=[];
  const window={...catalogContext.window,addEventListener:()=>{},setInterval:()=>0,AirSnatcherSeasonalDecorations:{apply:state=>decorationCalls.push(state)}};
- const context={window,document,Date,URLSearchParams,location:{search},fetch:async()=>({ok:true,json:async()=>payload}),setTimeout,clearTimeout};
+ const context={window,document,Date,URLSearchParams,AbortController,location:{search},fetch:async()=>({ok:true,json:async()=>payload}),setTimeout,clearTimeout};
  vm.runInNewContext(readFileSync("seasonal-theme.js","utf8"),context);
  await new Promise(resolve=>setTimeout(resolve,30));
  return {document,decorationCalls};
