@@ -39,7 +39,7 @@ try{
  ok(r.status===200&&providerCalls===0,"Gemini remains unused when Workers AI succeeds, even if Gemini free tier is not enabled");
  ok(lastWorkerRequest.args.messages.some(m=>m.role==="system"&&m.content.includes("Section: Create a task")&&m.content.includes("Hinglish")),"Workers AI receives workspace context and Hinglish language instructions");
  ok(lastWorkerRequest.args.messages.some(m=>m.role==="user"&&m.content==="kya karna he"),"latest user message is included in the Workers AI messages array");
- ok(db.sqlite.prepare("SELECT neurons FROM ai_assistant_daily_usage").get().neurons===3600,"Workers AI usage is reserved against the daily free-neuron safety cap");
+ ok(db.sqlite.prepare("SELECT neurons FROM ai_assistant_daily_usage").get().neurons===3600,"Workers AI usage is recorded for diagnostics without a user-facing quota cap");
  workerMode="unavailable";
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Gemini AI"),"verified-free Gemini is used only as a fallback when Workers AI is unavailable");
@@ -89,7 +89,8 @@ try{
  const heavyBody={messages:[{role:"user",content:"Write a social media post about creator marketing"}],page_context:{page:"AI Creator",content_mode:"marketplace",platform:"YouTube"}};
  db.sqlite.prepare("DELETE FROM ai_assistant_provider_pauses").run();db.sqlite.prepare("UPDATE ai_assistant_daily_usage SET neurons=0").run();
  workerMode="success";
- for(let i=0;i<60;i++){db.sqlite.prepare("UPDATE ai_assistant_daily_usage SET neurons=0").run();r=await call(baseEnv,heavyBody);ok(r.status===200&&r.data.usage.chat_limits==="unlimited"&&r.data.usage.daily_message_limit===null,"heavy generation has no daily or per-minute app cap ("+(i+1)+"/60)");}
+ for(let i=0;i<60;i++){r=await call(baseEnv,heavyBody);ok(r.status===200&&r.data.usage.chat_limits==="unlimited"&&r.data.usage.daily_message_limit===null,"heavy generation has no daily, per-minute or artificial neuron cap ("+(i+1)+"/60)");}
+ ok(Number(db.sqlite.prepare("SELECT neurons FROM ai_assistant_daily_usage").get().neurons)>7000,"repeated generation can exceed the former 7,000-neuron application stop without being blocked");
  r=await call(baseEnv,heavyBody,ownerToken,owner);
  ok(r.status===200&&r.data.usage.owner_unlimited===true&&r.data.usage.daily_message_limit===null,"Primary Owner also has unlimited app-level chat access");
  r=await call(baseEnv,heavyBody,brandToken,brand);
