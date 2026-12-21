@@ -923,7 +923,6 @@ if(route==="primary-admin/support-tickets"){
        db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"SUPPORT_TICKET_UPDATED","SUPPORT_TICKET",id,JSON.stringify({user_id:prior.user_id,status,reply_sent:!!(reply&&reply!==String(prior.owner_reply||""))}))
       ]);
      }
-     }
      return json({success:true,notified:reply!==String(prior.owner_reply||"")||status!==prior.status});
     }
     return json({error:"Method not allowed."},405);
