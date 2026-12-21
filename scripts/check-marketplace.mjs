@@ -85,6 +85,7 @@ for(const platform of ["YouTube","TikTok","Instagram","Facebook","Twitch","X","R
  if(!page.includes(platform+':"')&&!page.includes(platform+":'"))throw new Error("Marketplace platform chip icon is missing for "+platform+".");
 }
 if(!page.includes('data-tab="discover"')||!page.includes('data-tab="applications"')||!page.includes('data-tab="brand"')||!page.includes('data-tab="create"'))throw new Error("Marketplace must expose all four workspace tabs.");
+for(const token of ['id="platformFilter"','id="compensationFilter"','id="deliverableFilter"','id="clearFiltersBtn"','id="discoverResultCount"','function syncDeliverableFilter()','c.compensation_type||""','c.deliverables||[]'])if(!page.includes(token))throw new Error("Creator marketplace discovery is missing a working filter or result summary: "+token);
 
 const rewards=read("functions/api/rewards/[[route]].js"),onboarding=read("creator-onboarding.html"),publicCreator=read("creator.html");
 for(const token of ["function validCreatorProfileUrl(value)","CREATOR_AUTO_APPROVAL_NOTE","status='APPROVED'","VALUES (?,?,?,?,'APPROVED'","verification_status='VERIFIED'","CREATOR_VERIFICATION_AUTO_APPROVED","validCreatorProfileUrl(current.proof_url)"])if(!rewards.includes(token))throw new Error("Creator Hub automatic approval is missing a required server-side control: "+token);
