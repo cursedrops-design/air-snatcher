@@ -31,8 +31,8 @@ const updateTitle=()=>{const k=route(),dynamic=["creator","feedback","connect"].
 if(oldHeader){if(route()==="feedback"){oldHeader.querySelector('a[href="/rewards.html"]')?.remove();oldHeader.querySelector('a[href="/dashboard.html"]')?.remove();oldHeader.classList.add("as-preserved-page-actions")}else oldHeader.hidden=true}if(legacySignOut)legacySignOut.classList.add("as-legacy-signout");
 bar.querySelector(".as-utility-signout").addEventListener("click",async()=>{if(legacySignOut){legacySignOut.click();return}try{const c=await fetch("/api/config",{cache:"no-store"}).then(r=>r.json()),[am,um]=await Promise.all([import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js")]),app=am.getApps()[0]||am.initializeApp(c.firebase),auth=um.getAuth(app);await um.signOut(auth);location.replace("/login.html")}catch{location.assign("/login.html")}});
 bar.querySelector(".as-utility-assistant").addEventListener("click",()=>{const t=document.querySelector("#earnAiAssistantTrigger,#aiAssistantTrigger,#asAiLauncher,[data-open-ai-assistant]");if(t)t.click();else window.dispatchEvent(new CustomEvent("air-snatcher:open-ai-assistant"))});
-noticeButton.addEventListener("click",()=>{panel.hidden=!panel.hidden;noticeButton.setAttribute("aria-expanded",String(!panel.hidden));if(!panel.hidden)refreshNotifications()});bar.querySelector(".as-global-refresh").addEventListener("click",refreshNotifications);
-async function json(path,token,opts={}){const r=await fetch(path,{...opts,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",...(opts.headers||{})},cache:"no-store"}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed");return d}
+noticeButton.addEventListener("click",()=>{panel.hidden=!panel.hidden;noticeButton.setAttribute("aria-expanded",String(!panel.hidden));if(!panel.hidden)refreshNotifications()});bar.querySelector(".as-global-refresh").addEventListener("click",()=>refreshNotifications(true));
+async function json(path,token,opts={}){const r=await fetch(path,{...opts,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",...(opts.headers||{})},cache:"no-store"}),d=await r.json().catch(()=>({}));if(!r.ok){const error=new Error(d.error||("Request failed ("+r.status+")"));error.status=r.status;throw error}return d}
 let user=null;
 async function refreshWallet(){if(!user){walletNode.textContent="Wallet • unavailable";return}try{const d=await json("/api/rewards/wallet",await user.getIdToken()),w=d.wallet||d,balance=Number(w.balance??0);walletNode.textContent="Wallet • "+balance.toLocaleString()+" coins";window.AIR_SNATCHER_USER_STATE={...(window.AIR_SNATCHER_USER_STATE||{}),wallet:w};window.dispatchEvent(new CustomEvent("air-snatcher:wallet-updated",{detail:{wallet:w}}))}catch{walletNode.textContent="Wallet · unavailable"}}
 function notificationRoute(n){
@@ -79,13 +79,20 @@ async function openNotification(n,article){
   }else location.assign(target.href);
  }
 }
-async function refreshNotifications(){
+let ownerInboxFailures=0,ownerInboxRetryAt=0,ownerInboxBlocked=false,notificationRefreshBusy=false;
+async function refreshNotifications(force=false){
+ if(notificationRefreshBusy)return;
+ if(owner&&force){ownerInboxBlocked=false;ownerInboxFailures=0;ownerInboxRetryAt=0}
+ if(owner&&ownerInboxBlocked){list.textContent="Owner request inbox is paused after an authorization or routing error. Fix the API, then press Refresh to retry.";return}
+ if(owner&&Date.now()<ownerInboxRetryAt){list.textContent="Owner request inbox retry is paused briefly after a failed request.";return}
  if(!user){list.textContent="Sign in to view notifications.";return}
+ notificationRefreshBusy=true;
  list.textContent="Loading notifications…";
  try{
   let rows=[],unread=0;
   if(owner){
    const d=await json("/api/primary-admin/request-inbox",await user.getIdToken());
+   ownerInboxFailures=0;ownerInboxRetryAt=0;ownerInboxBlocked=false;
    rows=(d.items||[]).map(item=>{const type=String(item.type||"").toUpperCase();if(type==="CREATOR_VERIFICATION")return {...item,title:"Creator verification needs review",message:(item.display_name||"A creator")+" submitted a verification request. Open the Primary Super Admin Creator Verification workspace to review the proof.",category:type};return {...item,title:item.subject||item.title||"Owner request",message:(item.display_name?item.display_name+" · ":"")+(item.details||item.message||"Open the relevant review workspace."),category:type};});
    unread=Number(d.unread_count??rows.filter(item=>!item.read_at).length);
   }else{
@@ -113,7 +120,15 @@ async function refreshNotifications(){
    list.append(article);
   });
   window.AIR_SNATCHER_USER_STATE={...(window.AIR_SNATCHER_USER_STATE||{}),notifications:rows,unread_count:unread};window.dispatchEvent(new CustomEvent("air-snatcher:notifications-updated",{detail:{notifications:rows,unread_count:unread}}));
- }catch(error){list.textContent="Notifications are temporarily unavailable. Please refresh to try again.";countNode.textContent="0"}
+ }catch(error){
+  list.textContent="Notifications are temporarily unavailable. "+(owner?"The Owner inbox will not keep retrying automatically after a 403/405; use Refresh after the API is corrected.":"Please refresh to try again.");
+  countNode.textContent="0";
+  if(owner){
+   ownerInboxFailures++;
+   if(error.status===403||error.status===405){ownerInboxBlocked=true;ownerInboxRetryAt=Number.POSITIVE_INFINITY}
+   else ownerInboxRetryAt=Date.now()+Math.min(300000,5000*Math.pow(2,Math.min(ownerInboxFailures-1,6)));
+  }
+ }finally{notificationRefreshBusy=false}
 }
 (async()=>{try{const c=await fetch("/api/config",{cache:"no-store"}).then(r=>r.json());if(!c.firebase?.apiKey)throw Error();const [am,um]=await Promise.all([import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js")]),app=am.getApps()[0]||am.initializeApp(c.firebase),auth=um.getAuth(app);user=auth.currentUser||await new Promise(resolve=>{const stop=um.onAuthStateChanged(auth,u=>{stop();resolve(u)})});if(user){await Promise.allSettled([refreshWallet(),refreshNotifications()]);window.addEventListener("focus",()=>Promise.allSettled([refreshWallet(),refreshNotifications()]));document.addEventListener("visibilitychange",()=>{if(!document.hidden)Promise.allSettled([refreshWallet(),refreshNotifications()])});setInterval(()=>{if(!document.hidden)Promise.allSettled([refreshWallet(),refreshNotifications()])},60000)}}catch{walletNode.textContent="Wallet · unavailable";list.textContent="Sign in to view notifications."}})();
 
