@@ -1240,9 +1240,12 @@ if(route==="primary-admin/support-tickets"){
    return json({error:"Method not allowed."},405);
   }
   const ownerAccount=!!configuredPrimaryOwner||!!(await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first());
+  const isPrimaryAdminApiRoute=route.startsWith("primary-admin/");
   const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && ownerAccount;
-  if(ownerAccount&&!ownerPreviewRead)return json({error:"Primary Owner preview is read-only in the User workspace. Sign in with a separate standard User account to test User actions. Blocked User-workspace request: "+request.method+" /api/"+route,code:"OWNER_PREVIEW_READ_ONLY",route,method:request.method},403);
-  if(user.role!=="USER"&&!ownerPreviewRead)return json({error:"This action requires a standard User account. Primary Owner, Super Admin and Staff accounts must use their assigned workspace.",code:"STANDARD_USER_REQUIRED"},403);
+  // Primary Admin endpoints are handled by the authenticated owner/staff control-centre
+  // router above. Never let the standard User-workspace preview guard intercept them.
+  if(!isPrimaryAdminApiRoute&&ownerAccount&&!ownerPreviewRead)return json({error:"Primary Owner preview is read-only in the User workspace. Sign in with a separate standard User account to test User actions. Blocked User-workspace request: "+request.method+" /api/"+route,code:"OWNER_PREVIEW_READ_ONLY",route,method:request.method},403);
+  if(!isPrimaryAdminApiRoute&&user.role!=="USER"&&!ownerPreviewRead)return json({error:"This action requires a standard User account. Primary Owner, Super Admin and Staff accounts must use their assigned workspace.",code:"STANDARD_USER_REQUIRED"},403);
   if(route==="usage"&&request.method==="GET"){
    await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE' AND expires_at IS NOT NULL AND datetime(expires_at)<=CURRENT_TIMESTAMP").bind(user.id).run();
    const entitlementRecord=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at FROM user_entitlements e WHERE e.user_id=?").bind(user.id).first();
