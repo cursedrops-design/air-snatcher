@@ -1,5 +1,5 @@
 /* Lightweight decorative overlay: all ornaments ignore pointer input and leave Silver surfaces intact. */
-#as-seasonal-decorations{position:fixed;inset:0;z-index:40;pointer-events:none!important;overflow:hidden;contain:layout paint style;color:var(--user-festival-accent);--deco-speed:9s}
+#as-seasonal-decorations{position:fixed;inset:0;z-index:1501;pointer-events:none!important;overflow:hidden;contain:layout paint style;color:var(--user-festival-accent);--deco-speed:9s}
 #as-seasonal-decorations *{pointer-events:none!important}
 .as-deco-topline{position:absolute;left:0;right:0;top:0;height:4px;background:linear-gradient(90deg,var(--user-festival-accent),var(--user-festival-accent-2),#d8b56a,var(--user-festival-accent));opacity:.8;box-shadow:0 1px 8px var(--user-festival-glow)}
 .as-deco-particle-zone{position:absolute;left:0;right:0;top:0;height:190px;overflow:hidden}
@@ -64,7 +64,7 @@ body.user-luxury-silver.seasonal-festival .navlink.active,body.user-luxury-silve
 body.user-luxury-silver.seasonal-festival .primary,body.user-luxury-silver.seasonal-festival button.primary,body.user-luxury-silver.seasonal-festival .btn.primary,body.user-luxury-silver.seasonal-festival button[type=submit],body.user-luxury-silver.seasonal-festival #campaignForm>button,body.user-luxury-silver.seasonal-festival #taskForm button{background:linear-gradient(110deg,#26384c,#60748c 58%,#c4ced9)!important;color:#fff!important;border:1px solid var(--user-festival-accent)!important;box-shadow:0 8px 20px #26384c30,0 0 0 1px color-mix(in srgb,var(--user-festival-accent) 28%,transparent)!important}
 
 /* Christmas load-state fix: make the seasonal layer visible above the workspace without blocking input. */
-#as-seasonal-decorations{z-index:50!important;pointer-events:none!important}
+#as-seasonal-decorations{z-index:1501!important;pointer-events:none!important}
 #as-seasonal-decorations .as-deco-garland{position:absolute;left:0;right:0;top:0;width:100%;height:76px;opacity:.96;filter:drop-shadow(0 3px 5px #0b2b1c55)}
 #as-seasonal-decorations .as-deco-particle-zone{z-index:51;height:190px}
 #as-seasonal-decorations .as-deco-snowflake{z-index:52;width:6px;height:6px;background:#fff;box-shadow:0 0 7px #d8f4ff,0 0 14px #fff}
