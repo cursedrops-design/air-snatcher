@@ -14,7 +14,7 @@
   if(/^[A-Z_]+$/.test(normalized))return normalized+"_01";
   return null;
  };
- const stateFor=theme=>theme?{festival:String(theme.family||theme.key.replace(/_\\d{2}$/,"")).toUpperCase(),styleId:Number(theme.number)||1,enabled:true,themeKey:theme.key}:{festival:"default",styleId:null,enabled:false,themeKey:null};
+ const stateFor=theme=>theme?{festival:String(theme.family||theme.key.replace(/_\d{2}$/,"")).toUpperCase(),styleId:Number(theme.number)||1,enabled:true,themeKey:theme.key}:{festival:"default",styleId:null,enabled:false,themeKey:null};
  const paint=state=>{
   const body=document.body;if(!body)return;
   const key=state&&state.enabled?String(state.themeKey||String(state.festival||"")+"_"+String(state.styleId||1).padStart(2,"0")):"";
