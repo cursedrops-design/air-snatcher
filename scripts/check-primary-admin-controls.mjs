@@ -13,15 +13,14 @@ const userRoutes=readFileSync("functions/api/user/[[route]].js","utf8");
 const allowlist=backend.slice(backend.indexOf('if(!["me"'),backend.indexOf("try{",backend.indexOf('if(!["me"')));
 assert.match(backend,/export async function onRequest\(context\)/,"Shared Pages API catch-all must export onRequest for every HTTP method");
 assert.match(backend,/export const onRequestGet = dispatchApiRequest[\s\S]*?export const onRequestOptions = dispatchApiRequest/,"Shared API router must explicitly dispatch GET, POST, PUT, PATCH, DELETE, OPTIONS and HEAD");
+assert.match(rootRoutes,/export \{ onRequest, onRequestGet, onRequestPost, onRequestPut, onRequestPatch, onRequestDelete, onRequestOptions, onRequestHead \} from "\.\.\/_shared\/api-router\.js"/,"Root Pages route must re-export all HTTP methods from the shared implementation");
 for(const [name,source] of [["Primary Admin",primaryRoutes],["Admin",adminRoutes],["User",userRoutes]]){
- assert.match(source,/export const onRequestGet = dispatch[\s\S]*?export const onRequestOptions = dispatch/,name+" nested Pages route must explicitly dispatch all HTTP methods");
+ assert.match(source,/export \{ onRequest, onRequestGet, onRequestPost, onRequestPut, onRequestPatch, onRequestDelete, onRequestOptions, onRequestHead \} from "\.\.\/\.\.\/_shared\/api-router\.js"/,name+" nested Pages route must re-export all HTTP methods from the shared implementation");
 }
 assert.match(backend,/request\.method==="OPTIONS"[\s\S]*?Access-Control-Allow-Methods/,"Shared Pages API must answer OPTIONS preflight requests");
-for(const [name,source] of [["Primary Admin",primaryRoutes],["Admin",adminRoutes],["User",userRoutes]]){
- assert.match(source,/export const onRequest = dispatch/,name+" nested Pages route must export an onRequest dispatcher");
- assert.match(source,/handleApiRequest\(context\)/,name+" nested Pages route must delegate to the shared authenticated API router");
-}
+// Nested route entrypoints must not import another Pages route module.
 assert.match(backend,/const configuredPrimaryOwner=\(!!identity\.emailVerified[\s\S]*?\|\|user\.role==="PRIMARY_SUPER_ADMIN"/,"Persisted Primary Super Admin role must be recognized by Owner authorization");
+assert.match(backend,/lower\(email\)=\? AND \?=1[\s\S]*?identity\.emailVerified\?1:0/,"Active Primary Owner records may be resolved through the verified Firebase email when the Firebase UID changed");
 assert.match(backend,/if\(route==="admin\/theme-schedule"\)[\s\S]*?if\(!ownerAccess\)return json\(\{error:"Only the authenticated Primary Super Admin can manage User Panel theme schedules\."/,"Theme schedule changes must remain protected by Primary Owner authorization");
 
 assert.ok(allowlist.includes('"primary-admin/payment-settings"'),"Payment settings route must be in the Pages API allowlist");
