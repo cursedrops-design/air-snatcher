@@ -339,7 +339,7 @@ if(u.role!=="USER"||staff||owner||configuredPrimary)return json({error:"Manageme
     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description) SELECT ?,?,'EARN_CAMPAIGN_REFUND',?,balance,?,? FROM coin_wallets WHERE user_id=? AND changes()=1 AND ?>0").bind(txId,who.id,amount,"campaign-cancel:"+c.id,"Unused campaign budget refunded · "+c.title,who.id,amount)
    ]);
    if(!(batch[0]?.meta?.changes>0)||!(batch[1]?.meta?.changes>0))return json({error:"Campaign refund could not be completed. Refresh and retry."},409);
-   await notify(db,who.id,"CAMPAIGN_CANCELLED","Campaign cancelled and refunded",amount+" unused AIR Coins were returned to your wallet.",c.id);try{await notifyManagement(db,env,"CAMPAIGN_CANCELLED","Campaign cancelled and refunded",c.title+" · "+amount+" unused AIR Coins refunded. User ID: "+who.id,c.id)}catch{}
+   await notify(db,who.id,"CAMPAIGN_CANCELLED","Campaign cancelled and refunded",amount+" unused AIR Coins were returned to your wallet.",c.id);try{await notifyManagement(db,env,"CAMPAIGN_CANCELLED","User cancelled an earning campaign",c.title+" · "+amount+" unused AIR Coins refunded. User ID: "+who.id,c.id)}catch{}
    return json({success:true,status:"CANCELLED",refunded_coins:amount});
   }
   const stateChange=route.match(/^campaigns\/([a-f0-9-]{36})\/(pause|resume)$/i);
