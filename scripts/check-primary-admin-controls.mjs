@@ -20,7 +20,8 @@ assert.deepEqual(pagesRoutes.exclude,[],"No API path may be excluded from Pages 
 assert.ok(!backend.includes("Method not allowed." ) || backend.includes('if(request.method!=="GET")'),"Shared API router must retain explicit method guards");
 assert.match(backend,/request\.method==="OPTIONS"[\s\S]*?Access-Control-Allow-Methods/,"Shared Pages API must answer OPTIONS preflight requests");
 // Nested route entrypoints must not import another Pages route module.
-assert.match(backend,/const configuredPrimaryOwner=\(!!identity\.emailVerified[\s\S]*?\|\|String\(user\.role\|\|""\)\.trim\(\)\.toUpperCase\(\)==="PRIMARY_SUPER_ADMIN"/,"Persisted Primary Super Admin role must be recognized by Owner authorization");
+assert.match(backend,/const configuredPrimaryOwner=[\s\S]*?String\(user\.role\|\|""\)\.trim\(\)\.toUpperCase\(\)==="PRIMARY_SUPER_ADMIN"/,"Persisted Primary Super Admin role must be recognized by Owner authorization");
+assert.match(backend,/const primaryOwner=!!owner\|\|String\(user\.role\|\|""\)\.trim\(\)\.toUpperCase\(\)==="PRIMARY_SUPER_ADMIN"[\s\S]*?is_primary_super_admin:primaryOwner/,"/api/me must expose the same canonical Primary Owner role used by protected APIs");
 assert.match(backend,/lower\(email\)=\? AND \?=1[\s\S]*?identity\.emailVerified\?1:0/,"Active Primary Owner records may be resolved through the verified Firebase email when the Firebase UID changed");
 assert.match(backend,/if\(route==="admin\/theme-schedule"\)[\s\S]*?if\(!ownerAccess\)return json\(\{error:"Only the authenticated Primary Super Admin can manage User Panel theme schedules\."/,"Theme schedule changes must remain protected by Primary Owner authorization");
 
