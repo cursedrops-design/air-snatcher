@@ -48,7 +48,9 @@ assert.doesNotMatch(dashboard,/ownerView|owner-preview-notice|air_snatcher_owner
 assert.doesNotMatch(admin,/ownerPreviewLink|owner_view=1|seasonalThemePreview|air_snatcher_owner_session/,"The Primary Admin panel must not launch the obsolete User Panel preview");
 assert.doesNotMatch(shell,/ownerInboxBlocked|Owner request inbox is paused|will not keep retrying automatically/,"Owner notifications must not permanently stop after a routing error");
 assert.match(unifiedCss,/\.as-workspace-utility,\.owner-content>header,\.owner-content>\.owner-hero\{position:relative!important;z-index:10003!important\}/,"Owner status banners must stay above the navigation flyout");
-assert.doesNotMatch(backend,/return json\(\{error:"Method not allowed\."\},405\);\s*}\s*const permissionByRoute/,"Primary Admin dispatcher must not return a premature 405 before endpoint handlers");
+const ownerDispatcherStart=backend.indexOf('if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){');
+const ownerDispatcherEnd=backend.indexOf('return json({error:"Method not allowed.",code:"PRIMARY_ADMIN_METHOD_NOT_HANDLED",route,method:request.method},405);',ownerDispatcherStart);
+assert.ok(ownerDispatcherStart>=0&&ownerDispatcherEnd>ownerDispatcherStart&&backend.indexOf("const permissionByRoute=",ownerDispatcherStart)<ownerDispatcherEnd,"All Primary Admin GET/POST/PUT/PATCH handlers must remain inside the authenticated Owner dispatcher before its final 405 fallback");
 assert.match(backend,/const permissionByRoute=[\s\S]*?if\(route==="primary-admin\/payment-settings"\)/,"All Primary Admin endpoint handlers must remain inside the authenticated Owner dispatcher");
 
 assert.ok(backend.includes('route=url.pathname.replace(/^\\/api(?:\\/|$)/i,"").replace(/\\/+$/,"").toLowerCase()'),"API route parsing must normalize the /api prefix, trailing slashes and route casing");
