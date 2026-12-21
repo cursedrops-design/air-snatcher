@@ -140,7 +140,7 @@ async function assistantReply(env,db,day,userId,system,messages,mode){
     await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,providerPauseUntil(error,/daily free-neuron safety cap reached/i.test(message)?reset:null),message.slice(0,300)).run();
    }
   }
- }else if(!workersPaused&&freeWorkersEnabled(env)&&!workerSlot){workersError=Error("This account has used its daily free Cloudflare Workers AI allowance.");}
+ }else if(!workersPaused&&freeWorkersEnabled(env)&&!workerSlot){workersError=Error("Cloudflare Workers AI is not currently eligible for this request.");}
  const geminiIsPaused=Boolean(geminiPause&&Date.parse(geminiPause.paused_until)>Date.now());
  const geminiConfigured=Boolean(env.GEMINI_API_KEY&&env.GEMINI_FREE_TIER_CONFIRMED==="true");
  const geminiSlot=geminiIsPaused||!geminiConfigured?false:await reserveUserProvider(db,day,userId,"gemini");
@@ -152,13 +152,13 @@ async function assistantReply(env,db,day,userId,system,messages,mode){
    if(geminiError.status===429){
     await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'gemini',?,?)").bind(day,providerPauseUntil(geminiError,null),String(geminiError.message||"Gemini free quota exhausted").slice(0,300)).run();
    }
-   const workerDetail=workersPaused?"Cloudflare Workers AI is paused until the next UTC reset.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
+   const workerDetail=workersPaused?"Cloudflare Workers AI is paused until its Retry-After window or quota reset is confirmed.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
    const geminiDetail=String(geminiError?.message||"Gemini request failed").replace(/AIza[0-9A-Za-z_-]{20,}/g,"[redacted]").replace(/(key=)[^&\\s]+/gi,"$1[redacted]").slice(0,240);
    if(geminiError.status===429)throw Object.assign(Error("Gemini's verified-free quota is exhausted. Other providers will remain available; Gemini is paused until its Retry-After window or quota reset is confirmed. "+workerDetail),{status:503});
    throw Error("No verified-free AI fallback is currently available. Gemini fallback reason: "+geminiDetail+". "+workerDetail+" No paid provider was used.");
   }
  }
- if(!geminiIsPaused&&geminiConfigured&&!geminiSlot)workersError=workersError||Error("This account has used its daily free Gemini allowance.");
+ if(!geminiIsPaused&&geminiConfigured&&!geminiSlot)workersError=workersError||Error("Gemini is not currently eligible for this request.");
  if(!geminiConfigured)workersError=workersError||Error("Gemini is not configured with confirmed free-tier access.");
  const workersDetail=workersPaused?"Cloudflare Workers AI is paused until the next UTC reset.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
  throw Object.assign(Error("All currently eligible free AI providers are unavailable for this account. The provider free quotas or rate limits are exhausted. "+workersDetail),{status:429,paused:true});
