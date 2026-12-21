@@ -180,7 +180,8 @@ async function firebaseUser(request,env){
   response=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(apiKey),{
    method:"POST",
    headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({idToken:token})
+   body:JSON.stringify({idToken:token}),
+   signal:AbortSignal.timeout(8000)
   });
  }catch(e){throw new Error("TOKEN_VERIFY_UNAVAILABLE");}
  if(response.status===400||response.status===401)throw new Error("INVALID_TOKEN");
@@ -355,6 +356,25 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
+  // Keep the core dashboard identity request independent of unrelated D1 migrations.
+  if(route==="me"&&request.method==="GET"){
+   await ensureUserCompatibilitySchema(db);
+   await db.prepare("CREATE TABLE IF NOT EXISTS primary_admins (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,email TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE TABLE IF NOT EXISTS staff_role_assignments (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL,permissions_json TEXT NOT NULL DEFAULT '[]',status TEXT NOT NULL DEFAULT 'ACTIVE',created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
+   const user=await db.prepare("SELECT id,email,display_name,role,status,created_at FROM users WHERE id=?").bind(identity.id).first();
+   if(!user)return json({error:"Account profile could not be created. Please contact support."},403);
+   if(user.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
+   if(!identity.emailVerified)return json({error:"Please verify your email address before accessing Air Snatcher. Check your inbox for the verification link.",code:"EMAIL_VERIFICATION_REQUIRED"},403);
+   if(identity.email&&identity.email!==user.email)await db.prepare("UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(identity.email,user.id).run();
+   const ownerEmails=[env.SUPER_ADMIN_EMAIL,env.OWNER_EMAIL,"cursedrops@gmail.com"].map(v=>String(v||"").trim().toLowerCase()).filter(Boolean);
+   if(ownerEmails.includes(String(identity.email||"").trim().toLowerCase()))await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id,identity.email).run();
+   const [owner,staff]=await Promise.all([
+    db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first(),
+    db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first()
+   ]);
+   return json({user:{...user,is_owner:!!owner,is_primary_super_admin:!!owner,staff_role:staff?.role||null,staff_status:staff?.status||null,staff_permissions:staff?.status==="ACTIVE"?JSON.parse(staff.permissions_json||"[]"):[]}});
+  }
   await ensureUserCompatibilitySchema(db);
   try{await db.prepare("ALTER TABLE users ADD COLUMN plan_expires_at TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
   await ensureUsageProtectionSchema(db);
