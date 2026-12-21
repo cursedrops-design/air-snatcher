@@ -42,6 +42,7 @@ jobs:
           node --check 'functions/api/[[route]].js'
           node -e "const fs=require('node:fs');const routes=JSON.parse(fs.readFileSync('_routes.json','utf8'));if(routes.version!==1||!routes.include.includes('/api/*')||routes.exclude.length)throw new Error('Pages API routes must include /api/* without exclusions');const entry=fs.readFileSync('functions/api/[[route]].js','utf8');if(!entry.includes('onRequest'))throw new Error('Single API catch-all must export onRequest');for(const p of ['functions/api/primary-admin/[[route]].js','functions/api/admin/[[route]].js'])if(fs.existsSync(p))throw new Error('Nested API route shadowing file must not be present: '+p);console.log('Pages API routing configuration passed.');"
           node --check 'functions/_shared/api-router.js'
+          node --check 'functions/api/ai-assistant/[[route]].js'
           node --check 'functions/api/user/[[route]].js'
           node --check 'functions/api/social-auth/[[route]].js'
           node --check 'functions/api/social-verification/[[route]].js'
