@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 const backend=readFileSync("functions/_shared/api-router.js","utf8");
 const rootRoutes=readFileSync("functions/api/[[route]].js","utf8");
+const primaryAdminRoutes=readFileSync("functions/api/primary-admin/[[route]].js","utf8");
+const legacyAdminRoutes=readFileSync("functions/api/admin/[[route]].js","utf8");
 const admin=readFileSync("primary-admin.html","utf8");
 const dashboard=readFileSync("dashboard.html","utf8");
 const login=readFileSync("login.html","utf8");
@@ -14,6 +16,8 @@ const allowlist=backend.slice(backend.indexOf('if(!["me"'),backend.indexOf("try{
 assert.match(backend,/export async function onRequest\(context\)/,"Shared Pages API catch-all must export onRequest for every HTTP method");
 assert.match(backend,/export const onRequestGet = dispatchApiRequest[\s\S]*?export const onRequestOptions = dispatchApiRequest/,"Shared API router must explicitly dispatch GET, POST, PUT, PATCH, DELETE, OPTIONS and HEAD");
 assert.match(rootRoutes,/export \{ onRequest, onRequestGet, onRequestPost, onRequestPut, onRequestPatch, onRequestDelete, onRequestOptions, onRequestHead \} from "\.\.\/_shared\/api-router\.js"/,"Root Pages route must re-export all HTTP methods from the shared implementation");
+assert.match(primaryAdminRoutes,/export \{ onRequest, onRequestGet, onRequestPost, onRequestPut, onRequestPatch, onRequestDelete, onRequestOptions, onRequestHead \} from "\.\.\/\.\.\/_shared\/api-router\.js"/,"Nested Primary Admin Pages route must explicitly dispatch every HTTP method to the shared router");
+assert.match(legacyAdminRoutes,/export \{ onRequest, onRequestGet, onRequestPost, onRequestPut, onRequestPatch, onRequestDelete, onRequestOptions, onRequestHead \} from "\.\.\/\.\.\/_shared\/api-router\.js"/,"Legacy Owner admin Pages route must explicitly dispatch every HTTP method to the shared router");
 assert.match(userRoutes,/export \{ onRequest, onRequestGet, onRequestPost, onRequestPut, onRequestPatch, onRequestDelete, onRequestOptions, onRequestHead \}/,"User API route must continue to export all supported HTTP methods");
 const pagesRoutes=JSON.parse(readFileSync("_routes.json","utf8"));
 assert.equal(pagesRoutes.version,1,"Pages routing configuration must use schema version 1");
