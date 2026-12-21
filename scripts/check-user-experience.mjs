@@ -56,7 +56,7 @@ if(dashboard.includes('api("/api/social-auth/status")')||dashboard.includes('api
 if(!apiSource.includes('if(route==="me"&&request.method==="GET"){\n   await ensureUserCompatibilitySchema(db);'))failures.push("API -> /api/me must use the isolated fast identity bootstrap");
 if(!apiSource.includes('signal:AbortSignal.timeout(8000)'))failures.push("API -> Firebase ID-token verification must have a bounded network timeout");
 if(!apiSource.includes('"rewards/wallet"].includes(route)'))failures.push("API -> authenticated rewards wallet route must be allowlisted");
-if(!apiSource.includes('if(route==="rewards/wallet"&&request.method==="GET")'))failures.push("API -> real D1 wallet balance endpoint must be implemented");
+if(!apiSource.includes('if(route==="rewards/wallet"&&request.method==="GET"){\n   await ensureUserCompatibilitySchema(db);'))failures.push("API -> real D1 wallet balance endpoint must use the isolated fast bootstrap");
 
 if(failures.length){
   console.error("AIR SNATCHER local navigation/assets audit failed:");
