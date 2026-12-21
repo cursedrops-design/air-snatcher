@@ -34,7 +34,7 @@
   }
   const finalState=stateFor(theme);
   window.__AS_SEASONAL_THEME__=finalState;
-  window.dispatchEvent(new CustomEvent("as-seasonal-theme-change",{detail:finalState}));
+  if(typeof window.dispatchEvent==="function"&&typeof CustomEvent==="function")window.dispatchEvent(new CustomEvent("as-seasonal-theme-change",{detail:finalState}));
   if(window.AirSnatcherSeasonalDecorations)window.AirSnatcherSeasonalDecorations.apply(finalState);
  };
  const apply=async()=>{
