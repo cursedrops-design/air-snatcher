@@ -10,8 +10,8 @@ const allowlist=backend.slice(backend.indexOf('if(!["me"'),backend.indexOf("try{
 assert.ok(allowlist.includes('"primary-admin/payment-settings"'),"Payment settings route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"primary-admin/manual-coins"'),"Primary Admin manual coin route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"membership-payment-settings"'),"User membership payment settings GET route must be in the Pages API allowlist");
-assert.match(backend,/OWNER_PREVIEW_READ_ONLY[\s\S]*?Primary Owner preview is read-only in the User workspace/,"Owner preview must explain why User write actions are blocked");
-assert.match(backend,/STANDARD_USER_REQUIRED[\s\S]*?This action requires a standard User account/,"Non-owner management roles must receive a clear standard-user requirement");
+assert.match(backend,/Primary Owner preview is read-only in the User workspace[\s\S]*?OWNER_PREVIEW_READ_ONLY/,"Owner preview must explain why User write actions are blocked");
+assert.match(backend,/This action requires a standard User account[\s\S]*?STANDARD_USER_REQUIRED/,"Non-owner management roles must receive a clear standard-user requirement");
 assert.match(backend,/if\(route==="admin\/manual-coins"\|\|route==="primary-admin\/manual-coins"\)/,"Manual coin route must support the Primary Admin endpoint");
 assert.match(backend,/if\(route==="primary-admin\/payment-settings"\)[\s\S]*?if\(request\.method==="GET"\)[\s\S]*?if\(request\.method==="PUT"\)/,"Payment settings must support authenticated fetch and save");
 assert.match(backend,/if\(route==="primary-admin\/plans"&&request\.method==="GET"\)\{\s*await ensureVipMembershipSchema\(db\)/,"Plan fetch must initialize persisted default limits before reading");
