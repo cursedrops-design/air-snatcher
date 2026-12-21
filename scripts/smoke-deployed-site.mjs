@@ -56,6 +56,25 @@ for(const path of [
  const body=await response.json().catch(()=>({}));
  if(!body.error)throw new Error(path+" returned HTTP 401 without a safe authentication error.");
 }
+const ownerToken=String(process.env.SMOKE_OWNER_TOKEN||"").trim();
+if(ownerToken){
+ for(const path of [
+  "/api/primary-admin/request-inbox","/api/primary-admin/campaign-analytics","/api/primary-admin/campaign-report?from=2026-01-01&to=2026-12-31",
+  "/api/primary-admin/team","/api/primary-admin/usage","/api/primary-admin/support-tickets","/api/primary-admin/audit",
+  "/api/primary-admin/scheduled-posts","/api/primary-admin/campaign-reports","/api/primary-admin/post-approvals",
+  "/api/primary-admin/campaigns","/api/primary-admin/account-closure-requests","/api/primary-admin/plans",
+  "/api/primary-admin/announcements","/api/primary-admin/users","/api/primary-admin/membership-enquiries",
+  "/api/primary-admin/payment-settings","/api/admin/theme-schedule"
+ ]){
+  const response=await fetch(base+path,{method:"GET",headers:{Authorization:"Bearer "+ownerToken},cache:"no-store",signal:AbortSignal.timeout(10000)});
+  const body=await response.text();
+  if(!response.ok)throw new Error("Authenticated Primary Owner GET "+path+" returned HTTP "+response.status+": "+body.slice(0,240));
+  try{JSON.parse(body)}catch{throw new Error("Authenticated Primary Owner GET "+path+" did not return valid JSON.")}
+ }
+ console.log("Authenticated Primary Owner GET routes passed.");
+}else{
+ console.log("Authenticated Primary Owner GET checks skipped: SMOKE_OWNER_TOKEN is not configured.");
+}
 for(const key of ["apiKey","authDomain","projectId","appId"]){
  if(!config.firebase?.[key])throw new Error("Production Firebase configuration is missing "+key+".");
 }
