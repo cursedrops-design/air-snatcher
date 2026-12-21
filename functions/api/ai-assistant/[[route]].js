@@ -74,7 +74,7 @@ async function gemini(env,system,messages,maxTokens=700){
 async function geminiClassify(env,system,messages){
  if(!env.GEMINI_API_KEY)throw Error("Gemini API key is missing. Add GEMINI_API_KEY in Cloudflare Pages Settings and trigger a fresh deployment.");
  if(env.GEMINI_FREE_TIER_CONFIRMED!=="true")throw Error("Gemini free-tier protection is not confirmed. Set GEMINI_FREE_TIER_CONFIRMED=true only after verifying the free tier.");
- const rules="Return JSON only. Detect English, Hinglish, Hindi, typos and phonetic spellings. Choose image for image/photo/picture/thumbnail/banner/poster generation; choose campaign_pack for complete campaign packs; otherwise text. Write genuinely topic-specific copy: identify the actual subject, use concrete relevant details, explain why it matters, and avoid generic attention/opportunity/engagement boilerplate, invented facts, filler hooks or reusable templates. Preserve uncertainty when a real-world claim cannot be verified. Always create image_prompt from the exact user subject, even for text/social-post intent. Image prompts must be realistic, high-quality editorial or documentary photography that faithfully depicts the actual subject and context, with natural lighting, believable proportions, accurate recognizable details, realistic textures and a restrained natural color palette. Do not force brand colors, emerald green, champagne gold, abstract shapes, surrealism, illustration or unrelated objects unless the user explicitly requests them. For image/campaign_pack return exactly 3 DISTINCT subject-relevant visual concepts; vary camera angle/composition/storytelling only when appropriate to the topic, and do not default to chase scenes or generic thumbnail tropes. Each prompt is detailed English, professional, 16:9 and must include 'no text, no letters, no watermark, no logos'. Never ask the image model to draw text. Each hook_text is uppercase, short 2-4 words. reply_text uses the user's language/script. image_options must contain exactly 3 objects with title, style, prompt, hook_text; text intent uses an empty array."
+ const rules="Return JSON only. Detect English, Hinglish, Hindi, typos and phonetic spellings. Choose image for image/photo/picture/thumbnail/banner/poster generation; choose campaign_pack for complete campaign packs; otherwise text. Write genuinely topic-specific copy: identify the actual subject, use concrete relevant details, explain why it matters, and avoid generic attention/opportunity/engagement boilerplate, invented facts, filler hooks or reusable templates. Preserve uncertainty when a real-world claim cannot be verified. Always create image_prompt from the exact user subject, even for text/social-post intent. Image options must align directly with the core subject, action, setting and emotional mood of the generated reply_text caption; do not create a visually exciting but unrelated scene. If a request names a copyrighted movie, franchise, character or celebrity, transform it into original generic visual ingredients and do not copy signature costumes, logos, props, exact scenes or actor likenesses. Image prompts must be realistic, high-quality editorial or documentary photography that faithfully depicts the actual subject and context, with natural lighting, believable proportions, accurate recognizable details, realistic textures and a restrained natural color palette. Do not force brand colors, emerald green, champagne gold, abstract shapes, surrealism, illustration or unrelated objects unless the user explicitly requests them. For image/campaign_pack return exactly 3 DISTINCT subject-relevant visual concepts; vary camera angle/composition/storytelling only when appropriate to the topic, and do not default to chase scenes or generic thumbnail tropes. Each prompt is detailed English, professional, 16:9 and must include 'no text, no letters, no watermark, no logos'. Never ask the image model to draw text. Each hook_text is uppercase, short 2-4 words. reply_text uses the user's language/script. image_options must contain exactly 3 objects with title, style, prompt, hook_text; text intent uses an empty array."
  const schema={type:"OBJECT",properties:{intent:{type:"STRING",enum:["text","image","campaign_pack"]},reply_text:{type:"STRING"},image_prompt:{type:"STRING"},image_options:{type:"ARRAY",items:{type:"OBJECT",properties:{title:{type:"STRING"},style:{type:"STRING"},prompt:{type:"STRING"},hook_text:{type:"STRING"}},required:["title","style","prompt","hook_text"]}}},required:["intent","reply_text","image_prompt","image_options"]};
  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:1800,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(30000)});
  const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data?.error?.message||"Gemini classifier unavailable"),{status:response.status});
@@ -99,11 +99,11 @@ async function reserveWorkers(db,day,kind){
  const result=await db.prepare("UPDATE ai_assistant_daily_usage SET neurons=neurons+?,updated_at=CURRENT_TIMESTAMP WHERE day_utc=? AND neurons+?<=?").bind(cost,day,cost,DAILY_NEURON_STOP).run();
  if(!(result.meta?.changes>0))throw Error("Cloudflare Workers AI daily free-neuron safety cap reached. No further Workers AI calls will be made today.");
 }
-async function workersText(env,db,day,system,messages){
+async function workersText(env,db,day,system,messages,maxTokens=900){
  if(!freeWorkersEnabled(env))throw Error("WORKERS_FREE_NOT_CONFIRMED");
  await reserveWorkers(db,day,"text");
  const modelMessages=[{role:"system",content:system},...messages.map(m=>({role:m.role,content:m.content}))];
- const result=await env.AI.run(WORKERS_TEXT_MODEL,{messages:modelMessages,max_tokens:900,temperature:.65,top_p:.9});
+ const result=await env.AI.run(WORKERS_TEXT_MODEL,{messages:modelMessages,max_tokens:maxTokens,temperature:.65,top_p:.9});
  const answer=extractText(result).trim();if(!answer)throw Error("Cloudflare Workers AI returned an empty response");return answer;
 }
 async function assistantReply(env,db,day,userId,system,messages,mode){
@@ -146,6 +146,48 @@ async function assistantReply(env,db,day,userId,system,messages,mode){
  if(!geminiConfigured)workersError=workersError||Error("Gemini is not configured with confirmed free-tier access.");
  const workersDetail=workersPaused?"Cloudflare Workers AI is paused until the next UTC reset.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
  throw Object.assign(Error("All currently eligible free AI providers are unavailable for this account. The daily per-provider limits or provider quotas are exhausted. AI will automatically retry after the confirmed UTC reset. "+workersDetail),{status:429,paused:true});
+}
+function parseVisualOptions(raw,topic){
+ const cleaned=String(raw||"").replace(/^```(?:json)?/i,"").replace(/```$/,"").trim();
+ let parsed;try{parsed=JSON.parse(cleaned)}catch{throw Error("The visual prompt assistant returned invalid JSON.");}
+ const items=Array.isArray(parsed)?parsed:parsed.image_options;
+ if(!Array.isArray(items)||items.length!==3)throw Error("The visual prompt assistant must return exactly three concepts.");
+ return items.map((item,index)=>{
+  const prompt=safeString(item?.prompt,1800).trim();
+  if(prompt.length<60)throw Error("Visual concept "+(index+1)+" is too short.");
+  return{
+   title:safeString(item.title||"Visual "+(index+1),80),
+   style:safeString(item.style||"Topic-matched cinematic visual",100),
+   hook_text:safeString(item.hook_text||"",32).toUpperCase(),
+   prompt:prompt+", high-detail professional visual, platform-appropriate composition, no text, no letters, no watermark, no logos, no brand marks, no celebrity likeness"
+  };
+ });
+}
+async function expandVisualOptions(env,db,day,userId,topic,caption,platform){
+ const system="You are AIR SNATCHER's visual art director. Convert the user's topic into three rich, concrete, copyright-safe image-generation prompts. Do not pass through movie/franchise/character/celebrity names or request an actor's likeness. If the topic references a copyrighted film or character, translate only its broad genre, mood, setting, and action into original generic visual elements; do not reproduce costumes, logos, signature props, named characters, or exact scenes. Caption alignment is mandatory: identify the caption's central subject, action, setting and emotional mood, and make every image prompt visibly depict that same idea. Never invent a different scene just to make it exciting. Each prompt must describe the main subject, action, environment, lighting, camera/composition, atmosphere and realistic details in clear English. Make three genuinely distinct but on-topic compositions. No text in the image; hook_text is separate overlay copy. Return JSON only in this exact shape: {\\"image_options\\":[{\\"title\\":string,\\"style\\":string,\\"prompt\\":string,\\"hook_text\\":string},{...},{...}]}.";
+ const userMessage="USER TOPIC / REQUEST:\\n"+String(topic||"").slice(0,2200)+"\\n\\nGENERATED POST CAPTION (the visual must illustrate this exact subject and action):\\n"+String(caption||"").slice(0,2600)+"\\n\\nSELECTED PLATFORM: "+String(platform||"general social").slice(0,80)+"\\nCreate three 16:9 concepts unless the platform is a vertical story/reel format; then use 9:16 framing. Return only the required JSON.";
+ const messages=[{role:"user",content:userMessage}],reset=resetUTC();
+ const workerPause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='workers'").bind(day).first();
+ if(freeWorkersEnabled(env)&&!(workerPause&&Date.parse(workerPause.paused_until)>Date.now())&&await reserveUserProvider(db,day,userId,"workers")){
+  try{
+   const raw=await workersText(env,db,day,system,messages,1250);
+   return parseVisualOptions(raw,topic);
+  }catch(error){
+   if(error?.status===429||/daily free-neuron safety cap reached/i.test(String(error?.message||""))){
+    await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,reset,String(error.message||"Workers AI free quota exhausted").slice(0,300)).run();
+   }
+  }
+ }
+ const geminiPause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='gemini'").bind(day).first();
+ if(env.GEMINI_API_KEY&&env.GEMINI_FREE_TIER_CONFIRMED==="true"&&!(geminiPause&&Date.parse(geminiPause.paused_until)>Date.now())&&await reserveUserProvider(db,day,userId,"gemini")){
+  try{
+   const result=await gemini(env,system,messages,1500);
+   return parseVisualOptions(result.answer,topic);
+  }catch(error){
+   if(error?.status===429)await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'gemini',?,?)").bind(day,reset,String(error.message||"Gemini free quota exhausted").slice(0,300)).run();
+  }
+ }
+ throw Error("A verified-free AI provider could not expand the image prompt. Image generation was safely skipped rather than sending a generic or caption-mismatched prompt.");
 }
 async function transcribe(env,db,day,audio){
  if(!freeWorkersEnabled(env))throw Error("Voice transcription is disabled until Cloudflare Workers AI Free Plan is explicitly confirmed.");
@@ -203,13 +245,12 @@ export async function onRequest({request,env}){
    const latest=messages.at(-1).content;
    const intent=result.intent||fallbackImageIntent(latest,mode);
    if(intent==="image"||intent==="campaign_pack"||wantsImage(latest,mode)){
-    const options=Array.isArray(result.image_options)&&result.image_options.length===3?result.image_options:[
-     {title:"Option 1",style:"Dramatic Mystery / Suspense Close-Up",prompt:"Cinematic mystery close-up based on: "+latest+". Vivid bright high-contrast dramatic lighting, expressive focal subject, 16:9, no text, no letters, no watermark, no logos.",hook_text:"NEVER CAUGHT!"},
-     {title:"Option 2",style:"High-Action / Chase",prompt:"High-action chase composition based on: "+latest+". Dynamic motion, split-screen contrast, vibrant colours, sharp subject separation, 16:9, no text, no letters, no watermark, no logos.",hook_text:"THE BIG CHASE"},
-     {title:"Option 3",style:"Bold Storyteller / Curiosity Hook",prompt:"Bold storyteller curiosity visual based on: "+latest+". Bright cinematic lighting, dramatic storytelling composition, vibrant colours, 16:9, no text, no letters, no watermark, no logos.",hook_text:"WHAT HAPPENED?"}
-    ];
-    try{images=await generateFreeImages(env,db,day,options);imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";}
-    catch(error){imageError=error.message;}
+    try{
+     const caption=String(result.reply||"").trim();
+     const options=await expandVisualOptions(env,db,day,who.id,latest,caption,platform);
+     images=await generateFreeImages(env,db,day,options);
+     imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";
+    }catch(error){imageError=error.message;}
    }
    const cleanReply=isPublishPost?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(isPublishPost&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);return json({reply:cleanReply,engine:result.engine,intent,image_prompt:result.image_prompt||undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{daily_requests_remaining:Math.max(0,(USER_PROVIDER_DAILY_REQUEST_CAP*2)-Number(personal?.requests||0)-1),reset_at:reset}});
   }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
