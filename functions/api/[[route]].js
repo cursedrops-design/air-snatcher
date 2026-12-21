@@ -300,6 +300,27 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   let channels=[];try{channels=JSON.parse(campaign.channels_json||"[]")}catch{}
   return json({campaign:{id:campaign.id,name:campaign.name,objective:campaign.objective,post_url:campaign.post_url,tier:campaign.tier||"FREE",channels,status:campaign.status,start_date:campaign.start_date,end_date:campaign.end_date,created_at:campaign.created_at}});
  }
+ if(request.method==="GET"&&route==="active-theme"){
+  if(!env.AIR_SNATCHER_DB)return json({festival:"default",styleId:null,enabled:false,themeKey:null});
+  const db=env.AIR_SNATCHER_DB;
+  await db.prepare("CREATE TABLE IF NOT EXISTS site_theme_schedules (id TEXT PRIMARY KEY,festival TEXT NOT NULL,style_id INTEGER NOT NULL CHECK(style_id BETWEEN 1 AND 10),enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),start_date TEXT NOT NULL,end_date TEXT NOT NULL,updated_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_site_theme_schedules_active_dates ON site_theme_schedules(enabled,start_date,end_date)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS platform_theme_settings (id INTEGER PRIMARY KEY CHECK(id=1),active_theme_key TEXT NOT NULL DEFAULT 'AUTO',updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("INSERT OR IGNORE INTO platform_theme_settings(id,active_theme_key) VALUES (1,'AUTO')").run();
+  const setting=await db.prepare("SELECT active_theme_key FROM platform_theme_settings WHERE id=1").first();
+  const override=String(setting?.active_theme_key||"AUTO");
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const today=parts.find(x=>x.type==="year").value+"-"+parts.find(x=>x.type==="month").value+"-"+parts.find(x=>x.type==="day").value;
+  let active=null;
+  if(override!=="AUTO"&&override!=="LUXURY_SILVER"){
+   const m=override.match(/^([A-Z_]+)_(0[1-9]|10)$/);if(m)active={festival:m[1],style_id:Number(m[2]),enabled:1};
+  }else if(override==="AUTO"){
+   active=await db.prepare("SELECT festival,style_id,enabled FROM site_theme_schedules WHERE enabled=1 AND start_date<=? AND end_date>=? ORDER BY start_date DESC,created_at DESC LIMIT 1").bind(today,today).first();
+  }
+  if(!active)return json({festival:"default",styleId:null,enabled:false,themeKey:null,today});
+  const festival=String(active.festival||"").toUpperCase(),styleId=Number(active.style_id)||1;
+  return json({festival,styleId,enabled:Number(active.enabled)===1,themeKey:festival+"_"+String(styleId).padStart(2,"0"),today});
+ }
  if(request.method==="GET"&&route==="seasonal-theme"){
  if(!env.AIR_SNATCHER_DB)return json({error:"Theme settings are temporarily unavailable."},503);
  const db=env.AIR_SNATCHER_DB;
@@ -313,7 +334,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  return json({schedules:schedules.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
  
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","membership-enquiries"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -565,10 +586,53 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    }
    return json({error:"Method not allowed."},405);
   }
-  if(route.startsWith("primary-admin/")){
+  if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"){
    const ownerAccess=configuredPrimaryOwner?{user_id:user.id}:await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
    const staffAccess=ownerAccess?null:await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
+   if(route==="admin/theme-schedule"){
+    if(!ownerAccess)return json({error:"Only the authenticated Primary Super Admin can manage User Panel theme schedules."},403);
+    await db.prepare("CREATE TABLE IF NOT EXISTS site_theme_schedules (id TEXT PRIMARY KEY,festival TEXT NOT NULL,style_id INTEGER NOT NULL CHECK(style_id BETWEEN 1 AND 10),enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),start_date TEXT NOT NULL,end_date TEXT NOT NULL,updated_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_site_theme_schedules_active_dates ON site_theme_schedules(enabled,start_date,end_date)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_theme_settings (id INTEGER PRIMARY KEY CHECK(id=1),active_theme_key TEXT NOT NULL DEFAULT 'AUTO',updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("INSERT OR IGNORE INTO platform_theme_settings(id,active_theme_key) VALUES (1,'AUTO')").run();
+    // One-time-safe compatibility copy from the earlier seasonal schedule table.
+    try{await db.prepare("INSERT OR IGNORE INTO site_theme_schedules(id,festival,style_id,enabled,start_date,end_date,updated_by,created_at) SELECT id,CASE theme_key WHEN 'SANTA' THEN 'CHRISTMAS' WHEN 'KITE' THEN 'KITE_FESTIVAL' ELSE substr(theme_key,1,length(theme_key)-3) END,CASE WHEN theme_key IN ('SANTA','KITE','HOLI','DIWALI','EID','NEW_YEAR') THEN 1 ELSE CAST(substr(theme_key,-2) AS INTEGER) END,enabled,start_date,end_date,updated_by,created_at FROM platform_seasonal_theme_schedules").run()}catch(e){if(!/no such table/i.test(e.message||""))throw e;}
+    if(request.method==="GET"){
+     const [rows,setting]=await Promise.all([db.prepare("SELECT id,festival,style_id,enabled,start_date,end_date,updated_at FROM site_theme_schedules ORDER BY start_date,created_at").all(),db.prepare("SELECT active_theme_key,updated_at FROM platform_theme_settings WHERE id=1").first()]);
+     const schedules=(rows.results||[]).map(x=>({...x,theme_key:String(x.festival).toUpperCase()+"_"+String(x.style_id).padStart(2,"0")}));
+     return json({schedules,active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
+    }
+    if(request.method==="POST"){
+     const b=await request.json().catch(()=>null);if(!b||typeof b!=="object"||!Array.isArray(b.schedules))return json({error:"Send a seasonal schedule list."},400);
+     if(b.schedules.length>24)return json({error:"A maximum of 24 seasonal schedules is allowed."},400);
+     const families=["CHRISTMAS","KITE_FESTIVAL","HOLI","DIWALI","EID","NEW_YEAR","NAVRATRI","GANESH","ONAM","PONGAL","RAKSHA_BANDHAN","VALENTINE"];
+     const allowed=new Set(families.flatMap(f=>Array.from({length:10},(_,i)=>f+"_"+String(i+1).padStart(2,"0"))));
+     const activeThemeKey=String(b.active_theme_key||"AUTO");
+     if(activeThemeKey!=="AUTO"&&activeThemeKey!=="LUXURY_SILVER"&&!allowed.has(activeThemeKey))return json({error:"Choose a supported User Panel theme."},400);
+     const validDate=v=>typeof v==="string"&&v.length===10&&v[4]==="-"&&v[7]==="-"&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+     const rows=[];
+     for(const item of b.schedules){
+      if(!item||typeof item!=="object")return json({error:"Each schedule must be a valid object."},400);
+      let key=String(item.theme_key||"").toUpperCase(),festival=String(item.festival||"").toUpperCase(),styleId=Number(item.style_id??item.styleId??0);
+      if(key){const m=key.match(/^([A-Z_]+)_(0[1-9]|10)$/);if(!m)return json({error:"Choose a supported festival and style."},400);festival=m[1];styleId=Number(m[2]);}
+      const start=String(item.start_date||""),end=String(item.end_date||""),enabled=item.enabled!==false&&Number(item.enabled)!==0;
+      if(!families.includes(festival)||!Number.isInteger(styleId)||styleId<1||styleId>10)return json({error:"Choose a supported festival style (01–10)."},400);
+      if(!validDate(start)||!validDate(end)||end<start)return json({error:"Every schedule needs valid start and end dates; end date cannot be earlier than start date."},400);
+      rows.push({festival,styleId,start,end,enabled});
+     }
+     const active=rows.filter(x=>x.enabled).sort((x,y)=>x.start.localeCompare(y.start));
+     for(let i=1;i<active.length;i++)if(active[i].start<=active[i-1].end)return json({error:"Enabled festival schedules cannot overlap. Adjust the dates so each festival has its own period."},409);
+     const statements=[db.prepare("DELETE FROM site_theme_schedules"),db.prepare("UPDATE platform_theme_settings SET active_theme_key=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").bind(activeThemeKey,user.id)];
+     for(const row of rows)statements.push(db.prepare("INSERT INTO site_theme_schedules(id,festival,style_id,enabled,start_date,end_date,updated_by) VALUES(?,?,?,?,?,?,?)").bind(crypto.randomUUID(),row.festival,row.styleId,row.enabled?1:0,row.start,row.end,user.id));
+     statements.push(db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"USER_THEME_SCHEDULE_UPDATED","PLATFORM_SETTING","site_theme_schedules",JSON.stringify({active_theme_key:activeThemeKey,schedule_count:rows.length,enabled_count:active.length,festivals:rows.map(x=>x.festival+"_"+String(x.styleId).padStart(2,"0"))})));
+     await db.batch(statements);
+     const saved=await db.prepare("SELECT id,festival,style_id,enabled,start_date,end_date,updated_at FROM site_theme_schedules ORDER BY start_date,created_at").all();
+     return json({success:true,schedules:(saved.results||[]).map(x=>({...x,theme_key:x.festival+"_"+String(x.style_id).padStart(2,"0")})),active_theme_key:activeThemeKey,updated_at:new Date().toISOString()});
+    }
+    return json({error:"Method not allowed."},405);
+   }
+
    if(route==="primary-admin/request-inbox"){
     const staffCanView=staffAccess?.status==="ACTIVE"&&staffPermissions.includes("requests.view");
     if(!ownerAccess&&!staffCanView)return json({error:"Request inbox permission is required."},403);
