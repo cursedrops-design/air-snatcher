@@ -592,10 +592,46 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    }
    return json({error:"Method not allowed."},405);
   }
-  if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"){
+  if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){
    const ownerAccess=configuredPrimaryOwner?{user_id:user.id}:await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
    const staffAccess=ownerAccess?null:await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
+   if(route==="admin/manual-coins"){
+    if(!ownerAccess)return json({error:"Manual coin adjustments are reserved for the authenticated Primary Super Admin."},403);
+    if(request.method!=="POST")return json({error:"Method not allowed."},405);
+    await db.prepare("CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS coin_transactions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,transaction_type TEXT NOT NULL,amount INTEGER NOT NULL,balance_after INTEGER NOT NULL,reference_id TEXT,description TEXT NOT NULL DEFAULT '',metadata_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS admin_coin_adjustments (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),admin_id TEXT NOT NULL REFERENCES users(id),admin_email TEXT NOT NULL,action TEXT NOT NULL CHECK(action IN ('ADD','REMOVE')),amount INTEGER NOT NULL CHECK(amount>0),balance_before INTEGER NOT NULL,balance_after INTEGER NOT NULL,reason TEXT NOT NULL,coin_transaction_id TEXT NOT NULL UNIQUE REFERENCES coin_transactions(id),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TRIGGER IF NOT EXISTS trg_admin_coin_adjustments_no_update BEFORE UPDATE ON admin_coin_adjustments BEGIN SELECT RAISE(ABORT,'Admin coin adjustment ledger is immutable'); END").run();
+    await db.prepare("CREATE TRIGGER IF NOT EXISTS trg_admin_coin_adjustments_no_delete BEFORE DELETE ON admin_coin_adjustments BEGIN SELECT RAISE(ABORT,'Admin coin adjustment ledger is immutable'); END").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+    const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"Send a valid coin adjustment request."},400);
+    const lookup=String(body.user_id_or_email||"").trim().slice(0,160);if(!lookup)return json({error:"Enter a User ID or email address."},400);
+    const target=await db.prepare("SELECT u.id,u.email,u.display_name,u.role,u.status FROM users u WHERE u.id=? OR lower(u.email)=? LIMIT 1").bind(lookup,lookup.toLowerCase()).first();
+    if(!target||target.role!=="USER")return json({error:"A standard User account could not be found for that ID or email."},404);
+    const staffOrOwner=await db.prepare("SELECT (EXISTS(SELECT 1 FROM primary_admins WHERE user_id=?) OR EXISTS(SELECT 1 FROM staff_role_assignments WHERE user_id=?)) AS privileged").bind(target.id,target.id).first();
+    if(Number(staffOrOwner?.privileged||0))return json({error:"Coin adjustments can only target standard User accounts."},403);
+    await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id,balance,held_balance,total_earned,total_spent) VALUES (?,0,0,0,0)").bind(target.id).run();
+    const wallet=await db.prepare("SELECT balance,held_balance,total_earned,total_spent,updated_at FROM coin_wallets WHERE user_id=?").bind(target.id).first();
+    if(body.action==="lookup")return json({success:true,user:{id:target.id,email:target.email,display_name:target.display_name,status:target.status},wallet:wallet||{balance:0,held_balance:0,total_earned:0,total_spent:0}});
+    if(body.action!=="apply")return json({error:"Choose Lookup or Apply Coin Update."},400);
+    const action=String(body.coin_action||"").toUpperCase(),amount=Number(body.amount),reason=String(body.reason||"").trim().slice(0,300);
+    if(!["ADD","REMOVE"].includes(action)||!Number.isSafeInteger(amount)||amount<1||amount>10000000||reason.length<5)return json({error:"Choose Add or Remove, enter a whole coin amount from 1 to 10,000,000 and a reason of at least 5 characters."},400);
+    const before=Number(wallet?.balance||0),delta=action==="ADD"?amount:-amount,after=before+delta;
+    if(action==="REMOVE"&&amount>before)return json({error:"Insufficient user balance. Available balance: "+before+" AIR Coins."},409);
+    const adjustmentId=crypto.randomUUID(),transactionId=crypto.randomUUID(),announcementId=crypto.randomUUID(),notificationId=crypto.randomUUID(),adminEmail=String(identity.email||user.email||"").trim().toLowerCase(),title=action==="ADD"?"AIR Coins credited by Primary Admin":"AIR Coins deducted by Primary Admin",message=(action==="ADD"?"+":"−")+amount+" AIR Coins were "+(action==="ADD"?"credited":"deducted")+" by the Primary Admin. Reason: "+reason+" New available balance: "+after+".";
+    const batch=await db.batch([
+     db.prepare("UPDATE coin_wallets SET balance=balance+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND balance=? AND balance+?>=0").bind(delta,target.id,before,delta),
+     db.prepare("INSERT INTO coin_transactions(id,user_id,transaction_type,amount,balance_after,reference_id,description,metadata_json) SELECT ?,?,'ADMIN_ADJUSTMENT',?,?,?,?,? WHERE changes()=1").bind(transactionId,target.id,delta,after,"admin-adjustment:"+adjustmentId,"Admin "+(action==="ADD"?"coin credit":"coin debit")+" · "+reason,JSON.stringify({balance_before:before,balance_after:after,reason,admin_email:adminEmail,admin_id:user.id,action,amount})),
+     db.prepare("INSERT INTO admin_coin_adjustments(id,user_id,admin_id,admin_email,action,amount,balance_before,balance_after,reason,coin_transaction_id) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM coin_transactions WHERE id=?)").bind(adjustmentId,target.id,user.id,adminEmail,action,amount,before,after,reason,transactionId,transactionId),
+     db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) SELECT ?,?,'OWNER_WALLET_BALANCE_ADJUSTED','USER_WALLET',?,?,? WHERE EXISTS(SELECT 1 FROM coin_transactions WHERE id=?)").bind(crypto.randomUUID(),user.id,target.id,JSON.stringify({user_id:target.id,admin_email:adminEmail,action,amount,balance_before:before,balance_after:after,reason,transaction_id:transactionId}),transactionId),
+     db.prepare("INSERT INTO platform_announcements(id,title,message,category,created_by,recipient_count) SELECT ?,?,?,'IMPORTANT',?,1 WHERE EXISTS(SELECT 1 FROM coin_transactions WHERE id=?)").bind(announcementId,title,message,user.id,transactionId),
+     db.prepare("INSERT INTO platform_notifications(id,user_id,announcement_id,title,message,category) SELECT ?,?,?,?,?, 'IMPORTANT' WHERE EXISTS(SELECT 1 FROM platform_announcements WHERE id=?)").bind(notificationId,target.id,announcementId,title,message,announcementId)
+    ]);
+    if(!(batch[0]?.meta?.changes>0)||!(batch[1]?.meta?.changes>0))return json({error:"Wallet balance changed during this request. Refresh the user's balance and retry."},409);
+    return json({success:true,user:{id:target.id,email:target.email,display_name:target.display_name},action,amount,balance_before:before,balance_after:after,transaction_id:transactionId});
+   }
    if(route==="admin/theme-schedule"){
     if(!ownerAccess)return json({error:"Only the authenticated Primary Super Admin can manage User Panel theme schedules."},403);
     await db.prepare("CREATE TABLE IF NOT EXISTS site_theme_schedules (id TEXT PRIMARY KEY,festival TEXT NOT NULL,style_id INTEGER NOT NULL CHECK(style_id BETWEEN 1 AND 10),enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),start_date TEXT NOT NULL,end_date TEXT NOT NULL,updated_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
