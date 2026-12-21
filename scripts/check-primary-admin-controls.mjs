@@ -41,6 +41,9 @@ assert.match(backend,/if\(route==="primary-admin\/plans"&&request\.method==="GET
 assert.match(backend,/if\(route==="primary-admin\/users"&&request\.method==="GET"\)/,"Owner users endpoint must implement GET");
 assert.match(backend,/if\(route==="primary-admin\/campaign-analytics"\)[\s\S]*?request\.method!=="GET"/,"Campaign analytics endpoint must implement GET");
 assert.match(backend,/if\(route==="admin\/theme-schedule"\)[\s\S]*?if\(request\.method==="GET"\)/,"Theme schedule endpoint must implement GET");
+assert.match(backend,/const isOwnerControlApiRoute=isPrimaryAdminApiRoute\|\|route==="admin\/theme-schedule"\|\|route==="admin\/manual-coins"/,"Legacy admin theme and manual-coin APIs must bypass the User-workspace preview guard");
+assert.match(backend,/if\(!isOwnerControlApiRoute&&ownerAccount&&!ownerPreviewRead\)/,"Owner preview guard must apply only to User-workspace routes");
+assert.match(backend,/route=url\.pathname\.replace\(\/\^\\\/api\(\?:\\\/\|\$\)\/i,""\)\.replace\(\/\\\/+\$\/,""\)\.toLowerCase\(\)/,"API route parsing must normalize the /api prefix, trailing slashes and route casing");
 assert.ok(allowlist.includes('"primary-admin/payment-settings"'),"Payment settings route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"primary-admin/manual-coins"'),"Primary Admin manual coin route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"membership-payment-settings"'),"User membership payment settings GET route must be in the Pages API allowlist");
