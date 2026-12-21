@@ -85,6 +85,8 @@ try{
  const casualBody={messages:[{role:"user",content:"hello"}],page_context:{page:"AI Creator",content_mode:"social",platform:"YouTube"}};
  r=await call(baseEnv,casualBody);
  ok(r.status===200&&lastWorkerRequest.args.messages.some(m=>m.role==="system"&&m.content.includes("CONVERSATIONAL CHAT MODE")&&!m.content.includes("STRICT PUBLISHABLE POST MODE")),"casual greetings stay conversational even when the workspace is in social mode");
+ r=await call(baseEnv,{messages:[{role:"user",content:"क्या कर रहे हो?"}],page_context:{page:"AI Creator",content_mode:"thumbnail",platform:"YouTube"}});
+ ok(r.status===200&&r.data.intent==="text"&&!r.data.images,"Hindi conversational questions do not trigger thumbnail generation even inside thumbnail mode");
  for(let i=0;i<25;i++){r=await call(baseEnv);ok(r.status===200&&r.data.engine.includes("Gemini AI"),"casual conversation is not blocked by heavy-generation daily or minute limits ("+(i+1)+"/25)");}
  const day=new Date().toISOString().slice(0,10);
  ok(Number(db.sqlite.prepare("SELECT requests FROM ai_assistant_user_heavy_usage WHERE day_utc=? AND user_id=?").get(day,user.id)?.requests||0)===0,"casual chat does not consume the heavy-generation allowance");
