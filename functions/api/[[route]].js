@@ -1241,7 +1241,7 @@ if(route==="primary-admin/support-tickets"){
   }
   const ownerAccount=!!configuredPrimaryOwner||!!(await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first());
   const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && ownerAccount;
-  if(ownerAccount&&!ownerPreviewRead)return json({error:"Primary Owner preview is read-only in the User workspace. Sign in with a separate standard User account to test User actions.",code:"OWNER_PREVIEW_READ_ONLY"},403);
+  if(ownerAccount&&!ownerPreviewRead)return json({error:"Primary Owner preview is read-only in the User workspace. Sign in with a separate standard User account to test User actions. Blocked User-workspace request: "+request.method+" /api/"+route,code:"OWNER_PREVIEW_READ_ONLY",route,method:request.method},403);
   if(user.role!=="USER"&&!ownerPreviewRead)return json({error:"This action requires a standard User account. Primary Owner, Super Admin and Staff accounts must use their assigned workspace.",code:"STANDARD_USER_REQUIRED"},403);
   if(route==="usage"&&request.method==="GET"){
    await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE' AND expires_at IS NOT NULL AND datetime(expires_at)<=CURRENT_TIMESTAMP").bind(user.id).run();
