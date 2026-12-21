@@ -35,8 +35,8 @@ must(accounts.includes("Skip for now → Go to Dashboard")&&accounts.includes('l
 must(earn.includes('mountAiCreatorForCurrentUser')&&earn.includes('air-snatcher:ai-task-fill')&&earn.includes('fillTaskFromAi'),"Earn Center must mount the shared AI drawer and accept task autofill events");
 must(assistant.includes('earnAiAssistantTrigger')&&assistant.includes('work_category:category')&&assistant.includes('Use in Task Form'),"Shared AI drawer must use Earn Center context and provide task autofill actions");
 must(assistant.includes("const parseAiReply=(reply,base)=>")&&!assistant.includes('};{const raw=String(reply||""'),"AI Creator reply parser must not execute a stray block that references an undefined reply variable");
-must(shell.includes("ownerInboxBlocked")&&shell.includes("error.status===403||error.status===405")&&shell.includes("refreshNotifications(true)"),"Owner notification polling must stop after 403/405 and only retry on explicit manual refresh");
-must(shell.includes("Math.pow(2,Math.min(ownerInboxFailures-1,6))"),"Owner notification transient failures must use exponential backoff");
+must(!shell.includes("ownerInboxBlocked")&&shell.includes("Date.now()<ownerInboxRetryAt&&!force")&&shell.includes("refreshNotifications(true)"),"Owner notification polling must never permanently block after 403/405 and must support manual and automatic retry");
+must(shell.includes("Math.min(60000,2000*Math.pow(2,Math.min(ownerInboxFailures-1,5)))"),"Owner notification transient failures must use bounded exponential backoff");
 const temp=path.join(os.tmpdir(),"air-snatcher-media-social-check.mjs");
 for(const [file,source] of [["creator-feedback-page",feedback.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1]||""],["social-accounts-page",accounts.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1]||""]]){
  try{if(!source)throw Error("module script missing");fs.writeFileSync(temp,source);execFileSync(process.execPath,["--check",temp],{stdio:"pipe"});}catch(e){fail.push(file+" JavaScript syntax: "+(e.stderr?.toString()||e.message));}
