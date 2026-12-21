@@ -320,9 +320,9 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   const normalizeDate=value=>{
    const raw=String(value||"").trim();
    let match=raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-   if(match)return match[1]+"-"+match[2].padStart(2,"0")+"-"+match[3].padStart(2,"0");
+   if(match){const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]),date=new Date(Date.UTC(year,month-1,day));return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day?year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0"):"";}
    match=raw.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
-   if(match)return match[3]+"-"+match[2].padStart(2,"0")+"-"+match[1].padStart(2,"0");
+   if(match){const day=Number(match[1]),month=Number(match[2]),year=Number(match[3]),date=new Date(Date.UTC(year,month-1,day));return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day?year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0"):"";}
    return "";
   };
   let active=null;
