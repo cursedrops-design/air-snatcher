@@ -47,7 +47,7 @@ assert.match(backend,/Blocked User-workspace request: "\+request\.method\+" \/ap
 assert.match(backend,/const isPrimaryAdminApiRoute=route\.startsWith\("primary-admin\/"\)/,"Primary Admin API requests must be identified separately from User-workspace preview requests");
 assert.match(backend,/if\(!isPrimaryAdminApiRoute&&ownerAccount&&!ownerPreviewRead\)return json\(\{error:"Primary Owner preview is read-only in the User workspace/,"Read-only preview guard must never intercept Primary Admin API routes");
 assert.match(backend,/if\(!isPrimaryAdminApiRoute&&user\.role!=="USER"&&!ownerPreviewRead\)/,"Standard User role guard must not intercept authenticated Primary Admin API routes");
-assert.match(backend,/const ownerAccess=configuredPrimaryOwner\?\{user_id:user\.id\}:await db\.prepare\("SELECT user_id FROM primary_admins WHERE user_id=\? AND status='ACTIVE'"/,"Owner management APIs must authorize the configured Primary Owner or active D1 owner record");
+assert.match(backend,/const ownerRole=user\.role==="PRIMARY_SUPER_ADMIN"[\s\S]*?const ownerAccess=\(configuredPrimaryOwner\|\|ownerRole\|\|String\(ownerRecord\?\.status\|\|""\)\.toUpperCase\(\)==="ACTIVE"\)/,"Primary Owner access must recognize configured email, persisted Primary Super Admin role, or active owner assignment");
 assert.ok(admin.includes('api("primary-admin/manual-coins"'),"Owner coin UI must call the Primary Admin route");
 assert.ok(admin.includes('api("primary-admin/payment-settings"'),"Owner payment UI must call the payment settings route");
 assert.match(admin,/new AbortController\(\),timer=setTimeout\(\(\)=>controller\.abort\(\),25000\)/,"Primary Owner API requests must time out instead of leaving sections stuck indefinitely");
