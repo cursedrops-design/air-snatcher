@@ -34,4 +34,7 @@ assert.equal(inactive.decorationCalls[0]?.enabled,false,"No active schedule must
 const preview=await apply({festival:"default",enabled:false},"?owner_view=1&theme_preview=DIWALI_07");
 assert.equal(preview.document.body.dataset.userTheme,"DIWALI_07","Owner live preview must override the public active schedule locally");
 assert.equal(preview.decorationCalls[0]?.themeKey,"DIWALI_07","Preview must render the selected festival decorations");
-console.log("Seasonal theme checks passed: 120 unique presets, 12 festivals, public active-theme API, Luxury Silver fallback and local live preview.");
+const friendlyPreview=await apply({festival:"default",enabled:false},"?previewTheme=christmas-06");
+assert.equal(friendlyPreview.document.body.dataset.userTheme,"CHRISTMAS_06","Friendly previewTheme=christmas-06 URL must render the selected preset");
+assert.equal(friendlyPreview.decorationCalls[0]?.themeKey,"CHRISTMAS_06","Friendly preview alias must also trigger decorations");
+console.log("Seasonal theme checks passed: 120 unique presets, 12 festivals, active-theme API, Luxury Silver fallback and both local preview URL formats.");
