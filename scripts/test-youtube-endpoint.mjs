@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const source=fs.readFileSync("functions/api/[[route]].js","utf8");
+const source=fs.readFileSync("functions/_shared/api-router.js","utf8");
 const temp=path.join(os.tmpdir(),"air-snatcher-api-"+process.pid+".mjs");
 fs.writeFileSync(temp,source);
 const {onRequest}=await import(pathToFileURL(temp).href);
