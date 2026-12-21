@@ -625,8 +625,6 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     return json({tickets:rows.results||[],messages:messages.results||[]});
    }
    if(request.method==="POST"){
-    const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"A valid JSON request is required."},400);
-    if(body.ticket_id){
      const ticketId=String(body.ticket_id).trim(),userReply=String(body.message||"").trim(),reply=userReply+"\n\nUser ID: "+user.id;
      if(!/^[a-f0-9-]{36}$/i.test(ticketId)||userReply.length<1||userReply.length>3000)return json({error:"Choose a valid request and enter a reply of up to 3,000 characters."},400);
      const ticket=await db.prepare("SELECT id,status FROM support_tickets WHERE id=? AND user_id=?").bind(ticketId,user.id).first();
