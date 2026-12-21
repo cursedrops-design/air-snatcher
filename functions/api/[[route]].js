@@ -208,6 +208,16 @@ async function extractSpki(der){
  const spki=read(pos);if(spki.tag!==0x30)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
  return der.slice(spki.start,spki.end);
 }
+
+const dispatchApiRequest = (context) => onRequest(context);
+export const onRequestGet = dispatchApiRequest;
+export const onRequestPost = dispatchApiRequest;
+export const onRequestPut = dispatchApiRequest;
+export const onRequestPatch = dispatchApiRequest;
+export const onRequestDelete = dispatchApiRequest;
+export const onRequestOptions = dispatchApiRequest;
+export const onRequestHead = dispatchApiRequest;
+
 export async function onRequest(context){
  const {request,env}=context,url=new URL(request.url),route=url.pathname.replace(/^\/api\/?/,"").replace(/\/$/,"");
  if(request.method==="OPTIONS"){
@@ -649,7 +659,9 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    return json({error:"Method not allowed."},405);
   }
   if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){
-   const ownerAccess=configuredPrimaryOwner?{user_id:user.id}:await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first();
+   const ownerRole=user.role==="PRIMARY_SUPER_ADMIN";
+   const ownerRecord=await db.prepare("SELECT user_id,status FROM primary_admins WHERE user_id=?").bind(user.id).first();
+   const ownerAccess=(configuredPrimaryOwner||ownerRole||String(ownerRecord?.status||"").toUpperCase()==="ACTIVE")?{user_id:user.id}:null;
    const staffAccess=ownerAccess?null:await db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first();
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
    if(route==="admin/manual-coins"||route==="primary-admin/manual-coins"){
