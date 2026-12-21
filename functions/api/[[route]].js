@@ -317,13 +317,24 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   const override=String(setting?.active_theme_key||"AUTO");
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const today=parts.find(x=>x.type==="year").value+"-"+parts.find(x=>x.type==="month").value+"-"+parts.find(x=>x.type==="day").value;
+  const normalizeDate=value=>{
+   const raw=String(value||"").trim();
+   let match=raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+   if(match)return match[1]+"-"+match[2].padStart(2,"0")+"-"+match[3].padStart(2,"0");
+   match=raw.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+   if(match)return match[3]+"-"+match[2].padStart(2,"0")+"-"+match[1].padStart(2,"0");
+   return "";
+  };
   let active=null;
   if(override!=="AUTO"&&override!=="LUXURY_SILVER"){
    const m=override.match(/^([A-Z_]+)_(0[1-9]|10)$/);if(m)active={festival:m[1],style_id:Number(m[2]),enabled:1};
   }else if(override==="AUTO"){
-   active=await db.prepare("SELECT festival,style_id,enabled FROM site_theme_schedules WHERE enabled=1 AND start_date<=? AND end_date>=? ORDER BY start_date DESC,created_at DESC LIMIT 1").bind(today,today).first();
+   const schedules=await db.prepare("SELECT festival,style_id,enabled,start_date,end_date,created_at FROM site_theme_schedules WHERE enabled=1 ORDER BY created_at DESC").all();
+   active=(schedules.results||[]).map(row=>({...row,start_normalized:normalizeDate(row.start_date),end_normalized:normalizeDate(row.end_date)}))
+    .filter(row=>row.start_normalized&&row.end_normalized&&row.start_normalized<=row.end_normalized&&row.start_normalized<=today&&row.end_normalized>=today)
+    .sort((a,b)=>b.start_normalized.localeCompare(a.start_normalized)||String(b.created_at||"").localeCompare(String(a.created_at||"")))[0]||null;
   }
-  if(!active)return json({festival:"default",styleId:null,enabled:false,themeKey:null,today});
+  if(!active)return json({festival:"default",styleId:null,enabled:false,themeKey:null,today,dateFormat:"YYYY-MM-DD or DD-MM-YYYY"});
   const festival=String(active.festival||"").toUpperCase(),styleId=Number(active.style_id)||1;
   return json({festival,styleId,enabled:Number(active.enabled)===1,themeKey:festival+"_"+String(styleId).padStart(2,"0"),today});
  }
