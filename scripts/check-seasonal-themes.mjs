@@ -8,14 +8,14 @@ const themes=catalogContext.window.AIR_SNATCHER_SEASONAL_THEMES;
 const workerSource=readFileSync("functions/api/[[route]].js","utf8");
 const dashboardSource=readFileSync("dashboard.html","utf8");
 assert.match(workerSource,/normalizeDate=value=>/,"Active theme endpoint must normalize saved schedule dates");
-assert.match(workerSource,/\\d\{1,2\}-\\d\{1,2\}-\\d\{4\}/,"Active theme endpoint must accept DD-MM-YYYY schedules");
-assert.match(workerSource,/\\d\{4\}-\\d\{1,2\}-\\d\{1,2\}/,"Active theme endpoint must accept YYYY-MM-DD schedules");
-assert.match(dashboardSource,/withTimeout\\(u\\.reload\\(\\),8000/,"Account refresh must have a timeout");
-assert.match(dashboardSource,/finally\\{\\s*if\\(!redirecting\\)\\{revealWorkspace\\(\\)/,"Dashboard must reveal its workspace even when account loading fails");
+assert.match(workerSource,/\d{1,2}-\d{1,2}-\d{4}/,"Active theme endpoint must accept DD-MM-YYYY schedules");
+assert.match(workerSource,/\d{4}-\d{1,2}-\d{1,2}/,"Active theme endpoint must accept YYYY-MM-DD schedules");
+assert.match(dashboardSource,/withTimeout\(u\.reload\(\),8000/,"Account refresh must have a timeout");
+assert.match(dashboardSource,/finally\{\s*if\(!redirecting\)\{revealWorkspace\(\)/,"Dashboard must reveal its workspace even when account loading fails");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
  const html=readFileSync(page,"utf8");
- assert.match(html,/seasonal-decorations\\.css\\?v=3/,"Missing seasonal CSS on "+page);
- assert.match(html,/seasonal-decorations\\.js\\?v=3/,"Missing SVG decoration injector on "+page);
+ assert.match(html,/seasonal-decorations\.css\?v=3/,"Missing seasonal CSS on "+page);
+ assert.match(html,/seasonal-decorations\.js\?v=3/,"Missing SVG decoration injector on "+page);
 }
 assert.equal(themes.length,120,"Expected 120 built-in festival presets");
 assert.equal(new Set(themes.map(x=>x.key)).size,120,"Theme keys must be unique");
