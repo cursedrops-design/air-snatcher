@@ -1814,3 +1814,7 @@ body.primary-owner-emerald .owner-content .owner-hero .text-xs{
 /* Keep the Owner status/overview banner above the navigation flyout so it is never obscured. */
 .as-workspace-utility,.owner-content>header,.owner-content>.owner-hero{position:relative!important;z-index:10003!important}
 .as-compact-rail .as-rail-flyout{left:calc(var(--as-rail-width,248px) + 8px)!important;max-height:calc(100vh - 16px);overflow-y:auto}
+
+/* AI drawer must cover workspace utility/header layers. */
+#asAiBackdrop{z-index:10009!important}#asAiPanel{z-index:10010!important}
+body.user-luxury-silver .as-workspace-utility .as-utility-title{color:#fff!important}
