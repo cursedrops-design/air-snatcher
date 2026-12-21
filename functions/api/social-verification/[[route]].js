@@ -25,25 +25,30 @@ async function connectedAccountPlan(db,userId){
   await db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',plan_expires_at=NULL WHERE id=?").bind(userId).run();
   await db.prepare("UPDATE user_entitlements SET plan_key='FREE',status='EXPIRED',expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(userId).run().catch(()=>{});
  }
- const defaults={FREE:2,PREMIUM:5,PREMIUM_PLUS:10,ULTIMATE_PREMIUM:25,ULTRA_ULTIMATE_PREMIUM:50,PREMIUM_PLUS_PLUS:0};
+ const defaults={FREE:0,PREMIUM:5,PREMIUM_PLUS:10,ULTIMATE_PREMIUM:25,ULTRA_ULTIMATE_PREMIUM:50,PREMIUM_PLUS_PLUS:0};
  const row=await db.prepare("SELECT limits_json FROM plan_catalog WHERE plan_key=? AND active=1").bind(plan).first();
  let limits={};try{limits=JSON.parse(row?.limits_json||"{}")}catch{}
  const configured=Number(limits.connected_social_accounts);
- const limit=Number.isFinite(configured)&&configured>=0?configured:(defaults[plan]??2);
+ const limit=plan==="FREE"?0:(Number.isFinite(configured)&&configured>=0?configured:(defaults[plan]??2));
+ const configuredPerPlatform=Number(limits.connected_accounts_per_platform);
+ const platform_limit=Number.isFinite(configuredPerPlatform)&&configuredPerPlatform>=0?configuredPerPlatform:1;
  const usage=await db.prepare("SELECT COUNT(*) AS total FROM (SELECT CASE WHEN trim(profile_url)<>'' THEN lower(rtrim(profile_url,'/')) ELSE lower(provider||':'||provider_user_id) END AS profile_key FROM social_accounts WHERE user_id=? UNION SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM reward_social_accounts WHERE user_id=? AND status='VERIFIED' AND trim(profile_url)<>'' UNION SELECT lower(rtrim(profile_url,'/')) AS profile_key FROM social_bio_verifications WHERE user_id=? AND status IN ('STARTED','PENDING') AND trim(profile_url)<>'')").bind(userId,userId,userId).first();
- return {plan_key:plan,limit:Number.isFinite(limit)?limit:2,used:Number(usage?.total||0)};
+ return {plan_key:plan,limit:Number.isFinite(limit)?limit:0,platform_limit,used:Number(usage?.total||0)};
 }
-async function checkConnectedAccountSlot(db,userId,profileUrl,existing=false){
+async function checkConnectedAccountSlot(db,userId,profileUrl,platform,existing=false){
  const plan=await connectedAccountPlan(db,userId);
  if(existing)return {...plan,allowed:true};
- const normalized=String(profileUrl||"").trim().replace(/\/+$/,"").toLowerCase();
+ const normalized=String(profileUrl||"").trim().replace(/\\/+$/,"").toLowerCase();
  if(normalized){
   const duplicate=await db.prepare("SELECT 1 AS found FROM social_accounts WHERE user_id=? AND lower(rtrim(profile_url,'/'))=? UNION SELECT 1 AS found FROM reward_social_accounts WHERE user_id=? AND lower(rtrim(profile_url,'/'))=? UNION SELECT 1 AS found FROM social_bio_verifications WHERE user_id=? AND lower(rtrim(profile_url,'/'))=? LIMIT 1").bind(userId,normalized,userId,normalized,userId,normalized).first();
   if(duplicate)return {...plan,allowed:true,duplicate:true};
  }
- return {...plan,allowed:plan.limit===0||plan.used<plan.limit};
+ const key=String(platform||"").trim().toLowerCase();
+ if(!key)return {...plan,allowed:false};
+ const usage=await db.prepare("SELECT COUNT(*) AS total FROM (SELECT id AS account_id FROM social_accounts WHERE user_id=? AND lower(COALESCE(NULLIF(platform,''),provider))=? UNION SELECT id AS account_id FROM reward_social_accounts WHERE user_id=? AND lower(platform)=? AND status='VERIFIED' UNION SELECT id AS account_id FROM social_bio_verifications WHERE user_id=? AND lower(platform)=? AND status IN ('STARTED','PENDING','VERIFIED'))").bind(userId,key,userId,key,userId,key).first();
+ const platform_used=Number(usage?.total||0);
+ return {...plan,platform_used,allowed:plan.platform_limit===0||platform_used<plan.platform_limit};
 }
-
 async function identity(request,env){
  const h=request.headers.get("Authorization")||"";if(!h.startsWith("Bearer "))throw new Error("AUTH_REQUIRED");
  const token=h.slice(7),key=env.FIREBASE_API_KEY,project=env.FIREBASE_PROJECT_ID;if(!token||!key||!project)throw new Error("TOKEN_VERIFY_UNAVAILABLE");
@@ -124,7 +129,7 @@ export async function onRequest({request,env}){
    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code));const hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
    const existing=await db.prepare("SELECT id,status,profile_url FROM social_bio_verifications WHERE user_id=? AND platform=? AND profile_url=?").bind(who.id,platform,profile).first();
    if(existing?.status==="PENDING"||existing?.status==="VERIFIED")return json({error:existing.status==="PENDING"?"This profile is already awaiting Owner confirmation.":"This platform is already verified. Disconnect it before starting again."},409);
-   const slot=await checkConnectedAccountSlot(db,who.id,profile,!!(existing&&existing.profile_url===profile));
+   const slot=await checkConnectedAccountSlot(db,who.id,profile,platform,!!(existing&&existing.profile_url===profile));
    if(!slot.allowed)return json({error:"Your "+slot.plan_key+" plan allows "+slot.limit+" connected social accounts in total. You currently use "+slot.used+". Upgrade your plan to connect another account.",code:"SOCIAL_ACCOUNT_LIMIT",used:slot.used,limit:slot.limit,plan_key:slot.plan_key},403);
    const recordId=existing?.id||id();
    await db.prepare("INSERT INTO social_bio_verifications(id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at) VALUES (?,?,?,?,?,'STARTED','',NULL,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(user_id,platform,profile_url) DO UPDATE SET code_hash=excluded.code_hash,status='STARTED',review_note='',reviewed_by=NULL,created_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP").bind(recordId,who.id,platform,profile,hash).run();
