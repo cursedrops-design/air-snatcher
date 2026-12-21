@@ -165,7 +165,7 @@ if(connectList&&!connectList.dataset.connectDelegation){
    const result=await api("/api/social-auth/start",{method:"POST",body:JSON.stringify(payload)});
    if(!result.authorization_url)throw Error("The platform did not return an authorisation URL.");
    const target=new URL(result.authorization_url,location.origin);
-   if(target.protocol!=="https:"&&target.origin!==location.origin)throw Error("The platform returned an unsafe authorisation URL.");
+   if(target.protocol!=="https:")throw Error("The platform returned an unsafe authorisation URL.");
    location.assign(target.href);
   }catch(error){
    notice(error.message||"Could not start this social account connection.");
