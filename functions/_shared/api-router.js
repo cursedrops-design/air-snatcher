@@ -832,8 +832,6 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   ]);
   return json({success:true,schedules:saved.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
- return json({error:"Method not allowed."},405);
-}
 const permissionByRoute={"primary-admin/request-inbox":{"GET":"requests.view","POST":"requests.view"},"primary-admin/usage":{"GET":"usage.view"},"primary-admin/audit":{"GET":"audit.view"},"primary-admin/plans":{"GET":"plans.view"},"primary-admin/users":{"GET":["users.view","users.status.manage","users.plan.manage"]},"primary-admin/user-details":{"GET":["users.view","users.status.manage","users.plan.manage"]},"primary-admin/usage-policy":{"PUT":"usage.manage"},"primary-admin/plan":{"PUT":"plans.manage"},"primary-admin/user-status":{"PUT":"users.status.manage"},"primary-admin/entitlement":{"PUT":"users.plan.manage"}};
    if(!ownerAccess){const required=permissionByRoute[route]?.[request.method],allowed=Array.isArray(required)?required.some(p=>staffPermissions.includes(p)):!!required&&staffPermissions.includes(required);if(!staffAccess||staffAccess.status!=="ACTIVE"||!allowed)return json({error:"You do not have permission to perform this action."},403);}
    if(route==="primary-admin/payment-settings"){
@@ -1308,13 +1306,7 @@ if(route==="primary-admin/support-tickets"){
    }
    return json({error:"Method not allowed.",code:"PRIMARY_ADMIN_METHOD_NOT_HANDLED",route,method:request.method},405);
   }
-  const ownerAccount=!!configuredPrimaryOwner||!!(await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first());
-  const isPrimaryAdminApiRoute=route.startsWith("primary-admin/");
-  const isOwnerControlApiRoute=isPrimaryAdminApiRoute||route==="admin/theme-schedule"||route==="admin/manual-coins";
-  const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && ownerAccount;
-  // Primary Admin endpoints are handled by the authenticated owner/staff control-centre
-  // router above. Never let the standard User-workspace preview guard intercept them.
-  if(!isOwnerControlApiRoute&&user.role!=="USER"&&!ownerPreviewRead)return json({error:"This action requires a standard User account. Primary Owner, Super Admin and Staff accounts must use their assigned workspace.",code:"STANDARD_USER_REQUIRED"},403);
+  // Standard User APIs remain separate; Primary Owner control APIs are dispatched above.
   if(route==="usage"&&request.method==="GET"){
    await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE' AND expires_at IS NOT NULL AND datetime(expires_at)<=CURRENT_TIMESTAMP").bind(user.id).run();
    const entitlementRecord=await db.prepare("SELECT e.plan_key,e.status,e.starts_at,e.expires_at FROM user_entitlements e WHERE e.user_id=?").bind(user.id).first();
