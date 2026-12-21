@@ -101,7 +101,7 @@ export async function onRequest({request,env}){
    if(audienceAdmin&&request.method==="PATCH"){
     const b=await request.json().catch(()=>({})),status=String(b.status||"");if(!["APPROVED","REJECTED"].includes(status))return json({error:"Choose APPROVED or REJECTED."},400);
     const count=Number(b.verified_count);if(status==="APPROVED"&&(!Number.isInteger(count)||count<2000||count>1000000000))return json({error:"Approved follower count must be at least 2,000."},400);
-    const changed=await db.prepare("UPDATE creator_audience_verifications SET status=?,verified_count=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(status,status==="APPROVED"?count:0,text(b.note,1000),who.id,audienceAdmin[1]).run();if(!(changed.meta?.changes>0))return json({error:"Verification request not found."},404);return json({success:true});
+    const changed=await db.prepare("UPDATE creator_audience_verifications SET status=?,verified_count=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='PENDING'").bind(status,status==="APPROVED"?count:0,text(b.note,1000),who.id,audienceAdmin[1]).run();if(!(changed.meta?.changes>0))return json({error:"Pending verification request not found. Refresh the queue before reviewing it."},404);const saved=await db.prepare("SELECT status,verified_count,review_note,updated_at FROM creator_audience_verifications WHERE user_id=?").bind(audienceAdmin[1]).first();if(!saved||saved.status!==status||Number(saved.verified_count)!==(status==="APPROVED"?count:0))return json({error:"Verification decision could not be confirmed in D1."},500);return json({success:true,status:saved.status,verified_count:Number(saved.verified_count||0),eligible:saved.status==="APPROVED"&&Number(saved.verified_count||0)>=2000,updated_at:saved.updated_at});
    }
    if(route==="admin/payments"&&request.method==="GET"){
     const rows=await db.prepare("SELECT p.*,bu.display_name AS brand_name,cu.display_name AS creator_name,c.title AS campaign_title FROM marketplace_payment_records p JOIN users bu ON bu.id=p.brand_id JOIN users cu ON cu.id=p.creator_id JOIN marketplace_applications a ON a.id=p.application_id JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE p.status IN ('OVERDUE','DISPUTED') ORDER BY p.updated_at DESC LIMIT 300").all();return json({payments:rows.results||[]});
@@ -147,7 +147,9 @@ export async function onRequest({request,env}){
    const b=await request.json().catch(()=>({})),profile=text(b.profile_url,500),count=Number(b.follower_count);
    if(!validHttps(profile)||!Number.isInteger(count)||count<0||count>1000000000)return json({error:"Submit a public HTTPS profile URL and a valid follower/subscriber count."},400);
    await db.prepare("INSERT INTO creator_audience_verifications(user_id,profile_url,claimed_count,verified_count,status,review_note,reviewed_by,reviewed_at,updated_at) VALUES(?,?,?,0,'PENDING','','',NULL,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET profile_url=excluded.profile_url,claimed_count=excluded.claimed_count,verified_count=0,status='PENDING',review_note='',reviewed_by=NULL,reviewed_at=NULL,updated_at=CURRENT_TIMESTAMP").bind(user.id,profile,count).run();
-   return json({success:true,status:"PENDING"},201);
+   const saved=await db.prepare("SELECT user_id,status,claimed_count,verified_count,profile_url,updated_at FROM creator_audience_verifications WHERE user_id=?").bind(user.id).first();
+   if(!saved||saved.status!=="PENDING"||Number(saved.claimed_count)!==count)return json({error:"Follower verification request could not be confirmed in the shared database."},500);
+   return json({success:true,request_id:saved.user_id,status:saved.status,claimed_count:Number(saved.claimed_count||0),verified_count:Number(saved.verified_count||0),submitted_at:saved.updated_at},201);
   }
 
   if(route==="campaigns"&&request.method==="GET"){
