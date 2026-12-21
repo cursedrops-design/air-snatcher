@@ -162,7 +162,7 @@ body.primary-owner-emerald .owner-content .owner-hero :is(p,.muted,.text-xs,.tex
  <p class="text-sm muted mb-4">Select a theme to apply across User Panel accounts immediately, or choose Automatic to follow the date-based festival schedule. Owner Emerald Green and Staff Luxury Gold are protected and cannot be changed here.</p>
  <label class="block max-w-xl mb-4">Active User Panel theme<select id="activeUserTheme" class="mt-2"><option value="AUTO">Automatic · Follow festival schedule</option><option value="LUXURY_SILVER">Luxury Silver · Default</option></select></label>
  <div class="text-xs uppercase tracking-widest muted font-bold mb-2">Festival schedule</div><div id="seasonalScheduleRows" class="grid gap-3"></div>
- <div class="flex flex-wrap items-center gap-3 mt-4"><button class="border" type="button" id="seasonalScheduleAdd">+ Add festival schedule</button><button class="primary" type="button" id="seasonalThemeSave">Save theme & schedule</button><span id="seasonalThemeNotice" class="text-sm muted" aria-live="polite"></span></div>
+ <div class="flex flex-wrap items-center gap-3 mt-4"><button class="border" type="button" id="seasonalScheduleAdd">+ Add festival schedule</button><button class="primary" type="button" id="seasonalThemeSave">Save theme & schedule</button><button class="border" type="button" id="seasonalThemePreview">Live Preview on User Panel ↗</button><span id="seasonalThemeNotice" class="text-sm muted" aria-live="polite"></span></div>
  <div class="mt-4 rounded-xl border p-4" style="border-color:#c7d8cf;background:#f3faf5"><b>Role protection</b><p class="text-sm muted mt-1">User = Luxury Silver when no festival is active, otherwise the scheduled festival · Primary Owner = Emerald Green · Super Admin / Staff = Luxury Gold.</p></div>
 </section><section id="requestInboxSection" data-owner-page="requests" class="panel p-5 mb-5">
  <div class="flex flex-wrap items-center justify-between gap-3"><div><div class="text-xs uppercase tracking-widest muted font-bold">Live workflow · User requests</div><h2 class="text-xl font-black mt-1">Request inbox</h2><p class="text-sm muted mt-1">Owner-review requests from connected modules. Open each request in its review workspace to inspect details and take action.</p></div><div class="flex items-center gap-2"><strong id="ownerRequestInboxCount" class="text-2xl">—</strong><button id="ownerRequestInboxRefresh" type="button" class="border bg-white rounded-lg px-3 py-2 text-sm font-bold">Refresh</button></div></div>
@@ -277,7 +277,7 @@ function renderSeasonalSchedules(rows){
 }
 async function loadSeasonalThemeSettings(){
  try{
-  const d=await api("primary-admin/seasonal-theme");
+  const d=await api("admin/theme-schedule");
   const selector=$("activeUserTheme");
   if(selector&&selector.options.length<=2){
    for(const item of (window.AIR_SNATCHER_SEASONAL_THEMES||[])){
@@ -297,11 +297,18 @@ $("seasonalThemeSave")?.addEventListener("click",async()=>{
  const b=$("seasonalThemeSave"),n=$("seasonalThemeNotice");b.disabled=true;n.textContent="Saving schedule…";
  try{
   const schedules=readSeasonalSchedulesFromUI();
-  const d=await api("primary-admin/seasonal-theme",{method:"PUT",body:JSON.stringify({schedules,active_theme_key:$("activeUserTheme")?.value||"AUTO"})});
+  const d=await api("admin/theme-schedule",{method:"POST",body:JSON.stringify({schedules,active_theme_key:$("activeUserTheme")?.value||"AUTO"})});
   renderSeasonalSchedules(d.schedules||[]);
   if($("activeUserTheme"))$("activeUserTheme").value=d.active_theme_key||"AUTO";
-  n.textContent="Saved. User Panel will apply the selected theme on its next refresh (within 60 seconds).";
+  n.textContent="Saved to Cloudflare D1. User Panel now reads the live schedule automatically.";
  }catch(x){n.textContent=x.message}finally{b.disabled=false}
+});
+$("seasonalThemePreview")?.addEventListener("click",()=>{
+ const chosen=$( "activeUserTheme")?.value||"AUTO";
+ const schedules=readSeasonalSchedulesFromUI();
+ const selected=chosen!=="AUTO"&&chosen!=="LUXURY_SILVER"?chosen:(schedules.find(x=>x.enabled)?.theme_key||"CHRISTMAS_01");
+ const url="/dashboard.html?owner_view=1&theme_preview="+encodeURIComponent(selected);
+ window.open(url,"_blank","noopener");
 });
 async function api(path,opts={}){const user=auth?.currentUser;if(!user)throw Error("Please sign in.");const send=async(forceRefresh)=>{const token=await user.getIdToken(!!forceRefresh);const headers=new Headers(opts.headers||{});if(!headers.has("Content-Type"))headers.set("Content-Type","application/json");headers.set("Authorization","Bearer "+token);return fetch("/api/"+path,{...opts,credentials:"same-origin",cache:"no-store",headers})};let r=await send(false);if(r.status===401&&auth?.currentUser?.uid===user.uid)r=await send(true);const d=await r.json().catch(()=>({error:"Invalid server response."}));if(!r.ok)throw Error(d.error||("Request failed ("+r.status+")."));return d}
 function show(id){for(const x of ["loginPanel","bootstrapPanel","adminPanel"])$(x).classList.toggle("hidden",x!==id)}
