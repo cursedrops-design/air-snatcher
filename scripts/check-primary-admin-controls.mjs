@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
-const backend=readFileSync("functions/api/[[route]].js","utf8");
+const backend=readFileSync("functions/_shared/api-router.js","utf8");
+const rootRoutes=readFileSync("functions/api/[[route]].js","utf8");
 const admin=readFileSync("primary-admin.html","utf8");
 const dashboard=readFileSync("dashboard.html","utf8");
 const login=readFileSync("login.html","utf8");
