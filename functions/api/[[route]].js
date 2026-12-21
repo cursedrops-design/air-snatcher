@@ -770,8 +770,10 @@ const permissionByRoute={"primary-admin/usage":{"GET":"usage.view"},"primary-adm
    if(route==="primary-admin/payment-settings"){
     if(!ownerAccess)return json({error:"Payment receiving settings are reserved for the Primary Owner."},403);
     if(request.method==="GET"){
+     await db.prepare("INSERT OR IGNORE INTO vip_payment_settings(id) VALUES (1)").run();
      const settings=await db.prepare("SELECT upi_id,upi_qr_url,account_holder_name,bank_name,account_number,ifsc_code,swift_code,updated_at FROM vip_payment_settings WHERE id=1").first();
-     return json({settings:settings||{}});
+     if(!settings)return json({error:"Payment receiving settings could not be loaded from D1."},503);
+     return json({settings});
     }
     if(request.method==="PUT"){
      const b=await request.json().catch(()=>null);if(!b||typeof b!=="object")return json({error:"Enter valid receiving details."},400);
@@ -779,9 +781,11 @@ const permissionByRoute={"primary-admin/usage":{"GET":"usage.view"},"primary-adm
      if(upiId&&!/^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,60}$/.test(upiId))return json({error:"Enter a valid UPI ID, for example name@upi."},400);
      if(qr){let u;try{u=new URL(qr)}catch{return json({error:"QR image URL must be a valid HTTPS URL."},400)}if(u.protocol!=="https:"||u.username||u.password)return json({error:"QR image URL must use HTTPS."},400)}
      if([holder,bank,account,ifsc,swift].some(Boolean)&&(!holder||!bank||!account||!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)||!swift||!/^[A-Z0-9]{8}([A-Z0-9]{3})?$/.test(swift)))return json({error:"Complete the bank holder, bank, account number, valid IFSC and valid SWIFT code."},400);
-     await db.prepare("UPDATE vip_payment_settings SET upi_id=?,upi_qr_url=?,account_holder_name=?,bank_name=?,account_number=?,ifsc_code=?,swift_code=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").bind(upiId,qr,holder,bank,account,ifsc,swift,user.id).run();
+     await db.prepare("INSERT INTO vip_payment_settings(id,upi_id,upi_qr_url,account_holder_name,bank_name,account_number,ifsc_code,swift_code,updated_by,updated_at) VALUES(1,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET upi_id=excluded.upi_id,upi_qr_url=excluded.upi_qr_url,account_holder_name=excluded.account_holder_name,bank_name=excluded.bank_name,account_number=excluded.account_number,ifsc_code=excluded.ifsc_code,swift_code=excluded.swift_code,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(upiId,qr,holder,bank,account,ifsc,swift,user.id).run();
+     const saved=await db.prepare("SELECT upi_id,upi_qr_url,account_holder_name,bank_name,account_number,ifsc_code,swift_code,updated_at FROM vip_payment_settings WHERE id=1").first();
+     if(!saved||saved.upi_id!==upiId||saved.upi_qr_url!==qr||saved.account_holder_name!==holder||saved.bank_name!==bank||saved.account_number!==account||saved.ifsc_code!==ifsc||saved.swift_code!==swift)throw new Error("Payment receiving details could not be verified after saving.");
      await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"VIP_PAYMENT_RECEIVING_DETAILS_UPDATED","PLATFORM_SETTING","vip_payment_settings",JSON.stringify({upi_configured:!!upiId,qr_configured:!!qr,bank_configured:!!(holder&&bank&&account&&ifsc),swift_configured:!!swift})).run();
-     return json({success:true});
+     return json({success:true,settings:saved});
     }
     return json({error:"Method not allowed."},405);
    }
@@ -1226,15 +1230,18 @@ if(route==="primary-admin/support-tickets"){
     const previous=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(key).first();
     if(!limits||typeof limits!=="object"||Array.isArray(limits)||Object.keys(limits).length>30)return json({error:"Plan limits must be a valid settings object."},400);
     for(const [k,v] of Object.entries(limits)){if(!/^[a-z0-9_]{2,40}$/.test(k))return json({error:"Invalid plan limit key."},400);if(k==="coin_multiplier"){if(typeof v!=="number"||!Number.isFinite(v)||v<1||v>10)return json({error:"Coin multiplier must be a number from 1x to 10x."},400);}else if(!Number.isSafeInteger(v)||v<0||v>1000000000)return json({error:"Plan limits must be whole numbers from 0 upward, except the decimal coin multiplier."},400);}
-    await db.prepare("UPDATE plan_catalog SET display_name=?,limits_json=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE plan_key=?").bind(name,JSON.stringify(limits),body.active===false?0:1,key).run();
+    const active=body.active===false?0:1,limitsJson=JSON.stringify(limits);
+     await db.prepare("INSERT INTO plan_catalog(plan_key,display_name,limits_json,active,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(plan_key) DO UPDATE SET display_name=excluded.display_name,limits_json=excluded.limits_json,active=excluded.active,updated_at=CURRENT_TIMESTAMP").bind(key,name,limitsJson,active).run();
+     const saved=await db.prepare("SELECT plan_key,display_name,limits_json,active,updated_at FROM plan_catalog WHERE plan_key=?").bind(key).first();
+     if(!saved||saved.display_name!==name||saved.limits_json!==limitsJson||Number(saved.active)!==active)throw new Error("Plan settings could not be verified after saving.");
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"PLAN_SETTINGS_UPDATED","PLAN",key,JSON.stringify({before:previous||null,after:{display_name:name,limits,active:body.active===false?0:1}})).run();
-    return json({success:true});
+    return json({success:true,plan:saved});
    }
    return json({error:"Method not allowed."},405);
   }
   const ownerAccount=!!configuredPrimaryOwner||!!(await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first());
   const ownerPreviewRead=request.method==="GET" && ["usage","activity","profile","campaigns"].includes(route) && ownerAccount;
-  if(ownerAccount&&!ownerPreviewRead)return json({error:"Primary Owner preview is read-only in the User workspace. Sign in with a separate standard User account to test User actions.",code:"OWNER_PREVIEW_READ_ONLY"},403);
+  if(ownerAccount&&!ownerPreviewRead)return json({error:"Primary Owner preview is read-only in the User workspace. Sign in with a separate standard User account to test User actions. Blocked User-workspace request: "+request.method+" /api/"+route,code:"OWNER_PREVIEW_READ_ONLY",route,method:request.method},403);
   if(user.role!=="USER"&&!ownerPreviewRead)return json({error:"This action requires a standard User account. Primary Owner, Super Admin and Staff accounts must use their assigned workspace.",code:"STANDARD_USER_REQUIRED"},403);
   if(route==="usage"&&request.method==="GET"){
    await db.prepare("UPDATE user_entitlements SET status='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='ACTIVE' AND expires_at IS NOT NULL AND datetime(expires_at)<=CURRENT_TIMESTAMP").bind(user.id).run();
