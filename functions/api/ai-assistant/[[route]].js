@@ -141,7 +141,7 @@ async function workersText(env,db,day,system,messages,maxTokens=900){
  const answer=extractText(result).trim();if(!answer)throw Error("Cloudflare Workers AI returned an empty response");return answer;
 }
 async function assistantReply(env,db,day,userId,system,messages,mode,isOwner=false,heavyGeneration=true){
- const intent=fallbackImageIntent(messages.at(-1).content,mode),reset=resetUTC();
+ const intent=heavyGeneration?fallbackImageIntent(messages.at(-1).content,mode):"text",reset=resetUTC();
  const workerPause=await providerPause(db,"workers");
  const geminiPause=await providerPause(db,"gemini");
  let workersError=null,workersPaused=Boolean(workerPause&&Date.parse(workerPause.paused_until)>Date.now());
