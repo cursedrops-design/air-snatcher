@@ -26,7 +26,31 @@ const livePreview=await livePreviewResponse.json().catch(()=>({}));
 if(!livePreviewResponse.ok||!livePreview.preview_available||!livePreview.title||!livePreview.image_url)throw new Error("Deployed YouTube link preview did not return a real title and thumbnail: "+JSON.stringify(livePreview).slice(0,240));
 const {body:configBody}=await get("/api/config");
 const config=JSON.parse(configBody);
-for(const path of ["/api/campaigns","/api/primary-admin/users","/api/marketplace/campaigns","/api/marketplace/admin/campaigns","/api/earn/campaigns","/api/earn/admin/overview"]){
+for(const path of [
+ "/api/campaigns",
+ "/api/primary-admin/request-inbox",
+ "/api/primary-admin/campaign-reports",
+ "/api/primary-admin/campaigns",
+ "/api/primary-admin/support-tickets",
+ "/api/primary-admin/campaign-report",
+ "/api/primary-admin/post-approvals",
+ "/api/primary-admin/account-closure-requests",
+ "/api/primary-admin/announcements",
+ "/api/primary-admin/audit",
+ "/api/primary-admin/campaign-analytics",
+ "/api/primary-admin/scheduled-posts",
+ "/api/primary-admin/team",
+ "/api/primary-admin/usage",
+ "/api/primary-admin/users",
+ "/api/primary-admin/plans",
+ "/api/primary-admin/membership-enquiries",
+ "/api/primary-admin/payment-settings",
+ "/api/admin/theme-schedule",
+ "/api/marketplace/campaigns",
+ "/api/marketplace/admin/campaigns",
+ "/api/earn/campaigns",
+ "/api/earn/admin/overview"
+]){
  const response=await fetch(base+path,{method:"GET",cache:"no-store",signal:AbortSignal.timeout(5000)});
  if(response.status!==401)throw new Error(path+" must reject unauthenticated access with HTTP 401; received "+response.status+".");
  const body=await response.json().catch(()=>({}));
