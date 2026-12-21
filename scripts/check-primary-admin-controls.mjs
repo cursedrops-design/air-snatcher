@@ -41,14 +41,14 @@ assert.match(backend,/if\(route==="primary-admin\/plans"&&request\.method==="GET
 assert.match(backend,/if\(route==="primary-admin\/users"&&request\.method==="GET"\)/,"Owner users endpoint must implement GET");
 assert.match(backend,/if\(route==="primary-admin\/campaign-analytics"\)[\s\S]*?request\.method!=="GET"/,"Campaign analytics endpoint must implement GET");
 assert.match(backend,/if\(route==="admin\/theme-schedule"\)[\s\S]*?if\(request\.method==="GET"\)/,"Theme schedule endpoint must implement GET");
-assert.match(backend,/const isOwnerControlApiRoute=isPrimaryAdminApiRoute\|\|route==="admin\/theme-schedule"\|\|route==="admin\/manual-coins"/,"Legacy admin theme and manual-coin APIs must bypass the User-workspace preview guard");
-assert.match(backend,/if\(!isOwnerControlApiRoute&&ownerAccount&&!ownerPreviewRead\)/,"Owner preview guard must apply only to User-workspace routes");
+assert.doesNotMatch(backend,/OWNER_PREVIEW_READ_ONLY|Primary Owner preview is read-only in the User workspace/,"Obsolete Owner preview read-only guard must not exist in the backend");
+
 assert.ok(backend.includes('route=url.pathname.replace(/^\\/api(?:\\/|$)/i,"").replace(/\\/+$/,"").toLowerCase()'),"API route parsing must normalize the /api prefix, trailing slashes and route casing");
 assert.ok(allowlist.includes('"primary-admin/payment-settings"'),"Payment settings route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"primary-admin/manual-coins"'),"Primary Admin manual coin route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"membership-payment-settings"'),"User membership payment settings GET route must be in the Pages API allowlist");
 assert.ok(allowlist.includes('"campaign-report"'),"User campaign report route must be in the Pages API allowlist");
-assert.match(backend,/Primary Owner preview is read-only in the User workspace[\s\S]*?OWNER_PREVIEW_READ_ONLY/,"Owner preview must explain why User write actions are blocked");
+
 assert.match(backend,/This action requires a standard User account[\s\S]*?STANDARD_USER_REQUIRED/,"Non-owner management roles must receive a clear standard-user requirement");
 assert.match(backend,/if\(route==="admin\/manual-coins"\|\|route==="primary-admin\/manual-coins"\)/,"Manual coin route must support the Primary Admin endpoint");
 assert.match(backend,/if\(route==="primary-admin\/payment-settings"\)[\s\S]*?if\(request\.method==="GET"\)[\s\S]*?if\(request\.method==="PUT"\)/,"Payment settings must support authenticated fetch and save");
@@ -66,7 +66,7 @@ assert.match(backend,/if\(body\.action==="lookup"\)return json\(\{success:true,u
 assert.match(backend,/return json\(\{success:true,user:\{id:target\.id,email:target\.email,display_name:target\.display_name\},action,amount,balance_before:before,balance_after:after,transaction_id:transactionId\}\)/,"Manual coin apply must return the confirmed post-update balance");
 assert.match(backend,/Blocked User-workspace request: "\+request\.method\+" \/api\/"\+route/,"Read-only preview failures must expose the exact blocked route and method without weakening access control");
 assert.match(backend,/const isPrimaryAdminApiRoute=route\.startsWith\("primary-admin\/"\)/,"Primary Admin API requests must be identified separately from User-workspace preview requests");
-assert.match(backend,/if\(!isOwnerControlApiRoute&&ownerAccount&&!ownerPreviewRead\)return json\(\{error:"Primary Owner preview is read-only in the User workspace/,"Read-only preview guard must never intercept Primary Admin and legacy Owner control API routes");
+
 assert.match(backend,/if\(!isOwnerControlApiRoute&&user\.role!=="USER"&&!ownerPreviewRead\)/,"Standard User role guard must not intercept authenticated Owner control API routes");
 assert.match(backend,/const assignedRole=await db\.prepare\("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=\?"\)[\s\S]*?const assignedPrimaryOwner=String\(assignedRole\?\.role\|\|""\)\.trim\(\)\.toUpperCase\(\)==="PRIMARY_SUPER_ADMIN"&&String\(assignedRole\?\.status\|\|""\)\.trim\(\)\.toUpperCase\(\)==="ACTIVE"[\s\S]*?const ownerAccess=\(configuredPrimaryOwner\|\|ownerRole\|\|String\(ownerRecord\?\.status\|\|""\)\.toUpperCase\(\)==="ACTIVE"\|\|assignedPrimaryOwner\)/,"Primary Owner access must recognize configured email, persisted owner role, active owner assignment, or active PRIMARY_SUPER_ADMIN team role");
 assert.ok(admin.includes('api("primary-admin/manual-coins"'),"Owner coin UI must call the Primary Admin route");
