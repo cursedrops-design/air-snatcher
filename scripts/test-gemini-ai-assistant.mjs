@@ -50,6 +50,18 @@ try{
  ok(r.data.images.every(x=>x.prompt.includes("no text")&&x.hook_text.length>0),"all three image concepts prohibit generated text and include hook overlays");
  ok(widgetSource.includes("canvas.width=1920")&&widgetSource.includes("canvas.height=1080")&&widgetSource.includes("as-ai-options")&&widgetSource.includes("Show hook text")&&widgetSource.includes("Download HD PNG"),"frontend renders three 1920x1080 thumbnail cards with hook overlay toggle and HD download");
  ok(!source.includes("gen.pollinations.ai")&&!source.includes("POLLINATIONS_API_KEY"),"backend never calls authenticated Pollinations credits or exposes its API key");
+ workerMode="quota";providerMode="success";
+ db.sqlite.prepare("UPDATE ai_assistant_daily_usage SET neurons=0").run();
+ db.sqlite.prepare("UPDATE ai_assistant_user_usage SET requests=0").run();
+ const workersBeforeQuota=workerCalls,geminiBeforeQuota=providerCalls;
+ r=await call(baseEnv);
+ ok(r.status===200&&r.data.engine.includes("Gemini AI"),"Workers AI 429 falls back to verified-free Gemini instead of stopping the whole AI assistant");
+ ok(workerCalls===workersBeforeQuota+1&&providerCalls===geminiBeforeQuota+1,"a Workers AI quota response is recorded and the same request is served by Gemini");
+ const workersAfterPause=workerCalls;
+ db.sqlite.prepare("UPDATE ai_assistant_user_usage SET requests=0").run();
+ r=await call(baseEnv);
+ ok(r.status===200&&workerCalls===workersAfterPause&&r.data.engine.includes("Gemini AI"),"paused Workers AI is not called again before its UTC reset while Gemini remains available");
+ db.sqlite.prepare("UPDATE ai_assistant_user_usage SET requests=0").run();
  providerMode="quota";workerMode="unavailable";
  r=await call(baseEnv);
  ok(r.status===429&&r.data.paused===true,"Gemini quota response pauses requests until the next UTC reset");
