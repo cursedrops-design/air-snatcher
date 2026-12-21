@@ -402,7 +402,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first(),
     db.prepare("SELECT role,permissions_json,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first()
    ]);
-   return json({user:{...user,is_owner:!!owner,is_primary_super_admin:!!owner,staff_role:staff?.role||null,staff_status:staff?.status||null,staff_permissions:staff?.status==="ACTIVE"?JSON.parse(staff.permissions_json||"[]"):[]}});
+   const primaryOwner=!!owner||String(user.role||"").trim().toUpperCase()==="PRIMARY_SUPER_ADMIN"||(String(staff?.role||"").trim().toUpperCase()==="PRIMARY_SUPER_ADMIN"&&String(staff?.status||"").trim().toUpperCase()==="ACTIVE");return json({user:{...user,is_owner:primaryOwner,is_primary_super_admin:primaryOwner,staff_role:staff?.role||null,staff_status:staff?.status||null,staff_permissions:staff?.status==="ACTIVE"?JSON.parse(staff.permissions_json||"[]"):[]}});
   }
   await ensureUserCompatibilitySchema(db);
   try{await db.prepare("ALTER TABLE users ADD COLUMN plan_expires_at TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
