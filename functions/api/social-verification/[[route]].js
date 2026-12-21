@@ -58,14 +58,14 @@ async function identity(request,env){
  return {id:account.localId,email:String(account.email||"").toLowerCase()};
 }
 async function schema(db){
- await db.prepare("CREATE TABLE IF NOT EXISTS social_bio_verifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit','twitch')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform,profile_url))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS social_bio_verifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit','twitch','bluesky','x','linkedin')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform,profile_url))").run();
  const schemaRow=await db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='social_bio_verifications'").first();
- if(schemaRow?.sql&&!schemaRow.sql.includes("UNIQUE(user_id,platform,profile_url)")){
+ if(schemaRow?.sql&&(!schemaRow.sql.includes("UNIQUE(user_id,platform,profile_url)")||!schemaRow.sql.includes("'bluesky'")||!schemaRow.sql.includes("'x'")||!schemaRow.sql.includes("'linkedin'"))){
   await db.batch([
-   db.prepare("CREATE TABLE social_bio_verifications_v3 (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit','twitch')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform,profile_url))"),
-   db.prepare("INSERT INTO social_bio_verifications_v3(id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at) SELECT id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at FROM social_bio_verifications"),
+   db.prepare("CREATE TABLE social_bio_verifications_v4 (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,platform TEXT NOT NULL CHECK(platform IN ('facebook','instagram','reddit','twitch','bluesky','x','linkedin')),profile_url TEXT NOT NULL,code_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'STARTED' CHECK(status IN ('STARTED','PENDING','VERIFIED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,platform,profile_url))"),
+   db.prepare("INSERT INTO social_bio_verifications_v4(id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at) SELECT id,user_id,platform,profile_url,code_hash,status,review_note,reviewed_by,created_at,updated_at FROM social_bio_verifications"),
    db.prepare("DROP TABLE social_bio_verifications"),
-   db.prepare("ALTER TABLE social_bio_verifications_v3 RENAME TO social_bio_verifications")
+   db.prepare("ALTER TABLE social_bio_verifications_v4 RENAME TO social_bio_verifications")
   ]);
  }
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_social_bio_review ON social_bio_verifications(status,created_at)").run();
@@ -80,6 +80,9 @@ function normalizeProfile(platform,value){
  if(platform==="instagram"&&host==="instagram.com"&&/^\/[A-Za-z0-9._]+$/.test(path)&&!["p","reel","reels","stories","explore"].includes(path.split("/")[1]))return "https://www.instagram.com"+path+"/";
  if(platform==="reddit"&&(host==="reddit.com"||host==="old.reddit.com")&&(/^\/(user|u)\/[A-Za-z0-9_-]+$/.test(path)||/^\/r\/[A-Za-z0-9_]+$/.test(path)))return "https://www.reddit.com"+path+"/";
  if(platform==="twitch"&&host==="twitch.tv"&&/^\/[A-Za-z0-9_]{1,25}$/.test(path)&&!["directory","downloads","jobs","p","settings","subscriptions","turbo"].includes(path.slice(1).toLowerCase()))return "https://www.twitch.tv"+path;
+ if(platform==="bluesky"&&host==="bsky.app"&&/^\/profile\/[A-Za-z0-9._:-]+$/.test(path))return "https://bsky.app"+path;
+ if(platform==="x"&&(host==="x.com"||host==="twitter.com")&&/^\/[A-Za-z0-9_]{1,15}$/.test(path)&&!["home","search","explore","settings","messages","notifications","intent","share","hashtag"].includes(path.slice(1).toLowerCase()))return "https://x.com"+path;
+ if(platform==="linkedin"&&host==="linkedin.com"&&/^\/in\/[A-Za-z0-9%-]+$/.test(path))return "https://www.linkedin.com"+path+"/";
  return null;
 }
 async function isOwner(db,who,env){
@@ -123,7 +126,7 @@ export async function onRequest({request,env}){
   }
   if(route==="start"&&request.method==="POST"){
    const b=await request.json().catch(()=>null),platform=text(b?.platform,20).toLowerCase(),profile=normalizeProfile(platform,text(b?.profile_url,500));
-   if(!["facebook","instagram","reddit","twitch"].includes(platform))return json({error:"Choose Facebook, Instagram, Reddit or Twitch."},400);
+   if(!["facebook","instagram","reddit","twitch","bluesky","x","linkedin"].includes(platform))return json({error:"Choose a supported social profile."},400);
    if(!profile)return json({error:"Enter a valid public "+platform+" profile URL."},400);
    const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const random=new Uint8Array(6);crypto.getRandomValues(random);const code=Array.from(random,x=>alphabet[x%alphabet.length]).join("");
    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code));const hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
