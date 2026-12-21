@@ -1,6 +1,6 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const GEMINI_MODEL="gemini-2.5-flash";
-const WORKERS_TEXT_MODEL="@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const WORKERS_TEXT_MODEL="@cf/meta/llama-3.1-8b-instruct";
 const WORKERS_WHISPER_MODEL="@cf/openai/whisper";
 const WORKERS_IMAGE_MODEL="@cf/black-forest-labs/flux-1-schnell";
 const GLOBAL_DAILY_REQUEST_CAP=80,USER_DAILY_REQUEST_CAP=8,DAILY_NEURON_STOP=7000;
@@ -96,20 +96,23 @@ async function reserveWorkers(db,day,kind){
 async function workersText(env,db,day,system,messages){
  if(!freeWorkersEnabled(env))throw Error("WORKERS_FREE_NOT_CONFIRMED");
  await reserveWorkers(db,day,"text");
- const prompt=system+"\n\n"+messages.map(m=>(m.role==="assistant"?"Assistant: ":"User: ")+m.content).join("\n")+"\nAssistant:";
- const result=await env.AI.run(WORKERS_TEXT_MODEL,{prompt,max_tokens:700,temperature:.65});const answer=extractText(result).trim();if(!answer)throw Error("Workers AI returned an empty response");return answer;
+ const modelMessages=[{role:"system",content:system},...messages.map(m=>({role:m.role,content:m.content}))];
+ const result=await env.AI.run(WORKERS_TEXT_MODEL,{messages:modelMessages,max_tokens:900,temperature:.65,top_p:.9});
+ const answer=extractText(result).trim();if(!answer)throw Error("Cloudflare Workers AI returned an empty response");return answer;
 }
 async function assistantReply(env,db,day,system,messages,mode){
- try{const result=await geminiClassify(env,system,messages);return{reply:result.reply_text,engine:"Gemini AI",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options}}
- catch(geminiError){
-  if(/API key is missing|free-tier protection is not confirmed/i.test(geminiError.message||""))throw Object.assign(geminiError,{status:503});
+ const intent=fallbackImageIntent(messages.at(-1).content,mode);
+ try{
+  const reply=await workersText(env,db,day,system,messages);
+  return{reply,engine:"Cloudflare Workers AI · Llama 3.1 8B",intent,image_prompt:"",image_options:[]};
+ }catch(workersError){
+  if(workersError.status===429)throw Object.assign(Error("Cloudflare Workers AI free quota or rate limit is exhausted. AI is paused until the provider reset; no paid fallback was used."),{status:429,paused:true});
   try{
-   const reply=await workersText(env,db,day,system,messages);
-   const intent=fallbackImageIntent(messages.at(-1).content,mode);
-   return{reply,engine:"Cloudflare Workers AI",intent,image_prompt:"",image_options:[]};
-  }catch(workersError){
-   if(geminiError.status===429)throw Object.assign(Error("Gemini free quota is exhausted and the free Workers AI fallback is unavailable. AI is paused until the next UTC reset; no paid fallback was used."),{status:429,paused:true});
-   throw Error("Both free AI text engines are unavailable. No paid provider was used. "+(workersError.message==="WORKERS_FREE_NOT_CONFIRMED"?"Confirm Workers AI Free Plan protection in deployment settings.":"Please retry after the provider quota resets."));
+   const result=await geminiClassify(env,system,messages);
+   return{reply:result.reply_text,engine:"Gemini AI (free tier)",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
+  }catch(geminiError){
+   if(geminiError.status===429)throw Object.assign(Error("The configured free AI provider quota is exhausted. AI is paused until its reset; no paid provider was used."),{status:429,paused:true});
+   throw Error("Free AI engines are unavailable. Check the Cloudflare AI binding AI and WORKERS_AI_FREE_PLAN_CONFIRMED=true, or configure a verified-free Gemini fallback. No paid provider was used. "+(workersError.message||""));
   }
  }
 }
