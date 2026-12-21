@@ -18,6 +18,8 @@ assert.match(backend,/if\(route==="primary-admin\/plans"&&request\.method==="GET
 assert.match(backend,/if\(route==="primary-admin\/plan"&&request\.method==="PUT"\)\{\s*await ensureVipMembershipSchema\(db\)/,"Plan save must initialize schema before writing");
 assert.ok(admin.includes('api("primary-admin/manual-coins"'),"Owner coin UI must call the Primary Admin route");
 assert.ok(admin.includes('api("primary-admin/payment-settings"'),"Owner payment UI must call the payment settings route");
+assert.match(admin,/new AbortController\(\),timer=setTimeout\(\(\)=>controller\.abort\(\),25000\)/,"Primary Owner API requests must time out instead of leaving sections stuck indefinitely");
+assert.match(admin,/error\.status=r\.status;error\.code=d\.code/,"Primary Owner API errors must preserve HTTP status and backend error codes");
 assert.match(admin,/Loaded "\+rows\.length\+" saved plan configurations/,"Plan loader must expose a successful loaded state");
 assert.match(admin,/Could not load plan settings:/,"Plan loader must expose API failures instead of remaining stuck");
 assert.match(admin,/Plan settings saved and reloaded from the database/,"Plan save must confirm persisted values were fetched back");
