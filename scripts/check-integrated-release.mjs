@@ -61,7 +61,7 @@ const ownerRoutes=[...primary.matchAll(/<a class="owner-nav" href="#([^"]+)"/g)]
 assert(ownerRoutes.length===18&&new Set(ownerRoutes).size===18,"Primary Owner workspace must expose 18 unique section routes.");
 for(const route of ownerRoutes)assert(primary.includes('id="'+route+'"')&&primary.includes(route+':"'),"Primary Owner route must map to a dedicated section: "+route);
 assert(primary.includes("primary-admin/request-inbox")&&primary.includes("function loadOwnerRequestInbox")&&primary.includes("requestInboxSection:\"requests\"")&&primary.includes("ownerRequestInboxBadge")&&read("admin.html").includes("requests.view")&&read("admin.html").includes("function loadStaffRequestInbox"),"Owner and permission-enabled staff workspaces must expose the connected pending request inbox.");
-assert(read("functions/api/[[route]].js").includes('"requests.view"')&&read("functions/api/[[route]].js").includes('staffPermissions.includes("requests.view")'),"Request inbox permission must be accepted and enforced server-side for staff accounts.");
+assert(read("functions/_shared/api-router.js").includes('"requests.view"')&&read("functions/_shared/api-router.js").includes('staffPermissions.includes("requests.view")'),"Request inbox permission must be accepted and enforced server-side for staff accounts.");
 
 
 assert(social.includes('const PROVIDERS=["youtube","bluesky","mastodon"]'),"OAuth provider allowlist must exclude retired Meta and Twitch integrations.");
@@ -120,7 +120,7 @@ assert(terms.includes("does not offer coins, payments or other rewards for watch
 assert(login.includes("sendPasswordResetEmail")&&login.includes('id="forgotBtn"'),"Login must expose Firebase password recovery.");
 assert(dashboard.includes("verifyBeforeUpdateEmail")&&dashboard.includes("reauthenticateWithCredential")&&dashboard.includes("updatePassword"),"User Change Email and Change Password must remain separate verified flows.");
 assert(primary.includes('id="ownerForgotPassword"')&&primary.includes('id="ownerEmailForm"')&&primary.includes('id="ownerPasswordForm"'),"Primary Owner must retain separate recovery, Change Email and Change Password controls.");
-const accountApi=read("functions/api/[[route]].js");
+const accountApi=read("functions/_shared/api-router.js");
 assert(accountApi.includes("ACCOUNT_EMAIL_CHANGED")&&accountApi.includes("UPDATE users SET email=?")&&accountApi.includes("UPDATE primary_admins SET email=?"),"Verified email changes must sync to D1 and be audited.");
 assert(accountApi.includes("CREATE TABLE IF NOT EXISTS vip_payment_settings")&&accountApi.includes("CREATE TABLE IF NOT EXISTS membership_requests")&&accountApi.includes("status IN ('pending','approved','rejected')"),"VIP receiving settings and pending payment requests must be persisted in D1.");
 assert(accountApi.includes('route==="primary-admin/payment-settings"')&&accountApi.includes('["approve","reject"].includes(action)')&&accountApi.includes("UPDATE users SET plan_key=?,plan_tier=?,plan_expires_at=?")&&accountApi.includes("plan_expires_at TEXT")&&accountApi.includes("VIP_MEMBERSHIP_ACTIVATED"),"Primary Owner payment configuration and dated VIP activation must be server-side.");
@@ -155,7 +155,7 @@ assert(earnCenter.includes("/api/link-preview")&&earnCenter.includes("targetMedi
 assert(earnCenter.includes("function validateCreateForm()")&&earnCenter.includes("walletBalance<budget")&&earnCenter.includes("taskBudgetValidation"),"Earn Center publish button must validate required fields and show an insufficient-wallet message.");
 assert(earnApi.includes("c.thumbnail_url")&&earnApi.includes("thumbnail_url,reward_coins")&&earnApi.includes("PRAGMA table_info(earn_campaigns)")&&earnCenter.includes("thumbnail_url"),"Earn Center thumbnails must be migrated into D1 and returned for Discover, My Tasks and My campaigns.");
 assert(earnApi.includes("notifyManagement(db,env")&&earnApi.includes("CAMPAIGN_PUBLISHED")&&earnApi.includes("PROOF_SUBMITTED")&&earnApi.includes("CREATOR_ACCEPTED"),"Earn Center user actions must create notifications for the user, campaign owner and management accounts.");
-assert(earnApi.includes('includes("earn.view")')&&read("functions/api/[[route]].js").includes('"earn.view"')&&read("primary-admin.html").includes('value="earn.view"')&&read("admin.html").includes("staffEarnNotifications"),"Earn Center notifications must be permission-gated and visible in the staff workspace when the Primary Owner grants earn.view.");
+assert(earnApi.includes('includes("earn.view")')&&read("functions/_shared/api-router.js").includes('"earn.view"')&&read("primary-admin.html").includes('value="earn.view"')&&read("admin.html").includes("staffEarnNotifications"),"Earn Center notifications must be permission-gated and visible in the staff workspace when the Primary Owner grants earn.view.");
 assert(read("earn-center-admin.html").includes("data-open-notice")&&read("earn-center-admin.html").includes("Open related item"),"Primary Owner Earn Center notifications must open their related campaign or creator submission.");
 
 const earnAdmin=read("earn-center-admin.html"),geminiApi=read("functions/api/ai-assistant/[[route]].js");
