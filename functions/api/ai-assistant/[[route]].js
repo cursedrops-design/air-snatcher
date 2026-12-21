@@ -1,5 +1,5 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
-const GEMINI_MODEL="gemini-2.5-flash";
+const GEMINI_MODEL="gemini-3.5-flash-lite";
 const WORKERS_TEXT_MODEL="@cf/meta/llama-3.1-8b-instruct";
 const WORKERS_WHISPER_MODEL="@cf/openai/whisper";
 const WORKERS_IMAGE_MODEL="@cf/black-forest-labs/flux-1-schnell";
