@@ -25,6 +25,7 @@
   const trim=make("div","as-deco-topline");layer.append(trim);
   if(family==="CHRISTMAS"){
    const garland=svgNode('<svg viewBox="0 0 1200 72" preserveAspectRatio="none" aria-hidden="true"><path d="M0 5Q150 74 300 24T600 24T900 24T1200 5" fill="none" stroke="#176b43" stroke-width="8"/><path d="M0 5Q150 74 300 24T600 24T900 24T1200 5" fill="none" stroke="#d8eadb" stroke-width="2" stroke-dasharray="5 9"/><g fill="#c51f3a" stroke="#fff" stroke-width="2"><circle cx="160" cy="42" r="8"/><circle cx="174" cy="45" r="7"/><circle cx="168" cy="57" r="7"/><circle cx="490" cy="27" r="8"/><circle cx="504" cy="30" r="7"/><circle cx="498" cy="42" r="7"/><circle cx="820" cy="32" r="8"/><circle cx="834" cy="35" r="7"/><circle cx="828" cy="47" r="7"/><circle cx="1080" cy="24" r="8"/><circle cx="1094" cy="27" r="7"/><circle cx="1088" cy="39" r="7"/></g><g fill="#176b43"><path d="m135 42 24-23-5 24-19 5 22-2-12 17Zm330-16 24-22-5 24-19 5 22-2-12 17Zm330 6 24-22-5 24-19 5 22-2-12 17Zm260-8 24-22-5 24-19 5 22-2-12 17Z"/></g></svg>',"as-deco-garland");layer.append(garland);
+   const greeting=make("span","as-seasonal-greeting");greeting.textContent="🎄 Season's Greetings";greeting.setAttribute("aria-label","Season's Greetings");layer.append(greeting);
   }
   const snowCount=family==="CHRISTMAS"?8+style*2:family==="NEW_YEAR"?0:style%3;
   if(family==="CHRISTMAS"||family==="NEW_YEAR"){
@@ -49,9 +50,7 @@
   if(hero){
    hero.classList.add("as-festival-header");
    if(spec.corner&&typeof spec.corner==="string"&&spec.corner!=="powder"&&spec.corner!=="kites"&&spec.corner!=="rakhi")hero.append(svgNode(spec.corner,"as-festival-corner as-deco-corner-left"),svgNode(spec.corner,"as-festival-corner as-deco-corner-right"));
-   if(family==="CHRISTMAS"){
-    const greeting=make("span","as-seasonal-greeting");greeting.textContent="🎄 Season's Greetings";greeting.setAttribute("aria-label","Season's Greetings");hero.append(greeting);
-   }
+   if(family==="CHRISTMAS")hero.dataset.festivalGreeting="christmas";
   }
   if(family==="CHRISTMAS"){
    const logo=document.querySelector('aside img[src*="as-logo"],.workspace-nav-shell img[src*="as-logo"]');
