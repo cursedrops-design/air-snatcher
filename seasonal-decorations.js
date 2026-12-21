@@ -16,13 +16,16 @@
  const ORNAMENTS={CHRISTMAS:{corner:holly,extra:pine},DIWALI:{hanging:diya,corner:rangoli},EID:{hanging:lantern,corner:crescent},HOLI:{corner:"powder"},NEW_YEAR:{corner:confetti,extra:confetti},NAVRATRI:{corner:rangoli,extra:diya},GANESH:{corner:rangoli,extra:rangoli},ONAM:{corner:rangoli,extra:sun},PONGAL:{corner:sun,extra:rangoli},KITE_FESTIVAL:{corner:"kites",extra:sun},RAKSHA_BANDHAN:{corner:"rakhi",extra:rangoli},VALENTINE:{corner:heart,extra:heart}};
  const layerId="as-seasonal-decorations";
  function make(tag,cls){const n=document.createElement(tag);if(cls)n.className=cls;return n;}
- function remove(){document.getElementById(layerId)?.remove();document.querySelectorAll(".as-festival-header,.as-festival-logo-wrap").forEach(n=>n.classList.remove("as-festival-header","as-festival-logo-wrap"));document.querySelectorAll(".as-festival-corner,.as-santa-hat").forEach(n=>n.remove());}
+ function remove(){document.getElementById(layerId)?.remove();document.querySelectorAll(".as-festival-header,.as-festival-logo-wrap").forEach(n=>n.classList.remove("as-festival-header","as-festival-logo-wrap"));document.querySelectorAll(".as-festival-corner,.as-santa-hat,.as-seasonal-greeting").forEach(n=>n.remove());}
  function svgNode(markup,cls){const n=make("span",cls);n.innerHTML=markup;return n;}
  function apply(state){
   remove();if(!state||!state.enabled||!state.festival||state.festival==="default")return;
   const family=String(state.festival).toUpperCase().replace(/_\d{2}$/,""),style=Math.max(1,Math.min(10,Number(state.styleId)||1)),spec=ORNAMENTS[family]||{corner:rangoli,extra:sun};
   const layer=make("div");layer.id=layerId;layer.dataset.festival=family;layer.dataset.style=String(style);layer.setAttribute("aria-hidden","true");
   const trim=make("div","as-deco-topline");layer.append(trim);
+  if(family==="CHRISTMAS"){
+   const garland=svgNode('<svg viewBox="0 0 1200 72" preserveAspectRatio="none" aria-hidden="true"><path d="M0 5Q150 74 300 24T600 24T900 24T1200 5" fill="none" stroke="#176b43" stroke-width="8"/><path d="M0 5Q150 74 300 24T600 24T900 24T1200 5" fill="none" stroke="#d8eadb" stroke-width="2" stroke-dasharray="5 9"/><g fill="#c51f3a" stroke="#fff" stroke-width="2"><circle cx="160" cy="42" r="8"/><circle cx="174" cy="45" r="7"/><circle cx="168" cy="57" r="7"/><circle cx="490" cy="27" r="8"/><circle cx="504" cy="30" r="7"/><circle cx="498" cy="42" r="7"/><circle cx="820" cy="32" r="8"/><circle cx="834" cy="35" r="7"/><circle cx="828" cy="47" r="7"/><circle cx="1080" cy="24" r="8"/><circle cx="1094" cy="27" r="7"/><circle cx="1088" cy="39" r="7"/></g><g fill="#176b43"><path d="m135 42 24-23-5 24-19 5 22-2-12 17Zm330-16 24-22-5 24-19 5 22-2-12 17Zm330 6 24-22-5 24-19 5 22-2-12 17Zm260-8 24-22-5 24-19 5 22-2-12 17Z"/></g></svg>',"as-deco-garland");layer.append(garland);
+  }
   const snowCount=family==="CHRISTMAS"?8+style*2:family==="NEW_YEAR"?0:style%3;
   if(family==="CHRISTMAS"||family==="NEW_YEAR"){
    const zone=make("div","as-deco-particle-zone");const count=family==="CHRISTMAS"?snowCount:12+style*2;
@@ -43,12 +46,23 @@
   if(spec.extra){const extra=svgNode(spec.extra,"as-deco-extra");layer.append(extra)}
   document.body.append(layer);
   const hero=document.querySelector("main#mainContent>header")||document.querySelector("main>header");
-  if(hero){hero.classList.add("as-festival-header");if(spec.corner&&typeof spec.corner==="string"&&spec.corner!=="powder"&&spec.corner!=="kites"&&spec.corner!=="rakhi"){hero.append(svgNode(spec.corner,"as-festival-corner as-deco-corner-left"),svgNode(spec.corner,"as-festival-corner as-deco-corner-right"))}}
+  if(hero){
+   hero.classList.add("as-festival-header");
+   if(spec.corner&&typeof spec.corner==="string"&&spec.corner!=="powder"&&spec.corner!=="kites"&&spec.corner!=="rakhi")hero.append(svgNode(spec.corner,"as-festival-corner as-deco-corner-left"),svgNode(spec.corner,"as-festival-corner as-deco-corner-right"));
+   if(family==="CHRISTMAS"){
+    const greeting=make("span","as-seasonal-greeting");greeting.textContent="🎄 Season's Greetings";greeting.setAttribute("aria-label","Season's Greetings");hero.append(greeting);
+   }
+  }
   if(family==="CHRISTMAS"){
    const logo=document.querySelector('aside img[src*="as-logo"],.workspace-nav-shell img[src*="as-logo"]');
-   const anchor=logo?.closest("a");if(anchor){anchor.classList.add("as-festival-logo-wrap");anchor.append(svgNode('<svg viewBox="0 0 40 32" aria-hidden="true"><path d="M4 24 18 4 34 24Z" fill="#c51f3a" stroke="#8e142a" stroke-width="2"/><path d="M4 24q15-7 30 0v5H4Z" fill="#fff"/><circle cx="18" cy="5" r="3" fill="#fff"/></svg>',"as-santa-hat"))}
+   const anchor=logo?.closest("a");
+   if(anchor){
+    anchor.classList.add("as-festival-logo-wrap");
+    anchor.append(svgNode('<svg viewBox="0 0 54 42" aria-hidden="true" focusable="false"><path d="M4 29 22 5 43 28Z" fill="#c51f3a" stroke="#8e142a" stroke-width="2"/><path d="M4 29q20-8 39 0v7H4Z" fill="#fff" stroke="#e8e8e8" stroke-width="1"/><circle cx="22" cy="5" r="4" fill="#fff"/><path d="M35 12q10-8 14 1-8 2-14-1Zm-2 3q-8 7-15 2 7-6 15-2Z" fill="#176b43"/><circle cx="32" cy="18" r="3.5" fill="#c51f3a"/><circle cx="38" cy="17" r="3" fill="#c51f3a"/></svg>',"as-santa-hat"));
+   }
   }
  }
  window.AirSnatcherSeasonalDecorations={apply,remove};
+ window.addEventListener("as-seasonal-theme-change",event=>apply(event.detail));
  if(window.__AS_SEASONAL_THEME__)apply(window.__AS_SEASONAL_THEME__);
 })();
