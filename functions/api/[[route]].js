@@ -357,6 +357,18 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
   // Keep the core dashboard identity request independent of unrelated D1 migrations.
+  if(route==="rewards/wallet"&&request.method==="GET"){
+   await ensureUserCompatibilitySchema(db);
+   await db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,display_name,role,status) VALUES (?,?, 'FIREBASE_AUTH',?,'USER','ACTIVE')").bind(identity.id,identity.email,identity.name).run();
+   const account=await db.prepare("SELECT id,status FROM users WHERE id=?").bind(identity.id).first();
+   if(!account)return json({error:"Account profile could not be created."},403);
+   if(account.status!=="ACTIVE")return json({error:"This account is currently suspended."},403);
+   if(!identity.emailVerified)return json({error:"Please verify your email address before accessing Air Snatcher.",code:"EMAIL_VERIFICATION_REQUIRED"},403);
+   await db.prepare("CREATE TABLE IF NOT EXISTS coin_wallets (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),held_balance INTEGER NOT NULL DEFAULT 0 CHECK(held_balance>=0),total_earned INTEGER NOT NULL DEFAULT 0,total_spent INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("INSERT OR IGNORE INTO coin_wallets(user_id,balance) VALUES (?,0)").bind(account.id).run();
+   const wallet=await db.prepare("SELECT balance,held_balance,total_earned,total_spent,updated_at FROM coin_wallets WHERE user_id=?").bind(account.id).first();
+   return json({wallet:wallet||{balance:0,held_balance:0,total_earned:0,total_spent:0}});
+  }
   if(route==="me"&&request.method==="GET"){
    await ensureUserCompatibilitySchema(db);
    await db.prepare("CREATE TABLE IF NOT EXISTS primary_admins (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,email TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
