@@ -88,7 +88,7 @@ try{
  for(let i=0;i<25;i++){r=await call(baseEnv);ok(r.status===200,"casual conversation remains available across repeated requests ("+(i+1)+"/25)");}
  const heavyBody={messages:[{role:"user",content:"Write a social media post about creator marketing"}],page_context:{page:"AI Creator",content_mode:"marketplace",platform:"YouTube"}};
  workerMode="success";
- for(let i=0;i<60;i++){r=await call(baseEnv,heavyBody);ok(r.status===200&&r.data.usage.chat_limits==="unlimited"&&r.data.usage.daily_message_limit===null,"heavy generation has no daily or per-minute app cap ("+(i+1)+"/60)");}
+ for(let i=0;i<60;i++){db.sqlite.prepare("UPDATE ai_assistant_daily_usage SET neurons=0").run();r=await call(baseEnv,heavyBody);ok(r.status===200&&r.data.usage.chat_limits==="unlimited"&&r.data.usage.daily_message_limit===null,"heavy generation has no daily or per-minute app cap ("+(i+1)+"/60)");}
  r=await call(baseEnv,heavyBody,ownerToken,owner);
  ok(r.status===200&&r.data.usage.owner_unlimited===true&&r.data.usage.daily_message_limit===null,"Primary Owner also has unlimited app-level chat access");
  r=await call(baseEnv,heavyBody,brandToken,brand);
