@@ -46,11 +46,18 @@ async function schema(db){
  "CREATE TABLE IF NOT EXISTS earn_global_notifications (id TEXT PRIMARY KEY,event_type TEXT NOT NULL,title TEXT NOT NULL,message TEXT NOT NULL,reference_id TEXT NOT NULL DEFAULT '',dedupe_key TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE INDEX IF NOT EXISTS idx_earn_global_notifications_created ON earn_global_notifications(created_at DESC)",
  "CREATE TABLE IF NOT EXISTS earn_global_notification_reads (notification_id TEXT NOT NULL REFERENCES earn_global_notifications(id) ON DELETE CASCADE,user_id TEXT NOT NULL,read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(notification_id,user_id))",
+ "CREATE TABLE IF NOT EXISTS earn_global_notification_migrations (migration_key TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS earn_refund_requests (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),campaign_id TEXT,failure_id TEXT,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PENDING',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS admin_refund_logs (id TEXT PRIMARY KEY,admin_id TEXT NOT NULL REFERENCES users(id),user_id TEXT NOT NULL REFERENCES users(id),campaign_id TEXT,amount INTEGER NOT NULL CHECK(amount>0),reason TEXT NOT NULL,refund_type TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
  "CREATE TABLE IF NOT EXISTS earn_campaign_failures (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,brand_name TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT '',platform TEXT NOT NULL DEFAULT '',brief TEXT NOT NULL DEFAULT '',target_url TEXT NOT NULL DEFAULT '',requested_reward INTEGER NOT NULL DEFAULT 0,requested_slots INTEGER NOT NULL DEFAULT 0,requested_budget INTEGER NOT NULL DEFAULT 0,failure_reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'FAILED',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
  ];
  for(const q of sql)await db.prepare(q).run();
+ const legacyGlobalMigration=await db.prepare("SELECT migration_key FROM earn_global_notification_migrations WHERE migration_key='legacy-admin-events-v1'").first();
+ if(!legacyGlobalMigration){
+  await db.prepare("INSERT OR IGNORE INTO earn_global_notifications(id,event_type,title,message,reference_id,dedupe_key,created_at) SELECT lower(hex(randomblob(16))),n.event_type,n.title,n.message,n.reference_id,substr(n.event_type||'|'||n.reference_id||'|'||n.title||'|'||n.message,1,1800),n.created_at FROM earn_notifications n WHERE EXISTS(SELECT 1 FROM primary_admins p WHERE p.user_id=n.user_id AND p.status='ACTIVE') OR EXISTS(SELECT 1 FROM staff_role_assignments st WHERE st.user_id=n.user_id AND st.status='ACTIVE')").run();
+  await db.prepare("INSERT OR IGNORE INTO earn_global_notification_reads(notification_id,user_id,read_at) SELECT g.id,n.user_id,r.read_at FROM earn_global_notifications g JOIN earn_notifications n ON g.dedupe_key=substr(n.event_type||'|'||n.reference_id||'|'||n.title||'|'||n.message,1,1800) JOIN earn_admin_notification_reads r ON r.notification_id=n.id").run();
+  await db.prepare("INSERT OR IGNORE INTO earn_global_notification_migrations(migration_key) VALUES ('legacy-admin-events-v1')").run();
+ }
  const ensureCampaignColumn=async(name,definition)=>{
   const current=await db.prepare("PRAGMA table_info(earn_campaigns)").all();
   const columns=current.results||[];
