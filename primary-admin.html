@@ -645,7 +645,7 @@ let manualCoinLookup=null;
 $("manualCoinLookup")?.addEventListener("click",async()=>{
  const input=$("manualCoinUser"),status=$("manualCoinStatus"),result=$("manualCoinLookupResult"),button=$("manualCoinLookup"),key=input.value.trim();
  manualCoinLookup=null;result.classList.add("hidden");if(!key){status.textContent="Enter a User ID or email first.";return}
- button.disabled=true;status.textContent="Loading…";
+ button.disabled=true;status.textContent="Loading...";
  try{const d=await api("admin/manual-coins",{method:"POST",body:JSON.stringify({action:"lookup",user_id_or_email:key})});manualCoinLookup=d;result.textContent=(d.user.display_name||"User")+" · "+d.user.email+" · Current balance: "+Number(d.wallet.balance||0).toLocaleString()+" AIR Coins · ID: "+d.user.id;result.classList.remove("hidden");status.textContent="User found. Ready to apply a coin update."}
  catch(error){status.textContent=error.message}
  finally{button.disabled=false}
