@@ -307,6 +307,7 @@ $("seasonalThemePreview")?.addEventListener("click",()=>{
  const chosen=$( "activeUserTheme")?.value||"AUTO";
  const schedules=readSeasonalSchedulesFromUI();
  const selected=chosen!=="AUTO"&&chosen!=="LUXURY_SILVER"?chosen:(schedules.find(x=>x.enabled)?.theme_key||"CHRISTMAS_01");
+ try{sessionStorage.setItem("air_snatcher_owner_session","active")}catch{}
  const url="/dashboard.html?owner_view=1&theme_preview="+encodeURIComponent(selected);
  window.open(url,"_blank","noopener");
 });
