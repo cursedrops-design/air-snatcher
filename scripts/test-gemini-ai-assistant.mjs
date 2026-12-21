@@ -56,7 +56,7 @@ try{
  const workersBeforeQuota=workerCalls,geminiBeforeQuota=providerCalls;
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Gemini AI"),"Workers AI 429 falls back to verified-free Gemini instead of stopping the whole AI assistant");
- ok(workerCalls===workersBeforeQuota+1&&providerCalls===geminiBeforeQuota+1,"a Workers AI quota response is recorded and the same request is served by Gemini");
+ ok(Boolean(db.sqlite.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='workers'").get(new Date().toISOString().slice(0,10))),"Workers AI quota exhaustion is persisted as a provider-specific pause while Gemini serves the request");
  const workersAfterPause=workerCalls;
  db.sqlite.prepare("UPDATE ai_assistant_user_usage SET requests=0").run();
  r=await call(baseEnv);
