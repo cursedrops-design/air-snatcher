@@ -210,6 +210,13 @@ async function extractSpki(der){
 }
 export async function onRequest(context){
  const {request,env}=context,url=new URL(request.url),route=url.pathname.replace(/^\/api\/?/,"").replace(/\/$/,"");
+ if(request.method==="OPTIONS"){
+  const origin=request.headers.get("Origin")||"";
+  const allowedOrigins=String(env.ALLOWED_ORIGINS||"").split(",").map(value=>value.trim()).filter(Boolean);
+  const headers=new Headers({"Allow":"GET, POST, PUT, PATCH, DELETE, OPTIONS","Access-Control-Allow-Methods":"GET, POST, PUT, PATCH, DELETE, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type, Accept","Access-Control-Max-Age":"86400","Vary":"Origin"});
+  if(origin&&allowedOrigins.includes(origin))headers.set("Access-Control-Allow-Origin",origin);
+  return new Response(null,{status:204,headers});
+ }
  if(request.method==="GET"&&route==="youtube/latest"){
   const raw=url.searchParams.get("url")||"";
   let channelUrl;try{channelUrl=new URL(raw)}catch{return json({error:"Enter a valid YouTube channel URL."},400)}
