@@ -41,7 +41,7 @@ try{
  workerMode="unavailable";
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Gemini AI"),"verified-free Gemini is used only as a fallback when Workers AI is unavailable");
- ok(providerCalls===1&&lastGeminiRequest.url.includes("models/gemini-2.5-flash:generateContent"),"Gemini fallback calls the configured Gemini 2.5 Flash model");
+ ok(providerCalls===1&&lastGeminiRequest.url.includes("models/gemini-3.5-flash-lite:generateContent"),"Gemini fallback calls the configured Gemini 3.5 Flash-Lite model");
  ok(lastGeminiRequest.headers["x-goog-api-key"]==="gemini-test-secret"&&!lastGeminiRequest.url.includes("gemini-test-secret")&&!JSON.stringify(r.data).includes("gemini-test-secret"),"Gemini API key stays server-side and is never exposed");
  providerMode="image";workerMode="unavailable";
  r=await call(baseEnv,{messages:[{role:"user",content:"concept he ek robber jo kabhi nahi pakda gaya iska image genrate karo yotube k liye thumbnail"}],page_context:{page:"AI Creator",content_mode:"thumbnail",platform:"YouTube"}});
@@ -64,10 +64,20 @@ try{
  db.sqlite.prepare("UPDATE ai_assistant_user_usage SET requests=0").run();
  providerMode="quota";workerMode="unavailable";
  r=await call(baseEnv);
- ok(r.status===429&&r.data.paused===true,"Gemini quota response pauses requests until the next UTC reset");
+ ok(r.status===503&&Boolean(db.sqlite.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='gemini'").get(new Date().toISOString().slice(0,10))),"Gemini quota exhaustion is stored as a Gemini-only pause");
  const callsBefore=providerCalls;
+ db.sqlite.prepare("DELETE FROM ai_assistant_provider_pauses WHERE provider='workers'").run();
+ workerMode="success";
  r=await call(baseEnv);
- ok(r.status===429&&providerCalls===callsBefore,"paused Gemini quota does not call the provider again");
+ ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI")&&providerCalls===callsBefore,"Gemini pause does not block the still-available Workers AI provider");
+ db.sqlite.prepare("DELETE FROM ai_assistant_user_provider_usage").run();
+ db.sqlite.prepare("DELETE FROM ai_assistant_provider_pauses").run();
+ db.sqlite.prepare("UPDATE ai_assistant_daily_usage SET requests=0,neurons=0,paused_until=NULL,pause_reason=''").run();
+ db.sqlite.prepare("UPDATE ai_assistant_user_usage SET requests=0").run();
+ workerMode="unavailable";providerMode="success";
+ for(let i=0;i<8;i++){r=await call(baseEnv);ok(r.status===200&&r.data.engine.includes("Gemini AI"),"per-provider free allowance keeps Gemini available after Workers AI failure ("+(i+1)+"/8)");}
+ r=await call(baseEnv);
+ ok(r.status===429&&r.data.paused===true,"requests pause only after both configured free-provider allowances are exhausted");
  console.log("AI Assistant free-provider tests passed: "+checks+" assertions.");
 }catch(e){console.error(e);process.exitCode=1}
 finally{globalThis.fetch=originalFetch;db.sqlite.close()}
