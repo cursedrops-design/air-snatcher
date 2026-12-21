@@ -3,7 +3,6 @@ const GEMINI_MODEL="gemini-3.5-flash-lite";
 const WORKERS_TEXT_MODEL="@cf/meta/llama-3.1-8b-instruct";
 const WORKERS_WHISPER_MODEL="@cf/openai/whisper";
 const WORKERS_IMAGE_MODEL="@cf/black-forest-labs/flux-1-schnell";
-const DAILY_NEURON_STOP=7000;
 const dayUTC=()=>new Date().toISOString().slice(0,10);
 const resetUTC=()=>{const d=new Date();d.setUTCHours(24,0,0,0);return d.toISOString()};
 const freeWorkersEnabled=env=>Boolean(env.AI&&env.WORKERS_AI_FREE_PLAN_CONFIRMED==="true");
@@ -124,8 +123,9 @@ async function generateFreeImages(env,db,day,options){
 }
 async function reserveWorkers(db,day,kind){
  const cost={text:1800,whisper:1200,image:100}[kind]||1800;
- const result=await db.prepare("UPDATE ai_assistant_daily_usage SET neurons=neurons+?,updated_at=CURRENT_TIMESTAMP WHERE day_utc=? AND neurons+?<=?").bind(cost,day,cost,DAILY_NEURON_STOP).run();
- if(!(result.meta?.changes>0))throw Error("Cloudflare Workers AI daily free-neuron safety cap reached. No further Workers AI calls will be made today.");
+ // Usage is recorded for diagnostics only. Do not impose an AIR SNATCHER neuron/request cap;
+ // the provider's own free-tier 429/Retry-After response controls provider pauses.
+ await db.prepare("UPDATE ai_assistant_daily_usage SET neurons=neurons+?,updated_at=CURRENT_TIMESTAMP WHERE day_utc=?").bind(cost,day).run();
 }
 async function workersText(env,db,day,system,messages,maxTokens=900){
  if(!freeWorkersEnabled(env))throw Error("WORKERS_FREE_NOT_CONFIRMED");
@@ -226,8 +226,15 @@ async function transcribe(env,db,day,audio){
 }
 async function makeImage(env,db,day,prompt){
  if(!freeWorkersEnabled(env))throw Error("Image generation is disabled until Cloudflare Workers AI Free Plan is explicitly confirmed.");
+ const pause=await providerPause(db,"workers");
+ if(pause&&Date.parse(pause.paused_until)>Date.now())throw Error("Cloudflare Workers AI is paused until its confirmed Retry-After window or free-quota reset.");
  await reserveWorkers(db,day,"image");
- const result=await env.AI.run(WORKERS_IMAGE_MODEL,{prompt,num_steps:4});
+ let result;
+ try{result=await env.AI.run(WORKERS_IMAGE_MODEL,{prompt,num_steps:4});}
+ catch(error){
+  if(error?.status===429)await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,providerPauseUntil(error,resetUTC()),String(error.message||"Workers AI image quota exhausted").slice(0,300)).run();
+  throw error;
+ }
  const image=result?.image||result?.result?.image;if(!image)throw Error("Cloudflare FLUX returned no image.");
  return typeof image==="string"?(image.startsWith("data:")?image:"data:image/jpeg;charset=utf-8;base64,"+image):bytesToDataUrl(new Uint8Array(image),"image/jpeg");
 }
