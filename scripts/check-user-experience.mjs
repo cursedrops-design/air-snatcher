@@ -49,7 +49,7 @@ for(const page of pages){
 }
 
 const dashboard=fs.readFileSync(path.join(root,"dashboard.html"),"utf8");
-const apiSource=fs.readFileSync(path.join(root,"functions/api/[[route]].js"),"utf8");
+const apiSource=fs.readFileSync(path.join(root,"functions/_shared/api-router.js"),"utf8");
 if(!dashboard.includes('const d=await api("/api/me"),p=d?.user;'))failures.push("dashboard.html -> real Firebase session must load its D1 profile from /api/me");
 if(!dashboard.includes('finally{\n  if(!redirecting){revealWorkspace();'))failures.push("dashboard.html -> dashboard bootstrap must reveal the workspace in finally");
 if(dashboard.includes('const socialGate=await api("/api/social-auth/status")')||dashboard.includes('const onboarding=await api("/api/rewards/onboarding")'))failures.push("dashboard.html -> obsolete social onboarding gate must not block real user dashboard bootstrap");
