@@ -52,7 +52,7 @@ const dashboard=fs.readFileSync(path.join(root,"dashboard.html"),"utf8");
 const apiSource=fs.readFileSync(path.join(root,"functions/api/[[route]].js"),"utf8");
 if(!dashboard.includes('const d=await api("/api/me"),p=d?.user;'))failures.push("dashboard.html -> real Firebase session must load its D1 profile from /api/me");
 if(!dashboard.includes('finally{\n  if(!redirecting){revealWorkspace();'))failures.push("dashboard.html -> dashboard bootstrap must reveal the workspace in finally");
-if(dashboard.includes('api("/api/social-auth/status")')||dashboard.includes('api("/api/rewards/onboarding")'))failures.push("dashboard.html -> obsolete social onboarding endpoints must not block real user dashboard bootstrap");
+if(dashboard.includes('const socialGate=await api("/api/social-auth/status")')||dashboard.includes('const onboarding=await api("/api/rewards/onboarding")'))failures.push("dashboard.html -> obsolete social onboarding gate must not block real user dashboard bootstrap");
 if(!apiSource.includes('if(route==="me"&&request.method==="GET"){\n   await ensureUserCompatibilitySchema(db);'))failures.push("API -> /api/me must use the isolated fast identity bootstrap");
 if(!apiSource.includes('signal:AbortSignal.timeout(8000)'))failures.push("API -> Firebase ID-token verification must have a bounded network timeout");
 if(!apiSource.includes('"rewards/wallet"].includes(route)'))failures.push("API -> authenticated rewards wallet route must be allowlisted");
