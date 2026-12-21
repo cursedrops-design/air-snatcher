@@ -43,8 +43,8 @@ export function mountAiCreator(api){
  #asAiLauncher .as-ai-spark{font-size:19px;line-height:1}
  .as-ai-task-fill{margin-top:10px;border:1px solid #cbd5e1;border-radius:10px;background:#26384c;color:#fff;padding:9px 13px;font-size:12px;font-weight:850;cursor:pointer}
  .as-ai-task-fill:hover{background:#40556e}
- #asAiBackdrop{position:fixed;inset:0;z-index:1300;background:rgba(15,23,42,.13);backdrop-filter:blur(1px);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
- #asAiBackdrop.as-open{opacity:1;visibility:visible}
+ #asAiBackdrop{position:fixed;inset:0;z-index:1300;background:rgba(15,23,42,.13);backdrop-filter:blur(1px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .25s,visibility .25s}
+ #asAiBackdrop.as-open{opacity:1;visibility:visible;pointer-events:auto}
  #asAiPanel{position:fixed;right:0;top:0;bottom:0;z-index:1301;width:min(410px,calc(100vw - 24px));max-width:410px;height:100dvh;display:flex;flex-direction:column;overflow:hidden;border:0;border-left:1px solid #c3ceda;border-radius:22px 0 0 22px;background:linear-gradient(145deg,#fff,#f1f5f9);box-shadow:-18px 0 65px #17283b38;color:#26384c;transform:translateX(105%);transition:transform .28s cubic-bezier(.2,.75,.2,1);visibility:hidden}
  #asAiPanel.as-open{transform:translateX(0);visibility:visible}
  #asAiPanel header{padding:19px 20px;background:linear-gradient(115deg,#24364b,#50647c 58%,#8998a9);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:10px}
