@@ -137,13 +137,13 @@ const requestedProvider=String(location.hash||"").replace(/^#provider-/,"");if(P
  async function proceedToWorkspace(button){const skipButton=$("skip"),continueBtn=$("continue");skipButton.disabled=true;continueBtn.disabled=true;const original=button.textContent;button.textContent="Saving…";try{await api("/api/social-auth/skip",{method:"POST",body:JSON.stringify({})});button.textContent="Opening Dashboard…";location.replace("/dashboard.html")}catch(e){button.textContent=original;skipButton.disabled=false;continueBtn.disabled=false;notice("Could not save your setup choice: "+e.message+". Please try again.")}}
  continueButton.onclick=()=>proceedToWorkspace(continueButton);$("skip").onclick=()=>proceedToWorkspace($("skip"));
 }
-// One delegated click handler owns all dynamically-rendered Connect buttons.
-const connectList=$("list");
-if(connectList&&!connectList.dataset.connectDelegation){
- connectList.dataset.connectDelegation="1";
- connectList.addEventListener("click",async event=>{
-  const button=event.target.closest("button[data-connect-provider],button[data-bio-connect]");
-  if(!button||!connectList.contains(button))return;
+// One document-level delegated handler owns all dynamically-rendered Connect buttons.
+if(!document.documentElement.dataset.connectDelegation){
+ document.documentElement.dataset.connectDelegation="1";
+ document.addEventListener("click",async event=>{
+  const target=event.target instanceof Element?event.target:null;
+  const button=target?.closest("button[data-connect-provider],button[data-bio-connect]");
+  if(!button||!document.getElementById("list")?.contains(button))return;
   if(button.disabled)return;
   if(button.hasAttribute("data-bio-connect")){
    button.dispatchEvent(new Event("bio-connect"));
