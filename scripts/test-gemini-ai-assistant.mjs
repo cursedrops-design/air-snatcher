@@ -23,7 +23,7 @@ globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("gen.pollinations.ai"))throw Error("Paid/credit-based Pollinations endpoint must never be called in strict zero-cost mode.");
  return originalFetch(url,options);
 };
-const baseEnv={AIR_SNATCHER_DB:db,AI:{run:async(model,args)=>{workerCalls++;lastWorkerRequest={model,args};if(model==="@cf/meta/llama-3.1-8b-instruct"){if(workerMode==="quota")throw Object.assign(Error("Workers AI quota exhausted"),{status:429});if(workerMode==="unavailable")throw Error("Workers AI unavailable");return{response:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon."}}return{image:Buffer.from("mock-image").toString("base64")}}},WORKERS_AI_FREE_PLAN_CONFIRMED:"true",FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"firebase-test",GEMINI_API_KEY:"gemini-test-secret",GEMINI_FREE_TIER_CONFIRMED:"true"};
+const baseEnv={AIR_SNATCHER_DB:db,AI:{run:async(model,args)=>{workerCalls++;lastWorkerRequest={model,args};if(model==="@cf/zai-org/glm-4.7-flash"){if(workerMode==="quota")throw Object.assign(Error("Workers AI quota exhausted"),{status:429});if(workerMode==="unavailable")throw Error("Workers AI unavailable");return{response:JSON.stringify({intent:"text",reply_text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon.",image_prompt:"",image_options:[]})}}return{image:Buffer.from("mock-image").toString("base64")}}},WORKERS_AI_FREE_PLAN_CONFIRMED:"true",FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"firebase-test",GEMINI_API_KEY:"gemini-test-secret",GEMINI_FREE_TIER_CONFIRMED:"true"};
 async function call(env,body={messages:[{role:"user",content:"kya karna he"}],page_context:{page:"Earn Center",section:"Create a task",content_mode:"marketplace",platform:"YouTube"}}){
  const req=new Request("https://air-snatcher.test/api/ai-assistant/chat",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
  const res=await onRequest({request:req,env});return {status:res.status,data:await res.json()};
@@ -32,7 +32,7 @@ let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;console.log("PASS "+m)};
 try{
  let r=await call({...baseEnv,GEMINI_API_KEY:undefined});
  ok(r.status===200&&/Haan, bilkul/.test(r.data.reply),"Cloudflare Workers AI answers without requiring a Gemini API key");
- ok(r.data.engine.includes("Cloudflare Workers AI")&&lastWorkerRequest.model==="@cf/meta/llama-3.1-8b-instruct","Cloudflare Llama 3.1 8B is the primary free text engine");
+ ok(r.data.engine.includes("Cloudflare Workers AI")&&lastWorkerRequest.model==="@cf/zai-org/glm-4.7-flash","Cloudflare GLM 4.7 Flash is the primary structured free-tier text engine");
  r=await call({...baseEnv,GEMINI_FREE_TIER_CONFIRMED:"false"});
  ok(r.status===200&&providerCalls===0,"Gemini remains unused when Workers AI succeeds, even if Gemini free tier is not enabled");
  ok(lastWorkerRequest.args.messages.some(m=>m.role==="system"&&m.content.includes("Section: Create a task")&&m.content.includes("Hinglish")),"Workers AI receives workspace context and Hinglish language instructions");
@@ -41,7 +41,7 @@ try{
  workerMode="unavailable";
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Gemini AI"),"verified-free Gemini is used only as a fallback when Workers AI is unavailable");
- ok(providerCalls===1&&lastGeminiRequest.url.includes("models/gemini-2.5-flash:generateContent"),"Gemini fallback calls the configured Gemini 2.5 Flash model");
+ ok(providerCalls===1&&lastGeminiRequest.url.includes("models/gemini-3.5-flash-lite:generateContent"),"Gemini fallback calls the configured Gemini 3.5 Flash Lite model");
  ok(lastGeminiRequest.headers["x-goog-api-key"]==="gemini-test-secret"&&!lastGeminiRequest.url.includes("gemini-test-secret")&&!JSON.stringify(r.data).includes("gemini-test-secret"),"Gemini API key stays server-side and is never exposed");
  providerMode="image";workerMode="unavailable";
  r=await call(baseEnv,{messages:[{role:"user",content:"concept he ek robber jo kabhi nahi pakda gaya iska image genrate karo yotube k liye thumbnail"}],page_context:{page:"AI Creator",content_mode:"thumbnail",platform:"YouTube"}});
