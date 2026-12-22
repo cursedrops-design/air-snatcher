@@ -1,0 +1,49 @@
+name: AIR SNATCHER brand marketplace checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "functions/api/marketplace/**"
+      - "marketplace.html"
+      - "marketplace-admin.html"
+      - "scripts/check-marketplace.mjs"
+      - ".github/workflows/brand-marketplace-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  marketplace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Check marketplace API syntax
+        run: node --check "functions/api/marketplace/[[route]].js"
+      - name: Check marketplace browser modules
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import os from 'node:os';
+          import path from 'node:path';
+          import { spawnSync } from 'node:child_process';
+          for (const file of ['marketplace.html', 'marketplace-admin.html']) {
+            const html = fs.readFileSync(file, 'utf8');
+            const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+              .filter(match => /type=["']module["']/i.test(match[1]) && !/\bsrc=/i.test(match[1]));
+            if (!scripts.length) throw new Error('No inline module script found in ' + file);
+            for (let i = 0; i < scripts.length; i++) {
+              const temp = path.join(os.tmpdir(), 'marketplace-' + process.pid + '-' + i + '.mjs');
+              fs.writeFileSync(temp, scripts[i][2]);
+              const result = spawnSync(process.execPath, ['--check', temp], { encoding: 'utf8' });
+              fs.rmSync(temp, { force: true });
+              if (result.status !== 0) throw new Error(file + ': ' + (result.stderr || result.stdout));
+            }
+          }
+          NODE
+      - name: Run marketplace security and workflow regression checks
+        run: node scripts/check-marketplace.mjs
