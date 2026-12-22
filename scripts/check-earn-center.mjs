@@ -3,9 +3,14 @@ import {execFileSync} from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 const root=process.cwd(),read=p=>fs.readFileSync(path.join(root,p),"utf8"),fail=[];
-const api=read("functions/api/earn/[[route]].js"),page=read("earn-center.html"),admin=read("earn-center-admin.html"),dashboard=read("dashboard.html"),hub=read("rewards.html"),owner=read("primary-admin.html");
+const api=read("functions/api/earn/[[route]].js"),preview=read("functions/api/link-preview/[[route]].js"),page=read("earn-center.html"),admin=read("earn-center-admin.html"),dashboard=read("dashboard.html"),hub=read("rewards.html"),owner=read("primary-admin.html");
 const must=(condition,message)=>{if(!condition)fail.push(message)};
 must(api.includes('export async function onRequest(context){return handleRequest(context)}'),"Earn Center Pages Function export is missing");
+must(preview.includes("function fallbackSocialPreview")&&preview.includes("metadata_available:false"),"Public social-link fallback for missing metadata is missing");
+must(preview.includes('host==="x.com"')&&preview.includes('host==="instagram.com"')&&preview.includes('host==="facebook.com"'),"X, Instagram and Facebook public-link fallbacks are incomplete");
+must(page.includes("metadata not exposed")&&page.includes("not publicly exposed")&&page.includes("Public link accepted"),"Earn Center must allow clearly labelled generic metadata when a public social link exposes no creator/title details");
+must(api.includes("function isKnownSocialReference")&&api.includes("!isKnownSocialReference(target)"),"Known public social references must not be rejected only because crawler access is blocked");
+
 must(api.includes("CREATE TABLE IF NOT EXISTS earn_campaigns")&&api.includes("CREATE TABLE IF NOT EXISTS earn_applications"),"D1 Earn Center tables are missing");
 must(api.includes('if(route==="campaigns"&&request.method==="POST")'),"User campaign creation route is missing");
 must(api.includes('if(route==="campaigns"&&request.method==="GET")'),"Available tasks route is missing");
