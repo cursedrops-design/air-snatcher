@@ -23,6 +23,8 @@ assert.match(decorationSource,/mountCharacterScene\(family\)/,"Festival characte
 assert.match(decorationSource,/LIVE_SCENE_CONFIG/,"Every festival must have a configurable animation entry");
 assert.match(decorationSource,/lottieUrl:""/,"Custom Lottie JSON URLs must have editable placeholders");
 assert.match(decorationSource,/IntersectionObserver/,"Bottom animation must observe the page-end sentinel");
+assert.match(decorationSource,/as-scene-proposal/,"Valentine scene must include the proposal beat");
+assert.match(decorationSource,/gopi\(/,"Janmashtami scene must include Gopis chasing Krishna");
 assert.match(decorationSource,/as-page-end-sentinel/,"Bottom animation must include a page-end fade sentinel");
 assert.match(decorationCss,/position:fixed!important;left:0!important;bottom:0!important/,"Live animation must stay fixed at the bottom");
 assert.match(decorationCss,/pointer-events:none!important/,"Live animation must not intercept dashboard clicks");
@@ -34,7 +36,7 @@ assert.match(decorationCss,/as-character-scene/,"Character scene strip must have
 assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Character animations must respect reduced-motion preference");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
  const html=readFileSync(page,"utf8");
- const cssVersion=page==="dashboard.html"?5:4,jsVersion=page==="dashboard.html"?6:5;
+ const cssVersion=page==="dashboard.html"?6:4,jsVersion=page==="dashboard.html"?7:5;
  assert.match(html,new RegExp("seasonal-decorations[.]css[?]v="+cssVersion),"Missing seasonal CSS on "+page);
  assert.match(html,new RegExp("seasonal-decorations[.]js[?]v="+jsVersion),"Missing seasonal decoration injector on "+page);
 }
