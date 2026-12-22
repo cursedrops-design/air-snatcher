@@ -28,7 +28,7 @@ assert.match(backend,/lower\(email\)=\? AND \?=1[\s\S]*?identity\.emailVerified\
 assert.match(backend,/if\(route==="admin\/theme-schedule"\)[\s\S]*?if\(!ownerAccess\)return json\(\{error:"Only the authenticated Primary Super Admin can manage User Panel theme schedules\."/,"Theme schedule changes must remain protected by Primary Owner authorization");
 
 for(const route of [
- "primary-admin/request-inbox","primary-admin/team","primary-admin/usage","primary-admin/plans","primary-admin/user-plan-limits",
+ "primary-admin/request-inbox","primary-admin/team","primary-admin/usage","primary-admin/plans","primary-admin/user-plan-limits","primary-admin/user-plan-limits",
  "primary-admin/payment-settings","primary-admin/users","primary-admin/campaigns","primary-admin/campaign-reports",
  "primary-admin/campaign-report","primary-admin/campaign-analytics","primary-admin/support-tickets",
  "primary-admin/scheduled-posts","primary-admin/account-closure-requests","primary-admin/announcements",
@@ -63,6 +63,10 @@ assert.ok(allowlist.includes('"campaign-report"'),"User campaign report route mu
 assert.match(backend,/if\(route==="admin\/manual-coins"\|\|route==="primary-admin\/manual-coins"\)/,"Manual coin route must support the Primary Admin endpoint");
 assert.match(backend,/if\(route==="primary-admin\/payment-settings"\)[\s\S]*?if\(request\.method==="GET"\)[\s\S]*?if\(request\.method==="PUT"\)/,"Payment settings must support authenticated fetch and save");
 assert.match(backend,/if\(route==="primary-admin\/plans"&&request\.method==="GET"\)\{\s*await ensureVipMembershipSchema\(db\)/,"Plan fetch must initialize persisted default limits before reading");
+assert.match(backend,/if\(route==="primary-admin\/user-plan-limits"&&\(request\.method==="GET"\|\|request\.method==="PUT"\)\)/,"Per-user plan limits must support authenticated fetch and save");
+assert.match(backend,/user_plan_limit_overrides/,"Per-user plan overrides must be stored independently of the global plan catalogue");
+assert.match(backend,/userLimitOverride/,"Per-user campaign and task overrides must be enforced by user-facing APIs");
+assert.doesNotMatch(admin,/id="planList"|data-edit-plan|Edit plan settings/,"The old bottom plan list and Edit plan settings links must be removed");
 assert.match(backend,/if\(route==="primary-admin\/user-plan-limits"&&\(request\.method==="GET"\|\|request\.method==="PUT"\)\)/,"Per-user plan limits must support authenticated fetch and save");
 assert.match(backend,/user_plan_limit_overrides/,"Per-user plan overrides must be stored independently of the global plan catalogue");
 assert.match(backend,/userLimitOverride/,"Per-user campaign and task overrides must be enforced by user-facing APIs");
