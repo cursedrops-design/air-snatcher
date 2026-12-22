@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import vm from "node:vm";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -22,6 +23,13 @@ for(const file of ["marketplace.html","marketplace-admin.html"]){
 const api=read("functions/api/marketplace/[[route]].js");
 const marketplacePage=read("marketplace.html");
 const ownerPage=read("marketplace-admin.html");
+const policyStart=api.indexOf("function campaignPolicyViolation");
+const policyEnd=api.indexOf("\\nlet marketplaceSchemaReady",policyStart);
+if(policyStart<0||policyEnd<0)throw new Error("Campaign policy filter is missing.");
+const policyCheck=vm.runInNewContext("("+api.slice(policyStart,policyEnd)+")");
+for(const sample of ["Buy 1,000 views for this post","Minimum 10,000 subscribers","Follow-for-follow campaign","Please like our page","Must subscribe to the channel","Require a 5-star review"])if(!policyCheck(sample,"","",[]))throw new Error("Prohibited campaign request was not blocked: "+sample);
+for(const sample of ["Paid creator partnership for an original product demo","Please follow the brand style guide","Honest product feedback with clear sponsorship disclosure"])if(policyCheck(sample,"","",[]))throw new Error("Compliant creator campaign was incorrectly blocked: "+sample);
+
 const sharedApi=read("functions/_shared/api-router.js");
 const workspaceShell=read("workspace-shell.js");
 const primaryAdminPage=read("primary-admin.html");
