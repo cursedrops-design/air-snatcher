@@ -24,6 +24,8 @@ must(api.includes("CREATE TABLE IF NOT EXISTS earn_notifications")&&api.includes
 must(api.includes('route==="notifications"&&request.method==="GET"')&&api.includes('route==="notifications/read"&&request.method==="POST"'),"Earn Center notification fetch/read routes are missing");
 must(api.includes("CREATOR_ACCEPTED")&&api.includes("PROOF_SUBMITTED")&&api.includes("CHANGES_REQUESTED")&&api.includes("SUBMISSION_REJECTED")&&api.includes("CREATOR_WITHDREW")&&api.includes("REWARD_APPROVED"),"Earn Center lifecycle notification events are incomplete");
 must(api.includes("const manipulation=")&&api.includes("Tasks that reward watch time"),"Server-side paid engagement / watch-time rejection is missing");
+must(api.includes("Premium plans support up to 100 creator slots per task.")&&api.includes("positive reward and 1–100 slots."),"Premium creator-slot cap and validation message must consistently enforce 100 slots.");
+must(page.includes("slotsLimitHint")&&page.includes("Premium limit: ")&&page.includes("Reduce the slot count to continue."),"Earn Center creator-slot messaging must reflect the active plan and explain the 100-slot Premium cap.");
 must(api.includes("Review submitted work and resolve all accepted creator tasks"),"Campaign closure must protect active accepted creator work");
 must(api.includes('route==="admin/overview"')&&api.includes("Primary Super Admin access required"),"Primary Owner oversight route is missing");
 must(api.includes('route==="admin/notifications/read"')&&api.includes("user_email")&&api.includes("unread_notifications"),"Primary Owner global notification feed and read controls are missing");
