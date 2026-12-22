@@ -123,6 +123,86 @@ body>div.min-h-screen>aside.workspace-nav-shell>a[aria-label] .brand small{
   .market-tabs-shell .tab{flex:0 0 auto}
 }
 </style>
+<style id="marketplace-brand-campaign-polish">
+/* Brand campaign section: compact left-aligned tabs and clean single-card rows. */
+.market-tabs-shell{
+  width:fit-content!important;
+  max-width:100%!important;
+  margin-left:0!important;
+  margin-right:auto!important;
+}
+.market-tabs-shell .tabs{
+  display:flex!important;
+  justify-content:flex-start!important;
+  align-items:center!important;
+  gap:12px!important;
+  width:max-content!important;
+  max-width:100%!important;
+  overflow-x:auto!important;
+}
+.market-tabs-shell .tab{
+  flex:0 0 auto!important;
+}
+#brand.panel-content{
+  min-height:0!important;
+  height:auto!important;
+  display:block!important;
+  align-content:start!important;
+  justify-content:flex-start!important;
+}
+#brandList.list{
+  min-height:0!important;
+  height:auto!important;
+  display:grid!important;
+  align-content:start!important;
+  justify-content:stretch!important;
+  gap:10px!important;
+}
+#brandList>.row-card{
+  min-height:0!important;
+  height:auto!important;
+  padding:16px 20px!important;
+  align-items:center!important;
+  gap:12px!important;
+  border:1px solid #cbd4de!important;
+  border-radius:17px!important;
+}
+#brandList>.row-card>div:first-child{
+  border:0!important;
+  border-left:0!important;
+  outline:0!important;
+  box-shadow:none!important;
+  background:transparent!important;
+  padding:0!important;
+  min-height:0!important;
+  align-items:center!important;
+  gap:12px!important;
+}
+#brandList .status,
+#brandList .actions .btn{
+  min-height:40px!important;
+  height:40px!important;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  box-sizing:border-box!important;
+  line-height:1.2!important;
+  white-space:nowrap!important;
+}
+#brandList .status{padding:0 12px!important}
+#brandList .actions{
+  display:flex!important;
+  align-items:center!important;
+  gap:8px!important;
+  flex-wrap:wrap!important;
+}
+#brandList .actions .btn{padding:0 14px!important}
+@media(max-width:767px){
+  .market-tabs-shell{width:100%!important}
+  .market-tabs-shell .tabs{width:100%!important;gap:12px!important}
+  #brandList>.row-card{padding:16px 20px!important}
+}
+</style>
 </head>
 <body class="user-luxury-silver"><a class="workspace-skip-link" href="#mainContent">Skip to workspace content</a><div class="min-h-screen md:flex"><aside class="workspace-nav-shell w-full md:w-64 bg-white border-r border-stone-200 p-5 md:min-h-screen"><a href="/dashboard.html#overview" class="flex items-center gap-3 mb-9" aria-label="Air Snatcher user dashboard overview"><img src="/as-logo.webp" class="w-10 h-10 object-contain" alt="Air Snatcher"><span class="brand">AIR <span class="accent">SNATCHER</span><small class="block text-[10px] tracking-[.18em] text-stone-400 font-semibold">CREATOR &amp; BRAND WORKSPACE</small></span></a><div class="text-[10px] font-bold tracking-[.2em] text-stone-400 mb-2">WORKSPACE</div><nav class="workspace-nav-list" aria-label="Workspace navigation"><a class="navlink" href="/dashboard.html#overview">Overview</a><a class="navlink" href="/dashboard.html#campaigns">Campaigns</a><a class="navlink" href="/dashboard.html#advancedAnalytics">Analytics</a><a class="navlink" href="/dashboard.html#plans">VIP Plans</a><a class="navlink" href="/dashboard.html#account">Account settings</a><a class="navlink" href="/dashboard.html#supportCentre">Support / Help Centre</a><a class="navlink" href="/connect-accounts.html?manage=1">Social accounts</a><a class="navlink" href="/rewards.html">Creator rewards</a><a class="navlink active" href="/marketplace.html" aria-current="page">Creator marketplace</a></nav></aside><main id="mainContent" tabindex="-1" class="flex-1 min-w-0 p-5 md:p-10 max-w-none w-full"><header class="flex flex-wrap items-center justify-between gap-4 mb-8"><div><div class="text-xs uppercase tracking-[.2em] text-stone-200 font-bold">Your workspace</div><h1 class="text-3xl font-black mt-2">Creator marketplace</h1><p class="text-sm mt-1">Discover collaborations, manage applications and publish brand campaigns.</p><span id="marketVipBadge" class="hidden mt-2 inline-flex rounded-full border border-slate-300 bg-slate-100 px-3 py-1 text-xs font-black text-slate-700"></span> <span id="marketComplianceBadge" class="hidden mt-2 inline-flex rounded-full border border-rose-300 bg-rose-50 px-3 py-1 text-xs font-black text-rose-700"></span></div><div class="ml-auto flex flex-wrap items-center justify-end gap-2"><span class="header-chip" id="userEmail">Loading account…</span><span class="header-chip hidden" id="marketCoinBalance"></span><a class="header-action" href="/dashboard.html">Dashboard</a><button id="marketSignOut" type="button">Sign out</button></div></header><div id="notice" class="notice" role="status" aria-live="polite"></div><dialog id="marketDialog" class="market-dialog" aria-labelledby="marketDialogTitle">
  <div class="dialog-head"><div><h2 id="marketDialogTitle">Marketplace</h2><p id="marketDialogDescription"></p></div><button class="dialog-close" id="marketDialogClose" type="button" aria-label="Close dialog">×</button></div>
