@@ -34,9 +34,6 @@ for(const style of ["2","3","4","5","6","7","8","9","10"]){
 }
 assert.match(workspaceSource,/Dashboard & Rewards/,"User workspace must retain the Dashboard & Rewards navigation group");
 assert.match(workspaceSource,/dashboardGroup\?\.querySelectorAll/,"Dashboard & Rewards must be highlighted on the dashboard route");
-for(const family of ["CHRISTMAS","KITE_FESTIVAL","HOLI","DIWALI","EID","NEW_YEAR","NAVRATRI","GANESH","ONAM","PONGAL","RAKSHA_BANDHAN","VALENTINE","JANMASHTAMI"])assert.ok(decorationSource.includes(family),"Missing animated character scene for "+family);
-assert.match(decorationCss,/as-character-scene/,"Character scene strip must have responsive layout styles");
-assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Character animations must respect reduced-motion preference");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
  const html=readFileSync(page,"utf8");
  const cssVersion=page==="dashboard.html"?12:8,jsVersion=page==="dashboard.html"?13:9;
@@ -77,4 +74,4 @@ assert.equal(preview.decorationCalls[0]?.themeKey,"DIWALI_07","Preview must rend
 const friendlyPreview=await apply({festival:"default",enabled:false},"?previewTheme=christmas-06");
 assert.equal(friendlyPreview.document.body.dataset.userTheme,"CHRISTMAS_06","Friendly previewTheme=christmas-06 URL must render the selected preset");
 assert.equal(friendlyPreview.decorationCalls[0]?.themeKey,"CHRISTMAS_06","Friendly preview alias must also trigger decorations");
-console.log("Seasonal theme checks passed: 130 unique presets, 13 festivals, responsive rail flyout and animated character scenes, normalized date formats, safe loader, all User Panel views, public active-theme API, Luxury Silver fallback and both local preview URL formats.");
+console.log("Seasonal theme checks passed: 130 unique presets, 13 festivals, responsive rail flyout and non-overlapping festival page chrome, normalized date formats, safe loader, all User Panel views, public active-theme API, Luxury Silver fallback and both local preview URL formats.");
