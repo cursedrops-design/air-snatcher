@@ -1,5 +1,5 @@
 /* Lightweight decorative overlay: all ornaments ignore pointer input and leave Silver surfaces intact. */
-#as-seasonal-decorations{position:fixed;inset:0 0 auto 0;height:8px;z-index:1501;pointer-events:none!important;overflow:visible;contain:layout paint style;color:var(--user-festival-accent);--deco-speed:9s}
+#as-seasonal-decorations{position:fixed;inset:0 0 auto 0;height:5px;z-index:1501;pointer-events:none!important;overflow:visible;contain:layout paint style;color:var(--user-festival-accent);--deco-speed:9s}
 #as-seasonal-decorations *{pointer-events:none!important}
 .as-deco-topline{position:absolute;left:0;right:0;top:0;height:4px;background:linear-gradient(90deg,var(--user-festival-accent),var(--user-festival-accent-2),#d8b56a,var(--user-festival-accent));opacity:.8;box-shadow:0 1px 8px var(--user-festival-glow)}
 .as-deco-particle-zone{display:none!important}
