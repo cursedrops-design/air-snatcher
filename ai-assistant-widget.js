@@ -194,7 +194,7 @@ export function mountAiCreator(api){
       pack.image_prompt=String(ai.image_prompt||"").trim();
       pack.source="AI";
       pending.remove();
-      add("assistant","Your AI-generated draft is ready. Switch platforms above to adapt the copy.",{engine:ai.engine||"AI",pack});
+      add("assistant","Your AI-generated draft is ready. Switch platforms above to adapt the copy.",{engine:ai.engine||"AI",pack,images:ai.images||[],imageError:ai.image_error||""});
       history.push({role:"assistant",content:reply});
      }catch(error){
       pending.remove();
