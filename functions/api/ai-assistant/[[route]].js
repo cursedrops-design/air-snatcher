@@ -90,6 +90,7 @@ async function generateFreeImages(env,db,day,options){
  return output;
 }
 async function reserveWorkers(db,day,kind){
+ await db.prepare("INSERT OR IGNORE INTO ai_assistant_daily_usage(day_utc) VALUES (?)").bind(day).run();
  const cost={text:1800,whisper:1200,image:100}[kind]||1800;
  await db.prepare("UPDATE ai_assistant_daily_usage SET neurons=neurons+?,updated_at=CURRENT_TIMESTAMP WHERE day_utc=?").bind(cost,day).run();
 }
