@@ -113,7 +113,7 @@ async function assistantReply(env,db,day,system,messages,mode){
  if(!workersPaused){
   try{
    const result=await workersClassify(env,db,day,system,messages);
-   return{...result,engine:"Cloudflare Workers AI · GLM 4.7 Flash"};
+   return{...result,reply:result.reply_text,engine:"Cloudflare Workers AI · GLM 4.7 Flash"};
   }catch(error){
    workersError=error;
    const message=String(error?.message||"");
