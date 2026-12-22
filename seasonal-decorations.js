@@ -15,8 +15,25 @@
  const snowflake=svg('<g stroke="#d8f0fa" stroke-width="5" stroke-linecap="round"><path d="M50 7v86M13 28l74 44M13 72l74-44M39 19l11 11 11-11M39 81l11-11 11 11M18 39l15 2-2-15M82 61l-15-2 2 15M18 61l15-2-2 15M82 39l-15 2 2-15"/></g>');
  const ORNAMENTS={CHRISTMAS:{corner:holly,extra:pine},DIWALI:{hanging:diya,corner:rangoli},EID:{hanging:lantern,corner:crescent},HOLI:{corner:"powder"},NEW_YEAR:{corner:confetti,extra:confetti},NAVRATRI:{corner:rangoli,extra:diya},GANESH:{corner:rangoli,extra:rangoli},ONAM:{corner:rangoli,extra:sun},PONGAL:{corner:sun,extra:rangoli},KITE_FESTIVAL:{corner:"kites",extra:sun},RAKSHA_BANDHAN:{corner:"rakhi",extra:rangoli},VALENTINE:{corner:heart,extra:heart}};
  const layerId="as-seasonal-decorations";
+ function characterScene(family){
+  const kid=(x,y,shirt,skin="#d99b70",cls="")=>'<g class="as-scene-runner '+cls+'" transform="translate('+x+' '+y+')"><circle cx="0" cy="-17" r="8" fill="'+skin+'"/><path d="M-7-21q7-10 14 0" fill="#30251f"/><path d="M-7-7Q0-13 7-7L10 13H-10Z" fill="'+shirt+'"/><path d="M-6 11l-7 13m17-13 8 12" fill="none" stroke="#4b3b32" stroke-width="4" stroke-linecap="round"/><path d="M-7-4l-12 8m25-8 12-7" fill="none" stroke="'+skin+'" stroke-width="4" stroke-linecap="round"/></g>';
+  const head='<path d="M0 0" fill="none"/>';
+  if(family==="KITE_FESTIVAL")return '<svg viewBox="0 0 360 112" role="img" aria-label="Animated children running after a flying kite"><path d="M250 13 274 38 250 63 226 38Z" fill="#f05a67" stroke="#a52c42" stroke-width="2"/><path d="M250 13v50m-24-25h48M250 63q-18 12-7 24t8 17" fill="none" stroke="#8d5b36" stroke-width="1.7"/><path d="M20 91Q90 78 160 93T340 88" fill="none" stroke="#d6a34b" stroke-width="2" opacity=".6"/>'+kid(72,78,"#f97316","#c98b65","runner-a")+kid(126,82,"#0ea5e9","#8d5b42","runner-b")+kid(180,78,"#8b5cf6","#d9a078","runner-c")+kid(224,83,"#16a34a","#bd805e","runner-d")+'</svg>';
+  if(family==="GANESH")return '<svg viewBox="0 0 360 112" role="img" aria-label="Cute 2D Ganpati leading children in a festive procession"><g class="as-scene-ganesh" transform="translate(275 52)"><path d="M-31-10Q-48-31-31-43Q-12-48-5-25M31-10Q48-31 31-43Q12-48 5-25" fill="#f2a45e" stroke="#a65b36" stroke-width="2"/><circle cy="-24" r="24" fill="#f2a45e" stroke="#a65b36" stroke-width="2"/><path d="M-9-31q9-8 18 0" stroke="#7d3d2d" stroke-width="3" fill="none"/><circle cx="-9" cy="-22" r="2.5" fill="#38251f"/><circle cx="9" cy="-22" r="2.5" fill="#38251f"/><path d="M0-17q-2 17 9 23 8 6 2 14" fill="none" stroke="#a65b36" stroke-width="7" stroke-linecap="round"/><path d="M-20-2Q0-14 20-2L24 34H-24Z" fill="#e66a36"/><path d="M-15-48 0-62 15-48Z" fill="#d6a43d" stroke="#936b22" stroke-width="2"/><circle cy="-55" r="4" fill="#f5d27c"/></g>'+kid(75,80,"#0ea5e9","#bd805e","runner-a")+kid(125,82,"#f97316","#d9a078","runner-b")+kid(178,80,"#16a34a","#8d5b42","runner-c")+'</svg>';
+  if(family==="VALENTINE")return '<svg viewBox="0 0 360 112" role="img" aria-label="Funny 2D Valentine scene with a boy running and a girl chasing"><path d="M112 12q-12-15-24 0-12 15 24 34 36-19 24-34-12-15-24 0Z" fill="#ef476f"/><g class="as-scene-boy" transform="translate(115 76)"><circle cy="-18" r="9" fill="#d9a078"/><path d="M-8-23q8-12 17-1" fill="#34251f"/><path d="M-8-7Q0-13 8-7L12 14H-12Z" fill="#3b82f6"/><path d="m-6 12-12 12m23-12 12 10M-8-3l-14-6m30 1 12-9" fill="none" stroke="#d9a078" stroke-width="4" stroke-linecap="round"/></g><g class="as-scene-girl" transform="translate(250 76)"><circle cy="-18" r="9" fill="#b97855"/><path d="M-10-23q10-13 20 0l5 15h-30Z" fill="#4b2925"/><path d="M-9-7Q0-13 9-7L16 14H-16Z" fill="#ec4899"/><path d="m-7 12-10 12m23-12 12 10M-8-3l-15-5m31 1 14-9" fill="none" stroke="#b97855" stroke-width="4" stroke-linecap="round"/><path d="M-6-20l-7-4m20 4 7-4" stroke="#4b2925" stroke-width="2.5"/></g><path d="M190 22q-7-9-14 0-7 9 14 20 21-11 14-20-7-9-14 0Z" fill="#ff8fab"/></svg>';
+  if(family==="JANMASHTAMI")return '<svg viewBox="0 0 360 112" role="img" aria-label="Krishna running with butter while children and gopis follow"><g class="as-scene-krishna" transform="translate(112 70)"><circle cy="-20" r="10" fill="#5b9ee8"/><path d="M-9-25q7-13 18-1" fill="#1f2937"/><path d="M4-31q13-18 20-7-12 1-14 12" fill="#2e9d62"/><path d="M-9-8Q0-15 9-8L13 17H-13Z" fill="#f2c14e"/><path d="m-8 14-12 12m23-12 13 9M-9-3l-14-6m30 2 16-8" fill="none" stroke="#5b9ee8" stroke-width="4" stroke-linecap="round"/><path d="M22-13q12-8 17 2l-5 14q-10 5-15-4Z" fill="#b87937" stroke="#74451f" stroke-width="2"/><path d="M22-12q9-7 17 1" fill="none" stroke="#fff4d6" stroke-width="4"/></g>'+kid(205,80,"#ec4899","#c58b6b","runner-a")+kid(253,82,"#8b5cf6","#a86f50","runner-b")+kid(300,79,"#16a34a","#d9a078","runner-c")+'<path d="M40 18q18-16 35 0l-4 17H44Z" fill="#b87937" stroke="#74451f" stroke-width="2"/><path d="M45 18q12-9 25 0" fill="none" stroke="#fff4d6" stroke-width="4"/></svg>';
+  return "";
+ }
+ function mountCharacterScene(family,hero){
+  const markup=characterScene(family);if(!markup)return;
+  const stage=make("div","as-character-scene");stage.innerHTML=markup;
+  const overview=document.getElementById("overview");
+  if(overview)overview.insertAdjacentElement("afterend",stage);
+  else if(hero)hero.append(stage);
+ }
+
  function make(tag,cls){const n=document.createElement(tag);if(cls)n.className=cls;return n;}
- function remove(){document.getElementById(layerId)?.remove();document.querySelectorAll(".as-festival-header,.as-festival-logo-wrap").forEach(n=>n.classList.remove("as-festival-header","as-festival-logo-wrap"));document.querySelectorAll(".as-festival-corner,.as-santa-hat,.as-seasonal-greeting").forEach(n=>n.remove());}
+ function remove(){document.getElementById(layerId)?.remove();document.querySelectorAll(".as-festival-header,.as-festival-logo-wrap").forEach(n=>n.classList.remove("as-festival-header","as-festival-logo-wrap"));document.querySelectorAll(".as-festival-corner,.as-santa-hat,.as-seasonal-greeting,.as-character-scene").forEach(n=>n.remove());}
  function svgNode(markup,cls){const n=make("span",cls);n.innerHTML=markup;return n;}
  function apply(state){
   remove();if(!state||!state.enabled||!state.festival||state.festival==="default")return;
@@ -46,6 +63,7 @@
   }
   if(spec.extra){const extra=svgNode(spec.extra,"as-deco-extra");layer.append(extra)}
   document.body.append(layer);
+  if(["KITE_FESTIVAL","GANESH","VALENTINE","JANMASHTAMI"].includes(family))mountCharacterScene(family,document.querySelector("main#mainContent>header")||document.querySelector("main>header"));
   const hero=document.querySelector("main#mainContent>header")||document.querySelector("main>header");
   if(hero){
    hero.classList.add("as-festival-header");
