@@ -1107,7 +1107,7 @@ if(route==="primary-admin/support-tickets"){
     if(request.method==="GET"){
      const status=String(url.searchParams.get("status")||"").toLowerCase(),search=String(url.searchParams.get("q")||"").trim().slice(0,120),where=[],values=[];
      if(["pending","approved","rejected"].includes(status)){where.push("r.status=?");values.push(status);}
-     if(search){where.push("(r.user_email LIKE ? OR r.plan_name LIKE ? OR r.plan_key LIKE ? OR r.id LIKE ?)");const term="%"+search+"%";values.push(term,term,term,term);}
+     if(search){where.push("(r.user_email LIKE ? OR u.display_name LIKE ? OR r.user_id LIKE ? OR r.plan_name LIKE ? OR r.plan_key LIKE ? OR r.id LIKE ? OR EXISTS (SELECT 1 FROM membership_payment_attempts sx WHERE sx.request_id=r.id AND (sx.id LIKE ? OR sx.reference LIKE ?)))");const term="%"+search+"%";values.push(term,term,term,term,term,term,term,term);}
      const clause=where.length?" WHERE "+where.join(" AND "):"";
      const rows=await db.prepare("SELECT r.id,r.user_id,r.user_email,r.plan_key,r.plan_name,r.amount,r.currency,r.payment_method,r.utr_number,r.billing_period,r.status,r.review_note,r.created_at,r.reviewed_at,u.display_name,a.id AS payment_attempt_id,a.attempt_no,a.receipt_mime,a.receipt_size,a.reference AS latest_reference,0 AS legacy FROM membership_requests r JOIN users u ON u.id=r.user_id LEFT JOIN membership_payment_attempts a ON a.request_id=r.id AND a.attempt_no=(SELECT MAX(a2.attempt_no) FROM membership_payment_attempts a2 WHERE a2.request_id=r.id)"+clause+" ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 200").bind(...values).all();
      const legacyWhere=[],legacyValues=[];
