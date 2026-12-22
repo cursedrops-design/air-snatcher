@@ -18,37 +18,21 @@ assert.match(dashboardSource,/finally\{\s*if\(!redirecting\)\{revealWorkspace\(\
 assert.match(dashboardSource,/as-rail-flyout-layout-fix/,"Dashboard must include the responsive flyout layout fix");
 assert.match(workspaceSource,/as-rail-menu-open/,"Workspace navigation must reserve layout space while desktop flyout is open");
 assert.match(workspaceSource,/closeAllWorkspaceMenus\(\);const target=new URL\(href/,"Selecting a flyout link must close the menu");
-assert.match(decorationSource,/function characterScene\(family\)/,"Festival HTML scene renderer must exist");
-assert.match(decorationSource,/mountCharacterScene\(family\)/,"Festival character scenes must mount in the fixed live layer");
-assert.match(decorationSource,/LIVE_SCENE_CONFIG/,"Every festival must have a configurable scene entry");
-assert.match(decorationSource,/body\.offsetHeight-50/,"Bottom animation must fade when the last text is visible");
-assert.doesNotMatch(decorationSource,/IntersectionObserver/,"Character fade must use the requested short scroll check, not an observer");
-assert.match(decorationSource,/as-valentine-boy/,"Valentine boy must be present in the HTML scene");
-assert.match(decorationSource,/as-valentine-girl/,"Valentine girl must chase the boy");
-assert.match(decorationSource,/as-kite-sky/,"Uttarayan must contain a separate kite sky");
-assert.match(decorationSource,/as-ganesh-head/,"Bal Ganesha must be built from HTML elements");
-assert.match(decorationSource,/as-matki/,"Janmashtami Krishna must carry a butter matki");
-assert.match(decorationSource,/const item=make\("div","as-live-scene-item"\)/,"Scene track must mount exactly one character group");
-assert.match(decorationSource,/track\.append\(item\)/,"Single scene must be the only child moving across the viewport");
-assert.doesNotMatch(decorationSource,/return\s+['"]<svg viewBox="0 0 360,112"/,"Festival characters must not be rendered as SVG");
-assert.doesNotMatch(decorationSource,/as-live-scene-item.*querySelector\("svg"\)/,"Character mounting must not depend on SVG");
-assert.match(decorationSource,/YOUR_CARTOON\.json/,"Moving container must include a commented Lottie replacement example");
-assert.match(decorationCss,/position:fixed!important;left:0!important;bottom:0!important;width:100vw!important;height:110px!important/,"Live animation must be fixed across the bottom at 110px");
-assert.match(decorationCss,/z-index:99999!important/,"Live character strip must sit above the sidebar");
-assert.match(decorationCss,/pointer-events:none!important/,"Live animation must not intercept dashboard clicks");
-assert.match(decorationCss,/left:-250px/,"Character group must start off-screen left");
-assert.match(decorationCss,/to\{left:100vw\}/,"Character group must finish off-screen right");
-assert.match(decorationCss,/animation:runAcross 14s linear infinite/,"Character group must cross the viewport in a 14-second CSS animation");
-assert.match(decorationCss,/@keyframes runAcross/,"The across-screen movement must be pure CSS keyframes");
-assert.match(decorationCss,/animation:legSwing \.35s ease-in-out infinite alternate/,"Character legs must visibly sprint");
-assert.match(decorationCss,/@keyframes legSwing/,"Leg swing must be CSS-only");
-assert.match(decorationCss,/animation:armSwing \.35s ease-in-out infinite/,"Character arms must pump while running");
-assert.match(decorationCss,/@keyframes kiteFly/,"Uttarayan kites must fly with their own movement");
-assert.match(decorationCss,/@keyframes ganeshDance/,"Bal Ganesha must have a distinct dance cycle");
-assert.match(decorationCss,/@keyframes girlPursuit/,"Valentine girl must have a distinct pursuit cycle");
-assert.match(decorationCss,/@keyframes krishnaRun/,"Krishna must have a distinct running cycle");
-assert.doesNotMatch(decorationCss,/as-single-scene-travel|as-leg-pump|\.as-character-scene svg/,"Legacy SVG scene animation rules must be removed");
-assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Character animations must respect reduced-motion preference");
+assert.doesNotMatch(decorationSource,/function characterScene|LIVE_SCENE_CONFIG|mountCharacterScene|as-live-character-stage|runAcross|legSwing/,"Live character animation feature must be completely removed");
+assert.doesNotMatch(decorationSource,/as-page-end-sentinel|body\.offsetHeight-50|IntersectionObserver/,"Live animation scroll fade machinery must be removed");
+assert.match(decorationSource,/const ORNAMENTS=/,"Festival-specific decorative assets must remain");
+assert.match(decorationSource,/function apply\(state\)/,"Festival decoration renderer must remain active");
+assert.match(decorationSource,/data-festival/,"Decoration layer must identify the active festival");
+assert.match(decorationCss,/#as-seasonal-decorations\{[^}]*height:8px/,"Seasonal decorations must be constrained to a slim top strip");
+assert.match(decorationCss,/pointer-events:none!important/,"Decorations must never intercept page controls");
+assert.match(decorationCss,/content overlays|page chrome only/,"Decorations must be explicitly limited to non-overlapping page chrome");
+for(const family of ["KITE_FESTIVAL","GANESH","VALENTINE","JANMASHTAMI","DIWALI","HOLI","EID","CHRISTMAS","NEW_YEAR","NAVRATRI","ONAM","PONGAL","RAKSHA_BANDHAN"]){
+ assert.match(decorationCss,new RegExp('data-festival="'+family+'"'),family+" must have its own festival treatment");
+}
+for(const style of ["2","3","4","5","6","7","8","9","10"]){
+ assert.match(decorationCss,new RegExp('data-festival-style="'+style+'"'),"Theme style "+style+" must have its own visual variation");
+}
+assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Remaining decorative effects must respect reduced-motion preference");
 assert.match(workspaceSource,/Dashboard & Rewards/,"User workspace must retain the Dashboard & Rewards navigation group");
 assert.match(workspaceSource,/dashboardGroup\?\.querySelectorAll/,"Dashboard & Rewards must be highlighted on the dashboard route");
 for(const family of ["CHRISTMAS","KITE_FESTIVAL","HOLI","DIWALI","EID","NEW_YEAR","NAVRATRI","GANESH","ONAM","PONGAL","RAKSHA_BANDHAN","VALENTINE","JANMASHTAMI"])assert.ok(decorationSource.includes(family),"Missing animated character scene for "+family);
