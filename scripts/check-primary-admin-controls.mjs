@@ -28,7 +28,7 @@ assert.match(backend,/lower\(email\)=\? AND \?=1[\s\S]*?identity\.emailVerified\
 assert.match(backend,/if\(route==="admin\/theme-schedule"\)[\s\S]*?if\(!ownerAccess\)return json\(\{error:"Only the authenticated Primary Super Admin can manage User Panel theme schedules\."/,"Theme schedule changes must remain protected by Primary Owner authorization");
 
 for(const route of [
- "primary-admin/request-inbox","primary-admin/team","primary-admin/usage","primary-admin/plans",
+ "primary-admin/request-inbox","primary-admin/team","primary-admin/usage","primary-admin/plans","primary-admin/user-plan-limits",
  "primary-admin/payment-settings","primary-admin/users","primary-admin/campaigns","primary-admin/campaign-reports",
  "primary-admin/campaign-report","primary-admin/campaign-analytics","primary-admin/support-tickets",
  "primary-admin/scheduled-posts","primary-admin/account-closure-requests","primary-admin/announcements",
@@ -63,6 +63,10 @@ assert.ok(allowlist.includes('"campaign-report"'),"User campaign report route mu
 assert.match(backend,/if\(route==="admin\/manual-coins"\|\|route==="primary-admin\/manual-coins"\)/,"Manual coin route must support the Primary Admin endpoint");
 assert.match(backend,/if\(route==="primary-admin\/payment-settings"\)[\s\S]*?if\(request\.method==="GET"\)[\s\S]*?if\(request\.method==="PUT"\)/,"Payment settings must support authenticated fetch and save");
 assert.match(backend,/if\(route==="primary-admin\/plans"&&request\.method==="GET"\)\{\s*await ensureVipMembershipSchema\(db\)/,"Plan fetch must initialize persisted default limits before reading");
+assert.match(backend,/if\(route==="primary-admin\/user-plan-limits"&&\(request\.method==="GET"\|\|request\.method==="PUT"\)\)/,"Per-user plan limits must support authenticated fetch and save");
+assert.match(backend,/user_plan_limit_overrides/,"Per-user plan overrides must be stored independently of the global plan catalogue");
+assert.match(backend,/userLimitOverride/,"Per-user campaign and task overrides must be enforced by user-facing APIs");
+assert.doesNotMatch(admin,/id="planList"|data-edit-plan|Edit plan settings/,"The old bottom plan list and Edit plan settings links must be removed");
 assert.match(backend,/if\(route==="primary-admin\/plan"&&request\.method==="PUT"\)\{\s*await ensureVipMembershipSchema\(db\)/,"Plan save must initialize schema before writing");
 assert.match(backend,/INSERT INTO plan_catalog\(plan_key,display_name,limits_json,active,updated_at\) VALUES\(\?,\?,\?,\?,CURRENT_TIMESTAMP\) ON CONFLICT\(plan_key\) DO UPDATE/,"Plan save must upsert even if a catalog row is missing");
 assert.match(backend,/Plan settings could not be verified after saving/,"Plan save must verify the D1 value before returning success");
@@ -70,7 +74,7 @@ assert.match(backend,/INSERT INTO vip_payment_settings\(id,upi_id,upi_qr_url,acc
 assert.match(backend,/Payment receiving details could not be verified after saving/,"Payment settings must be read back from D1 before success");
 assert.match(admin,/const raw=await r\.text\(\);let d=null/,"Owner API must safely parse empty and invalid JSON responses");
 assert.match(admin,/The Owner API returned an empty or invalid JSON response/,"Owner API must report empty responses with the HTTP status");
-assert.match(admin,/The server did not confirm the saved plan settings/,"Plan form must require a verified save response");
+assert.match(admin,/The server did not confirm this user's saved settings/,"Per-user plan form must require a verified save response");
 assert.match(admin,/The server did not confirm the saved receiving details/,"Payment form must require a verified save response");
 assert.match(backend,/if\(body\.action==="lookup"\)return json\(\{success:true,user:/,"Manual coin lookup must return a structured user and wallet JSON response");
 assert.match(backend,/return json\(\{success:true,user:\{id:target\.id,email:target\.email,display_name:target\.display_name\},action,amount,balance_before:before,balance_after:after,transaction_id:transactionId\}\)/,"Manual coin apply must return the confirmed post-update balance");
@@ -83,9 +87,9 @@ assert.ok(admin.includes('api("primary-admin/manual-coins"'),"Owner coin UI must
 assert.ok(admin.includes('api("primary-admin/payment-settings"'),"Owner payment UI must call the payment settings route");
 assert.match(admin,/new AbortController\(\),timer=setTimeout\(\(\)=>controller\.abort\(\),25000\)/,"Primary Owner API requests must time out instead of leaving sections stuck indefinitely");
 assert.match(admin,/error\.status=r\.status;error\.code=d\.code/,"Primary Owner API errors must preserve HTTP status and backend error codes");
-assert.match(admin,/Loaded "\+rows\.length\+" saved plan configurations/,"Plan loader must expose a successful loaded state");
-assert.match(admin,/Could not load plan settings:/,"Plan loader must expose API failures instead of remaining stuck");
-assert.match(admin,/Plan settings saved and reloaded from the database/,"Plan save must confirm persisted values were fetched back");
+assert.match(admin,/Plan choices loaded\. Select a User account/,"Plan loader must expose a successful loaded state");
+assert.match(admin,/Could not load plan choices:/,"Plan loader must expose API failures instead of remaining stuck");
+assert.match(admin,/Saved and reloaded from the database for User ID/,"Per-user plan save must confirm persisted values were fetched back");
 assert.match(admin,/Payment receiving details saved and verified from the database/,"Payment save must verify the saved settings by reading them back");
 
 assert.match(dashboard,/getIdToken\(!!forceRefresh\)/,"User workspace API must support forced Firebase token refresh");
