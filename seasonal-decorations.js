@@ -34,16 +34,49 @@
   if(family==="RAKSHA_BANDHAN")return '<svg viewBox="0 0 360 112" role="img" aria-label="Sister tying a colourful rakhi on her brother"><g class="as-scene-rakhi" transform="translate(270 62)"><circle cx="-13" cy="-22" r="9" fill="#d9a078"/><circle cx="17" cy="-22" r="9" fill="#bd805e"/><path d="M-24-10h22l4 31h-30Zm24 0h22l7 31H-7Z" fill="#ec4899"/><path d="M-2 1q12-13 20 0" fill="none" stroke="#d8ad4c" stroke-width="4"/><circle cx="8" cy="0" r="5" fill="#f8d77b"/></g>'+kid(78,80,"#0ea5e9","#bd805e","runner-a")+kid(145,82,"#f97316","#d9a078","runner-b")+'</svg>';
   return "";
  }
- function mountCharacterScene(family,hero){
-  const markup=characterScene(family);if(!markup)return;
-  const stage=make("div","as-character-scene");stage.innerHTML=markup;
-  const overview=document.getElementById("overview");
-  if(overview)overview.insertAdjacentElement("afterend",stage);
-  else if(hero)hero.append(stage);
+ const LIVE_SCENE_CONFIG={
+  KITE_FESTIVAL:{label:"Uttarayan · children chasing kites",lottieUrl:""},
+  GANESH:{label:"Ganesh Chaturthi · children following Bal Ganesh",lottieUrl:""},
+  VALENTINE:{label:"Valentine's Day · proposal and playful chase",lottieUrl:""},
+  JANMASHTAMI:{label:"Janmashtami · Krishna and friends with butter",lottieUrl:""},
+  CHRISTMAS:{label:"Christmas · Santa and children",lottieUrl:""},
+  DIWALI:{label:"Diwali · children celebrating with diyas",lottieUrl:""},
+  EID:{label:"Eid · children celebrating together",lottieUrl:""},
+  HOLI:{label:"Holi · children playing with colours",lottieUrl:""},
+  NEW_YEAR:{label:"New Year · children celebrating",lottieUrl:""},
+  NAVRATRI:{label:"Navratri · children dancing Garba",lottieUrl:""},
+  ONAM:{label:"Onam · children celebrating",lottieUrl:""},
+  PONGAL:{label:"Pongal · children celebrating harvest",lottieUrl:""},
+  RAKSHA_BANDHAN:{label:"Raksha Bandhan · siblings celebrating",lottieUrl:""}
+ };
+ function installBottomFade(stage){
+  let sentinel=document.getElementById("as-page-end-sentinel");
+  if(!sentinel){sentinel=make("div");sentinel.id="as-page-end-sentinel";sentinel.setAttribute("aria-hidden","true");document.body.append(sentinel);}
+  const setHidden=hidden=>stage.classList.toggle("is-page-end",!!hidden);
+  if("IntersectionObserver" in window){
+   const observer=new IntersectionObserver(entries=>setHidden(entries.some(entry=>entry.isIntersecting)),{root:null,threshold:0,rootMargin:"0px 0px 0px 0px"});
+   observer.observe(sentinel);
+   stage._endObserver=observer;
+  }else{
+   const check=()=>setHidden(window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-4);
+   window.addEventListener("scroll",check,{passive:true});window.addEventListener("resize",check);stage._endCheck=check;check();
+  }
+ }
+ function mountCharacterScene(family){
+  const config=LIVE_SCENE_CONFIG[family];if(!config)return;
+  const markup=characterScene(family);if(!markup&&!config.lottieUrl)return;
+  const stage=make("div","as-character-scene as-live-character-stage");stage.id="as-live-character-stage";
+  stage.setAttribute("role","img");stage.setAttribute("aria-label",config.label);
+  const fallback=make("div","as-character-scene-fallback");fallback.innerHTML=markup||"";
+  const player=make("lottie-player","as-theme-lottie");
+  player.setAttribute("aria-hidden","true");player.setAttribute("background","transparent");player.setAttribute("speed","1");player.setAttribute("loop","");
+  player.dataset.animationUrl=config.lottieUrl;
+  if(config.lottieUrl){player.setAttribute("src",config.lottieUrl);fallback.hidden=true;}
+  stage.append(fallback,player);document.body.append(stage);installBottomFade(stage);
  }
 
  function make(tag,cls){const n=document.createElement(tag);if(cls)n.className=cls;return n;}
- function remove(){document.getElementById(layerId)?.remove();document.querySelectorAll(".as-festival-header,.as-festival-logo-wrap").forEach(n=>n.classList.remove("as-festival-header","as-festival-logo-wrap"));document.querySelectorAll(".as-festival-corner,.as-santa-hat,.as-seasonal-greeting,.as-character-scene").forEach(n=>n.remove());}
+ function remove(){document.getElementById(layerId)?.remove();document.querySelectorAll(".as-festival-header,.as-festival-logo-wrap").forEach(n=>n.classList.remove("as-festival-header","as-festival-logo-wrap"));document.querySelectorAll(".as-festival-corner,.as-santa-hat,.as-seasonal-greeting,.as-character-scene,#as-live-character-stage").forEach(n=>{n._endObserver?.disconnect();if(n._endCheck){window.removeEventListener("scroll",n._endCheck);window.removeEventListener("resize",n._endCheck)}n.remove()});document.getElementById("as-page-end-sentinel")?.remove();}
  function svgNode(markup,cls){const n=make("span",cls);n.innerHTML=markup;return n;}
  function apply(state){
   remove();if(!state||!state.enabled||!state.festival||state.festival==="default")return;
@@ -73,7 +106,7 @@
   }
   if(spec.extra){const extra=svgNode(spec.extra,"as-deco-extra");layer.append(extra)}
   document.body.append(layer);
-  if(["CHRISTMAS","KITE_FESTIVAL","HOLI","DIWALI","EID","NEW_YEAR","NAVRATRI","GANESH","ONAM","PONGAL","RAKSHA_BANDHAN","VALENTINE","JANMASHTAMI"].includes(family))mountCharacterScene(family,document.querySelector("main#mainContent>header")||document.querySelector("main>header"));
+  if(LIVE_SCENE_CONFIG[family])mountCharacterScene(family);
   const hero=document.querySelector("main#mainContent>header")||document.querySelector("main>header");
   if(hero){
    hero.classList.add("as-festival-header");
