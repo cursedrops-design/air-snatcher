@@ -13,17 +13,17 @@ function fallbackSocialPreview(url){
  if(host==="x.com"||host==="twitter.com"){
   const match=url.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)(?:\/|$)/i);
   if(!match)return null;
-  return {success:true,url:"https://x.com/"+match[1]+"/status/"+match[2],title:"X public post (metadata not exposed)",description:"Public X post link saved as the task reference. Post text, display name and thumbnail were not exposed to the preview service.",author_name:"@"+match[1],site_name:"X",image_url:"",platform:"X",preview_available:true,metadata_available:false};
+  return {success:true,url:"https://x.com/"+match[1]+"/status/"+match[2],title:"X public post (metadata not exposed)",description:"X post URL format recognized and saved as the task reference. Post text, display name and thumbnail were not exposed; public visibility is not independently confirmed.",author_name:"@"+match[1],site_name:"X",image_url:"",platform:"X",preview_available:true,metadata_available:false};
  }
  if(host==="instagram.com"||host==="m.instagram.com"){
   if(!/^\/(?:p|reel|tv|share\/reel)\/[A-Za-z0-9_-]+\/?$/i.test(url.pathname))return null;
-  return {success:true,url:url.origin+url.pathname,title:"Instagram public post / Reel (metadata not exposed)",description:"Public Instagram link saved as the task reference. Creator details and thumbnail were not exposed to the preview service.",author_name:"",site_name:"Instagram",image_url:"",platform:"Instagram",preview_available:true,metadata_available:false};
+  return {success:true,url:url.origin+url.pathname,title:"Instagram public post / Reel (metadata not exposed)",description:"Instagram post URL format recognized and saved as the task reference. Creator details and thumbnail were not exposed; public visibility is not independently confirmed.",author_name:"",site_name:"Instagram",image_url:"",platform:"Instagram",preview_available:true,metadata_available:false};
  }
  if(host==="facebook.com"||host==="m.facebook.com"||host==="fb.watch"){
   const known=/^\/(?:share\/(?:v|r|p)\/[A-Za-z0-9_-]+|watch|videos\/|reel\/|photo\/)/i.test(url.pathname);
   if(!known&&host!=="fb.watch")return null;
   const video=url.searchParams.get("v");
-  return {success:true,url:url.origin+url.pathname+(video?"?v="+encodeURIComponent(video):""),title:"Facebook public post / video (metadata not exposed)",description:"Public Facebook link saved as the task reference. Creator details and thumbnail were not exposed to the preview service.",author_name:"",site_name:"Facebook",image_url:"",platform:"Facebook",preview_available:true,metadata_available:false};
+  return {success:true,url:url.origin+url.pathname+(video?"?v="+encodeURIComponent(video):""),title:"Facebook public post / video (metadata not exposed)",description:"Facebook post URL format recognized and saved as the task reference. Creator details and thumbnail were not exposed; public visibility is not independently confirmed.",author_name:"",site_name:"Facebook",image_url:"",platform:"Facebook",preview_available:true,metadata_available:false};
  }
  return null;
 }
