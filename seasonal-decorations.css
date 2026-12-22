@@ -120,3 +120,26 @@ body.user-luxury-silver.seasonal-festival[data-festival-style="8"] .card{border-
 body.user-luxury-silver.seasonal-festival[data-festival-style="9"] .navlink.active{border-radius:4px 12px 12px 4px!important}
 body.user-luxury-silver.seasonal-festival[data-festival-style="10"] .panel,
 body.user-luxury-silver.seasonal-festival[data-festival-style="10"] .card{border-color:var(--user-festival-accent)!important}
+
+
+/* Static festival ornaments: rendered in normal document flow below the page heading. */
+.as-festival-ornament-row{
+ display:flex;align-items:center;justify-content:center;gap:clamp(24px,8vw,104px);
+ min-height:42px;margin:0 0 16px;padding:5px 16px;
+ border-bottom:1px solid color-mix(in srgb,var(--user-festival-accent) 24%,#d8dee7);
+ background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--user-festival-accent) 7%,#fff) 18%,color-mix(in srgb,var(--user-festival-accent-2) 8%,#fff) 82%,transparent);
+ pointer-events:none!important;user-select:none;overflow:hidden;
+}
+.as-festival-ornament{display:grid;place-items:center;width:30px;height:30px;color:var(--user-festival-accent);opacity:.92;flex:0 0 auto}
+.as-festival-ornament svg{display:block;width:100%;height:100%;filter:drop-shadow(0 2px 2px #18263818)}
+.as-festival-ornament-row[data-festival="CHRISTMAS"]{background:linear-gradient(90deg,transparent,#e8f3eb 20%,#fff 50%,#f8e9eb 80%,transparent)}
+.as-festival-ornament-row[data-festival="DIWALI"]{background:linear-gradient(90deg,transparent,#fff2c9 20%,#fffaf0 50%,#fce8bd 80%,transparent)}
+.as-festival-ornament-row[data-festival="EID"]{background:linear-gradient(90deg,transparent,#e5f1e9 20%,#fffdf5 50%,#f4edda 80%,transparent)}
+.as-festival-ornament-row[data-festival="HOLI"]{background:linear-gradient(90deg,transparent,#fae5f1 20%,#fff8e8 50%,#e5f2fa 80%,transparent)}
+.as-festival-ornament-row[data-festival="NEW_YEAR"]{background:linear-gradient(90deg,transparent,#eeeafa 20%,#fff 50%,#f7edda 80%,transparent)}
+.as-festival-ornament-row[data-style="2"],.as-festival-ornament-row[data-style="5"]{border-radius:999px;max-width:520px;margin:0 auto 16px}
+.as-festival-ornament-row[data-style="3"],.as-festival-ornament-row[data-style="6"]{border-top:1px solid color-mix(in srgb,var(--user-festival-accent) 20%,transparent)}
+.as-festival-ornament-row[data-style="4"] .as-festival-ornament{width:25px;height:25px}
+.as-festival-ornament-row[data-style="7"] .as-festival-ornament{width:34px;height:34px}
+.as-festival-ornament-row[data-style="8"] .as-festival-ornament,.as-festival-ornament-row[data-style="9"] .as-festival-ornament,.as-festival-ornament-row[data-style="10"] .as-festival-ornament{width:36px;height:36px}
+@media(max-width:640px){.as-festival-ornament-row{min-height:36px;gap:clamp(16px,7vw,34px);margin-bottom:12px;padding:4px 10px}.as-festival-ornament{width:25px;height:25px}}
