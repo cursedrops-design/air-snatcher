@@ -19,7 +19,16 @@ assert.match(dashboardSource,/as-rail-flyout-layout-fix/,"Dashboard must include
 assert.match(workspaceSource,/as-rail-menu-open/,"Workspace navigation must reserve layout space while desktop flyout is open");
 assert.match(workspaceSource,/closeAllWorkspaceMenus\(\);const target=new URL\(href/,"Selecting a flyout link must close the menu");
 assert.match(decorationSource,/function characterScene\(family\)/,"Festival character scene renderer must exist");
-assert.match(decorationSource,/mountCharacterScene\(family/,"Festival character scenes must mount in normal document flow");
+assert.match(decorationSource,/mountCharacterScene\(family\)/,"Festival character scenes must mount in the fixed live layer");
+assert.match(decorationSource,/LIVE_SCENE_CONFIG/,"Every festival must have a configurable animation entry");
+assert.match(decorationSource,/lottieUrl:""/,"Custom Lottie JSON URLs must have editable placeholders");
+assert.match(decorationSource,/IntersectionObserver/,"Bottom animation must observe the page-end sentinel");
+assert.match(decorationSource,/as-page-end-sentinel/,"Bottom animation must include a page-end fade sentinel");
+assert.match(decorationCss,/position:fixed!important;left:0!important;bottom:0!important/,"Live animation must stay fixed at the bottom");
+assert.match(decorationCss,/pointer-events:none!important/,"Live animation must not intercept dashboard clicks");
+assert.match(decorationCss,/\.is-page-end/,"Live animation must fade out at the page end");
+assert.match(workspaceSource,/Dashboard & Rewards/,"User workspace must retain the Dashboard & Rewards navigation group");
+assert.match(workspaceSource,/dashboardGroup\?\.querySelectorAll/,"Dashboard & Rewards must be highlighted on the dashboard route");
 for(const family of ["CHRISTMAS","KITE_FESTIVAL","HOLI","DIWALI","EID","NEW_YEAR","NAVRATRI","GANESH","ONAM","PONGAL","RAKSHA_BANDHAN","VALENTINE","JANMASHTAMI"])assert.ok(decorationSource.includes(family),"Missing animated character scene for "+family);
 assert.match(decorationCss,/as-character-scene/,"Character scene strip must have responsive layout styles");
 assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Character animations must respect reduced-motion preference");
