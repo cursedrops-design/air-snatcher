@@ -8,7 +8,7 @@ const must=(condition,message)=>{if(!condition)fail.push(message)};
 must(api.includes('export async function onRequest(context){return handleRequest(context)}'),"Earn Center Pages Function export is missing");
 must(preview.includes("function fallbackSocialPreview")&&preview.includes("metadata_available:false"),"Public social-link fallback for missing metadata is missing");
 must(preview.includes('host==="x.com"')&&preview.includes('host==="instagram.com"')&&preview.includes('host==="facebook.com"'),"X, Instagram and Facebook public-link fallbacks are incomplete");
-must(page.includes("metadata not exposed")&&page.includes("not publicly exposed")&&page.includes("Public link accepted"),"Earn Center must allow clearly labelled generic metadata when a public social link exposes no creator/title details");
+must(page.includes("metadata not exposed")&&page.includes("not publicly exposed")&&page.includes("Link format recognized"),"Earn Center must allow clearly labelled generic metadata when a public social link exposes no creator/title details");
 must(api.includes("function isKnownSocialReference")&&api.includes("!isKnownSocialReference(target)"),"Known public social references must not be rejected only because crawler access is blocked");
 
 must(api.includes("CREATE TABLE IF NOT EXISTS earn_campaigns")&&api.includes("CREATE TABLE IF NOT EXISTS earn_applications"),"D1 Earn Center tables are missing");
