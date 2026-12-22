@@ -121,4 +121,14 @@ if(!rewards.includes("if(!who.verified)return json("))throw new Error("Creator H
 if(!rewards.includes("Social account ownership is not independently certified by this link"))throw new Error("Automatic Creator Hub approval must clearly keep social ownership verification separate.");
 if(!onboarding.includes('location.replace("/dashboard.html")')||onboarding.includes("Account & Creator Verification"))throw new Error("Retired creator verification interstitial must immediately route to Dashboard.");
 if(publicCreator.includes("VERIFIED CREATOR")||!publicCreator.includes("CREATOR HUB APPROVED"))throw new Error("Public creator portfolio must not label link-format approval as independently verified ownership.");
+const socialAuth=read("functions/api/social-auth/[[route]].js");
+for(const [source,token,label] of [
+ [api,"if(limit.slots>0&&slots>limit.slots)","zero creator-slot cap must mean unlimited"],
+ [api,"if(limit.active>0&&Number(activeCount?.n||0)>=limit.active)","zero active-campaign cap must mean unlimited"],
+ [api,"if(slotCap>0&&slots>slotCap)","zero edited creator-slot cap must mean unlimited"],
+ [sharedApi,"configured===0?null:configured","zero campaign/task account cap must mean unlimited"],
+ [socialAuth,"if(plan.limit>0&&plan.used>=plan.limit)","configured total connected-account cap must be enforced"],
+ [socialAuth,"plan.platform_limit===0||platform_used<plan.platform_limit","zero per-platform cap must mean unlimited"]
+])if(!source.includes(token))throw new Error("Plan configuration enforcement regression: "+label);
+if(!primaryAdminPage.includes("0 = no numeric cap"))throw new Error("Primary Owner plan form must explain zero as no numeric cap.");
 console.log("Marketplace checks passed: API syntax, page modules, Firebase identity gate, creator application/submission workflow, owner moderation, navigation and separated social verification policy.");
