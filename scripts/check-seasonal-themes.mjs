@@ -31,7 +31,7 @@ assert.match(decorationCss,/pointer-events:none!important/,"Live animation must 
 assert.match(decorationCss,/width:100vw!important;height:90px!important/,"Live character stage must span the full viewport bottom strip at 90px");
 assert.match(decorationCss,/z-index:99999!important/,"Live character strip must sit above the sidebar");
 assert.match(decorationCss,/translate3d\(-200px,0,0\)/,"Single scene must start off-screen left");
-assert.match(decorationCss,/calc\(100vw \+ 290px\)/,"Single scene must finish off-screen right");
+assert.match(decorationCss,/translate3d\(100vw,0,0\)/,"Single scene must finish off-screen right");
 assert.match(decorationCss,/@keyframes as-single-scene-travel/,"One scene must travel continuously across the screen");
 assert.match(decorationCss,/@keyframes as-leg-pump/,"Character legs must animate");
 assert.match(decorationCss,/\.as-kid-leg-right\{animation-delay:-\.12s\}/,"Left and right legs must alternate like scissors");
