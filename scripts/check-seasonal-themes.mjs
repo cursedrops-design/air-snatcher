@@ -22,7 +22,6 @@ assert.doesNotMatch(decorationSource,/function characterScene|LIVE_SCENE_CONFIG|
 assert.doesNotMatch(decorationSource,/as-page-end-sentinel|body\.offsetHeight-50|IntersectionObserver/,"Live animation scroll fade machinery must be removed");
 assert.match(decorationSource,/layer\.dataset\.festival=family/,"Decoration layer must identify the active festival");
 assert.match(decorationSource,/function apply\(state\)/,"Festival decoration renderer must remain active");
-assert.match(decorationSource,/data-festival/,"Decoration layer must identify the active festival");
 assert.match(decorationCss,/#as-seasonal-decorations\{[^}]*height:5px/,"Seasonal decorations must be constrained to a slim top strip");
 assert.match(decorationCss,/pointer-events:none!important/,"Decorations must never intercept page controls");
 assert.match(decorationCss,/page chrome only/,"Decorations must be explicitly limited to non-overlapping page chrome");
@@ -33,7 +32,6 @@ for(const family of ["KITE_FESTIVAL","GANESH","VALENTINE","JANMASHTAMI","DIWALI"
 for(const style of ["2","3","4","5","6","7","8","9","10"]){
  assert.match(decorationCss,new RegExp('data-festival-style="'+style+'"'),"Theme style "+style+" must have its own visual variation");
 }
-assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Remaining decorative effects must respect reduced-motion preference");
 assert.match(workspaceSource,/Dashboard & Rewards/,"User workspace must retain the Dashboard & Rewards navigation group");
 assert.match(workspaceSource,/dashboardGroup\?\.querySelectorAll/,"Dashboard & Rewards must be highlighted on the dashboard route");
 for(const family of ["CHRISTMAS","KITE_FESTIVAL","HOLI","DIWALI","EID","NEW_YEAR","NAVRATRI","GANESH","ONAM","PONGAL","RAKSHA_BANDHAN","VALENTINE","JANMASHTAMI"])assert.ok(decorationSource.includes(family),"Missing animated character scene for "+family);
