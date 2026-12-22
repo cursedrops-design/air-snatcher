@@ -23,7 +23,7 @@ assert.doesNotMatch(decorationSource,/as-page-end-sentinel|body\.offsetHeight-50
 assert.match(decorationSource,/const ORNAMENTS=/,"Festival-specific decorative assets must remain");
 assert.match(decorationSource,/function apply\(state\)/,"Festival decoration renderer must remain active");
 assert.match(decorationSource,/data-festival/,"Decoration layer must identify the active festival");
-assert.match(decorationCss,/#as-seasonal-decorations\{[^}]*height:8px/,"Seasonal decorations must be constrained to a slim top strip");
+assert.match(decorationCss,/#as-seasonal-decorations\{[^}]*height:5px/,"Seasonal decorations must be constrained to a slim top strip");
 assert.match(decorationCss,/pointer-events:none!important/,"Decorations must never intercept page controls");
 assert.match(decorationCss,/content overlays|page chrome only/,"Decorations must be explicitly limited to non-overlapping page chrome");
 for(const family of ["KITE_FESTIVAL","GANESH","VALENTINE","JANMASHTAMI","DIWALI","HOLI","EID","CHRISTMAS","NEW_YEAR","NAVRATRI","ONAM","PONGAL","RAKSHA_BANDHAN"]){
@@ -40,7 +40,7 @@ assert.match(decorationCss,/as-character-scene/,"Character scene strip must have
 assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Character animations must respect reduced-motion preference");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
  const html=readFileSync(page,"utf8");
- const cssVersion=page==="dashboard.html"?10:6,jsVersion=page==="dashboard.html"?11:7;
+ const cssVersion=page==="dashboard.html"?11:7,jsVersion=page==="dashboard.html"?12:8;
  assert.match(html,new RegExp("seasonal-decorations[.]css[?]v="+cssVersion),"Missing seasonal CSS on "+page);
  assert.match(html,new RegExp("seasonal-decorations[.]js[?]v="+jsVersion),"Missing seasonal decoration injector on "+page);
 }
