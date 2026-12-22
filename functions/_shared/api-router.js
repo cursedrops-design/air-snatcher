@@ -58,7 +58,7 @@ async function ensureVipMembershipSchema(db){
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_payment_attempts_user ON membership_payment_attempts(user_id,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_requests_status_created ON membership_requests(status,created_at DESC)").run();
  const defaults={
-  FREE:{campaigns:1,creator_slots:2,applications_monthly:2,coin_multiplier:1,tasks:2,connected_social_accounts:2},
+  FREE:{campaigns:5,creator_slots:2,applications_monthly:2,coin_multiplier:1,tasks:2,connected_social_accounts:2},
   PREMIUM:{campaigns:3,creator_slots:10,applications_monthly:15,coin_multiplier:1.5,tasks:10,connected_social_accounts:5},
   PREMIUM_PLUS:{campaigns:10,creator_slots:25,applications_monthly:0,coin_multiplier:2,tasks:25,connected_social_accounts:10},
   ULTIMATE_PREMIUM:{campaigns:25,creator_slots:50,applications_monthly:0,coin_multiplier:2.5,tasks:50,connected_social_accounts:25},
@@ -68,6 +68,8 @@ async function ensureVipMembershipSchema(db){
  for(const [key,limits] of Object.entries(defaults)){
   const row=await db.prepare("SELECT limits_json FROM plan_catalog WHERE plan_key=?").bind(key).first();
   let current={};try{current=JSON.parse(row?.limits_json||"{}")}catch{}
+  const legacyFreeSeed={campaigns:1,creator_slots:2,applications_monthly:2,coin_multiplier:1,tasks:2,connected_social_accounts:2};
+  if(key==="FREE"&&Object.keys(current).length===Object.keys(legacyFreeSeed).length&&Object.entries(legacyFreeSeed).every(([name,value])=>current[name]===value))current.campaigns=5;
   const merged={...limits,...current};
   await db.prepare("UPDATE plan_catalog SET limits_json=?,updated_at=CURRENT_TIMESTAMP WHERE plan_key=?").bind(JSON.stringify(merged),key).run();
  }
