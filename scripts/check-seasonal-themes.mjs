@@ -7,19 +7,31 @@ vm.runInNewContext(readFileSync("seasonal-theme-catalog.js","utf8"),catalogConte
 const themes=catalogContext.window.AIR_SNATCHER_SEASONAL_THEMES;
 const workerSource=readFileSync("functions/_shared/api-router.js","utf8");
 const dashboardSource=readFileSync("dashboard.html","utf8");
+const workspaceSource=readFileSync("workspace-shell.js","utf8");
+const decorationSource=readFileSync("seasonal-decorations.js","utf8");
+const decorationCss=readFileSync("seasonal-decorations.css","utf8");
 assert.match(workerSource,/normalizeDate=value=>/,"Active theme endpoint must normalize saved schedule dates");
 assert.ok(workerSource.includes('^(\\d{1,2})-(\\d{1,2})-(\\d{4})$'),"Active theme endpoint must accept DD-MM-YYYY schedules");
 assert.ok(workerSource.includes('^(\\d{4})-(\\d{1,2})-(\\d{1,2})$'),"Active theme endpoint must accept YYYY-MM-DD schedules");
 assert.match(dashboardSource,/withTimeout\(u\.reload\(\),8000/,"Account refresh must have a timeout");
 assert.match(dashboardSource,/finally\{\s*if\(!redirecting\)\{revealWorkspace\(\)/,"Dashboard must reveal its workspace even when account loading fails");
+assert.match(dashboardSource,/as-rail-flyout-layout-fix/,"Dashboard must include the responsive flyout layout fix");
+assert.match(workspaceSource,/as-rail-menu-open/,"Workspace navigation must reserve layout space while desktop flyout is open");
+assert.match(workspaceSource,/closeAllWorkspaceMenus\(\);const target=new URL\(href/,"Selecting a flyout link must close the menu");
+assert.match(decorationSource,/function characterScene\(family\)/,"Festival character scene renderer must exist");
+for(const family of ["KITE_FESTIVAL","GANESH","VALENTINE","JANMASHTAMI"])assert.ok(decorationSource.includes(family),"Missing animated character scene for "+family);
+assert.match(decorationCss,/as-character-scene/,"Character scene strip must have responsive layout styles");
+assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Character animations must respect reduced-motion preference");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
  const html=readFileSync(page,"utf8");
- assert.match(html,/seasonal-decorations\.css\?v=3/,"Missing seasonal CSS on "+page);
- assert.match(html,/seasonal-decorations\.js\?v=3/,"Missing SVG decoration injector on "+page);
+ assert.match(html,/seasonal-decorations\.css\?v=4/,"Missing seasonal CSS on "+page);
+ assert.match(html,/seasonal-decorations\.js\?v=4/,"Missing SVG decoration injector on "+page);
 }
-assert.equal(themes.length,120,"Expected 120 built-in festival presets");
+assert.equal(themes.length,130,"Expected 130 built-in festival presets");
 assert.equal(new Set(themes.map(x=>x.key)).size,120,"Theme keys must be unique");
-assert.equal(new Set(themes.map(x=>x.family)).size,12,"Expected 12 festival families");
+assert.equal(new Set(themes.map(x=>x.family)).size,13,"Expected 13 festival families");
+assert.ok(themes.some(x=>x.key==="JANMASHTAMI_01"),"Janmashtami presets must be available to the Owner schedule selector");
+assert.match(workerSource,/"JANMASHTAMI"/,"Worker must allow Janmashtami schedule keys");
 
 function makeDocument(){
  const classes=new Set(["user-luxury-silver"]),properties={},listeners={};
@@ -49,4 +61,4 @@ assert.equal(preview.decorationCalls[0]?.themeKey,"DIWALI_07","Preview must rend
 const friendlyPreview=await apply({festival:"default",enabled:false},"?previewTheme=christmas-06");
 assert.equal(friendlyPreview.document.body.dataset.userTheme,"CHRISTMAS_06","Friendly previewTheme=christmas-06 URL must render the selected preset");
 assert.equal(friendlyPreview.decorationCalls[0]?.themeKey,"CHRISTMAS_06","Friendly preview alias must also trigger decorations");
-console.log("Seasonal theme checks passed: 120 unique presets, 12 festivals, normalized date formats, safe loader, all User Panel views, public active-theme API, Luxury Silver fallback and both local preview URL formats.");
+console.log("Seasonal theme checks passed: 130 unique presets, 13 festivals, responsive rail flyout and animated character scenes, normalized date formats, safe loader, all User Panel views, public active-theme API, Luxury Silver fallback and both local preview URL formats.");
