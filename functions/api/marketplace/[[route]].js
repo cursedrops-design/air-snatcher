@@ -312,6 +312,7 @@ export async function onRequest({request,env}){
     const monthly=await db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE creator_id=? AND created_at>=datetime('now','-30 days')").bind(user.id).first();
     if(Number(monthly?.n||0)>=monthlyLimit)return json({error:"Your "+String(user.plan_key||"FREE")+" plan includes "+monthlyLimit+" applications every 30 days. Upgrade your VIP plan to unlock more applications.",code:"VIP_APPLICATION_LIMIT",upgrade_required:true,limit:monthlyLimit},403);
    }
+   if(b.compliance_acknowledged!==true)return json({error:"Review and acknowledge this campaign's authorization, allowed channels, disclosures and restrictions before applying."},400);
    const pitch=text(b.pitch,2000),profile=text(b.profile_url,500);
    if(pitch.length<20)return json({error:"Tell the brand why you are a good fit (at least 20 characters)."},400);
    if(profile&&!validHttps(profile))return json({error:"Creator profile URL must be a valid HTTPS link."},400);
