@@ -85,172 +85,92 @@ body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] button
 @media(max-width:640px){#as-seasonal-decorations .as-deco-garland{height:54px}.as-seasonal-greeting{right:8px;top:8px;font-size:9px;padding:5px 8px}.as-santa-hat{left:19px;top:-10px;width:39px;height:31px}}
 @media(prefers-reduced-motion:reduce){#as-seasonal-decorations .as-deco-snowflake{animation:none!important;opacity:.5}}
 
-/* Animated 2D festival character scenes. This is a normal-flow strip below the welcome card,
-   so it never covers names, text, buttons or dashboard statistics. */
-.as-character-scene{position:relative;display:flex;justify-content:flex-end;align-items:center;width:100%;height:112px;margin:-2px 0 14px;overflow:hidden;pointer-events:none!important;isolation:isolate}
-.as-character-scene svg{display:block;width:min(360px,100%);height:112px;overflow:visible}
-.as-character-scene .as-scene-runner{transform-box:fill-box;transform-origin:center;animation:as-kid-run 1.05s ease-in-out infinite alternate}
-.as-character-scene .runner-b{animation-delay:-.28s}.as-character-scene .runner-c{animation-delay:-.52s}.as-character-scene .runner-d{animation-delay:-.76s}
-.as-character-scene .as-scene-ganesh{transform-box:fill-box;transform-origin:center;animation:as-gentle-bob 1.7s ease-in-out infinite}
-.as-character-scene .as-scene-boy{transform-box:fill-box;transform-origin:center;animation:as-boy-dash 1.8s ease-in-out infinite}
-.as-character-scene .as-scene-girl{transform-box:fill-box;transform-origin:center;animation:as-girl-chase 1.8s ease-in-out infinite}
-.as-character-scene .as-scene-krishna{transform-box:fill-box;transform-origin:center;animation:as-krishna-run 1.05s ease-in-out infinite}
-@keyframes as-kid-run{0%{translate:0 0;rotate:-3deg}100%{translate:7px -3px;rotate:4deg}}
-@keyframes as-gentle-bob{0%,100%{translate:0 0}50%{translate:0 -4px}}
-@keyframes as-boy-dash{0%,100%{translate:0 0}45%{translate:-22px -2px}70%{translate:-28px 0}}
-@keyframes as-girl-chase{0%,100%{translate:0 0}45%{translate:-10px -2px}70%{translate:-16px 0}}
-@keyframes as-krishna-run{0%,100%{translate:0 0;rotate:-2deg}50%{translate:7px -4px;rotate:3deg}}
-@media(max-width:760px){.as-character-scene{height:88px;margin:0 0 12px}.as-character-scene svg{height:88px;width:min(320px,100%)}}
-@media(prefers-reduced-motion:reduce){.as-character-scene *{animation:none!important;transition:none!important}}
-
-
-/* Fixed bottom live 2D festival animation layer. It never intercepts clicks. */
+/* Pure HTML + CSS festival character animation. No SVG/canvas/JS movement. */
 #as-live-character-stage.as-character-scene{
- position:fixed!important;left:0!important;bottom:0!important;width:100%!important;
- height:clamp(104px,17vh,156px)!important;margin:0!important;padding:0 14px env(safe-area-inset-bottom,0px)!important;
- z-index:50!important;display:flex!important;align-items:flex-end!important;justify-content:center!important;
- overflow:hidden!important;pointer-events:none!important;opacity:1;visibility:visible;
- transition:opacity .42s ease,visibility .42s ease;isolation:isolate;
-}
-#as-live-character-stage.is-page-end{opacity:0!important;visibility:hidden!important}
-#as-live-character-stage .as-character-scene-fallback{width:min(520px,100%);height:100%;display:flex;align-items:flex-end;justify-content:center}
-#as-live-character-stage .as-character-scene-fallback svg{width:min(520px,100%);height:100%;max-height:156px;overflow:visible}
-#as-live-character-stage .as-theme-lottie{display:block;width:min(520px,100%);height:100%;max-height:156px;pointer-events:none!important}
-#as-live-character-stage .as-theme-lottie:not([src]){display:none}
-#as-page-end-sentinel{display:block;width:100%;height:2px;min-height:2px;pointer-events:none;visibility:hidden}
-@media(max-width:640px){
- #as-live-character-stage.as-character-scene{height:clamp(82px,14vh,112px)!important;padding-inline:4px!important}
- #as-live-character-stage .as-character-scene-fallback svg,#as-live-character-stage .as-theme-lottie{max-height:112px}
-}
-@media(prefers-reduced-motion:reduce){
- #as-live-character-stage{transition:none!important}
- #as-live-character-stage .as-character-scene-fallback *{animation:none!important}
-}
-
-.as-character-scene .as-scene-proposal{transform-box:fill-box;transform-origin:center;animation:as-proposal-bounce 1.8s ease-in-out infinite}
-@keyframes as-proposal-bounce{0%,24%,100%{opacity:1;translate:0 0}38%,62%{opacity:.25;translate:0 -5px}75%{opacity:1;translate:0 0}}
-
-
-/* Single-scene, full-viewport bottom animation strip. */
-#as-live-character-stage.as-character-scene{
- position:fixed!important;left:0!important;bottom:0!important;width:100vw!important;height:90px!important;
- z-index:99999!important;pointer-events:none!important;overflow:hidden!important;
- margin:0!important;padding:0!important;display:block!important;isolation:isolate;
- opacity:1;visibility:visible;transition:opacity .42s ease,visibility .42s ease;
-}
-#as-live-character-stage.is-page-end{opacity:0!important;visibility:hidden!important}
-#as-live-character-stage .as-character-scene-fallback{
- position:absolute;inset:0;width:100vw!important;height:90px!important;max-width:none!important;
- display:block!important;overflow:hidden!important;
+ position:fixed!important;left:0!important;bottom:0!important;width:100vw!important;height:110px!important;
+ z-index:99999!important;pointer-events:none!important;overflow:hidden!important;margin:0!important;padding:0!important;
+ display:block!important;opacity:1;visibility:visible;transition:opacity .3s ease;isolation:isolate;
 }
 #as-live-character-stage .as-live-scene-track{
- position:absolute;left:0;bottom:0;width:200px;height:90px;
- display:block;will-change:transform;
- animation:as-single-scene-travel 22s linear infinite;
+ position:absolute;left:-250px;bottom:0;width:380px;height:110px;display:block;
+ animation:runAcross 14s linear infinite;will-change:left;
 }
-#as-live-character-stage .as-live-scene-item{
- position:absolute;left:0;bottom:0;width:200px;height:90px;
- display:block;overflow:visible;
-}
-#as-live-character-stage .as-live-scene-item>svg{
- display:block;width:200px;height:62px;max-width:none;overflow:visible;
-}
-#as-live-character-stage .as-theme-lottie{
- position:absolute;left:0;bottom:0;width:200px!important;height:90px!important;
- max-width:none!important;pointer-events:none!important;
-}
-#as-live-character-stage .as-theme-lottie:not([src]){display:none}
-#as-page-end-sentinel{display:block;width:100%;height:2px;min-height:2px;pointer-events:none;visibility:hidden}
-@keyframes as-single-scene-travel{
- from{transform:translate3d(-200px,0,0)}
- to{transform:translate3d(100vw,0,0)}
-}
-#as-live-character-stage .as-scene-runner{transform-box:fill-box;transform-origin:center bottom;animation:as-character-hop .32s ease-in-out infinite alternate}
-#as-live-character-stage .as-kid-bounce{transform-box:fill-box;transform-origin:center bottom;animation:as-body-bounce .32s ease-in-out infinite alternate}
-#as-live-character-stage .as-kid-legs .as-kid-leg{transform-box:fill-box;transform-origin:50% 0;animation:as-leg-pump .24s ease-in-out infinite alternate}
-#as-live-character-stage .as-kid-legs .as-kid-leg-right{animation-delay:-.12s}
-#as-live-character-stage .as-kid-arms .as-kid-arm{transform-box:fill-box;transform-origin:50% 0;animation:as-arm-pump .24s ease-in-out infinite alternate}
-#as-live-character-stage .as-kid-arms .as-kid-arm-right{animation-delay:-.12s}
-#as-live-character-stage .as-scene-flying-kite{transform-box:fill-box;transform-origin:center;animation:as-kite-fly 1.9s ease-in-out infinite}
-#as-live-character-stage .as-scene-kite-string{transform-box:fill-box;transform-origin:top center;animation:as-string-sway 1.9s ease-in-out infinite}
-#as-live-character-stage .as-scene-matki{transform-box:fill-box;transform-origin:top center;animation:as-matki-swing .42s ease-in-out infinite alternate}
-#as-live-character-stage .as-scene-ganesh{transform-box:fill-box;transform-origin:center bottom;animation:as-ganesh-dance .48s ease-in-out infinite alternate}
-#as-live-character-stage .as-scene-krishna{transform-box:fill-box;transform-origin:center bottom;animation:as-krishna-dash .3s ease-in-out infinite alternate}
-#as-live-character-stage .as-scene-boy{transform-box:fill-box;transform-origin:center bottom;animation:as-valentine-boy .48s ease-in-out infinite}
-#as-live-character-stage .as-scene-girl{transform-box:fill-box;transform-origin:center bottom;animation:as-valentine-girl .48s ease-in-out infinite}
-#as-live-character-stage .as-scene-proposal{transform-box:fill-box;transform-origin:center;animation:as-proposal-bounce 1.2s ease-in-out infinite}
-@keyframes as-character-hop{from{translate:0 0;rotate:-3deg}to{translate:0 -7px;rotate:3deg}}
-@keyframes as-body-bounce{from{translate:0 0}to{translate:0 -6px}}
-@keyframes as-leg-pump{from{transform:rotate(-34deg)}to{transform:rotate(34deg)}}
-@keyframes as-arm-pump{from{transform:rotate(30deg)}to{transform:rotate(-30deg)}}
-@keyframes as-kite-fly{0%,100%{translate:0 0;rotate:-8deg}50%{translate:8px -12px;rotate:9deg}}
-@keyframes as-string-sway{0%,100%{rotate:-5deg}50%{rotate:6deg}}
-@keyframes as-matki-swing{from{rotate:-20deg}to{rotate:20deg}}
-@keyframes as-ganesh-dance{from{translate:0 0;rotate:-4deg}to{translate:0 -8px;rotate:4deg}}
-@keyframes as-krishna-dash{from{translate:-2px 0;rotate:-5deg}to{translate:5px -7px;rotate:6deg}}
-@keyframes as-valentine-boy{0%,100%{translate:0 0}50%{translate:28px -4px}}
-@keyframes as-valentine-girl{0%,100%{translate:0 0}50%{translate:18px -5px}}
-@media(max-width:640px){
- #as-live-character-stage .as-live-scene-track,#as-live-character-stage .as-live-scene-item{width:200px}
-}
+#as-live-character-stage .as-live-scene-item{position:absolute;left:0;bottom:0;width:380px;height:110px;overflow:visible}
+#as-live-character-stage .as-festival-scene{position:absolute;left:0;bottom:0;width:380px;height:110px}
+@keyframes runAcross{from{left:-250px}to{left:100vw}}
+.as-person{position:absolute;bottom:8px;width:30px;height:76px;transform-origin:50% 100%;animation:bodyBounce .35s ease-in-out infinite alternate}
+.as-head{position:absolute;left:7px;top:0;width:22px;height:22px;border-radius:50%;background:var(--skin,#bd805e);border:1px solid #754b3c;z-index:3}
+.as-hair{position:absolute;left:0;top:-3px;width:22px;height:9px;border-radius:13px 13px 4px 4px;background:#34251f}
+.as-eye{position:absolute;right:5px;top:9px;width:3px;height:3px;border-radius:50%;background:#27211e}
+.as-body{position:absolute;left:5px;top:21px;width:25px;height:32px;border-radius:9px 9px 5px 5px;background:var(--shirt,#0ea5e9);border:1px solid #0002}
+.as-arm{position:absolute;top:25px;left:5px;width:7px;height:29px;border-radius:8px;background:var(--skin,#bd805e);transform-origin:50% 4px;z-index:2}
+.as-arm-left{animation:armSwing .35s ease-in-out infinite alternate}
+.as-arm-right{left:24px;animation:armSwing .35s ease-in-out infinite alternate-reverse}
+.as-leg{position:absolute;top:49px;left:9px;width:8px;height:27px;border-radius:6px;background:#344054;transform-origin:50% 3px}
+.as-leg-left{animation:legSwing .35s ease-in-out infinite alternate}
+.as-leg-right{left:21px;animation:legSwing .35s ease-in-out infinite alternate-reverse}
+@keyframes legSwing{from{transform:rotate(-42deg)}to{transform:rotate(42deg)}}
+@keyframes armSwing{from{transform:rotate(38deg)}to{transform:rotate(-42deg)}}
+@keyframes bodyBounce{from{translate:0 0}to{translate:0 -6px}}
+.as-scene-crew .runner-a{left:14px}.as-scene-crew .runner-b{left:65px;animation-delay:-.08s}
+.as-scene-crew .runner-c{left:116px;animation-delay:-.16s}.as-scene-crew .runner-d{left:167px;animation-delay:-.24s}
+.as-scene-uttarayan .as-scene-crew .runner-a{left:12px}.as-scene-uttarayan .as-scene-crew .runner-b{left:61px}
+.as-scene-uttarayan .as-scene-crew .runner-c{left:110px}.as-scene-uttarayan .as-scene-crew .runner-d{left:159px}
+.as-kite-sky{position:absolute;left:0;top:0;width:100%;height:58px}
+.as-kite{position:absolute;width:24px;height:24px;top:5px;transform:rotate(45deg);border:2px solid #fff;box-shadow:0 1px 4px #0003;animation:kiteFly 1.8s ease-in-out infinite}
+.as-kite i{position:absolute;left:10px;top:22px;width:2px;height:28px;background:#9b7544;transform:rotate(-45deg);transform-origin:top}
+.as-kite b{position:absolute;left:7px;top:35px;width:8px;height:8px;border-left:2px solid #d9a34b;border-bottom:2px solid #d9a34b;transform:rotate(-45deg)}
+.kite-one{left:45px;background:#ef476f}.kite-two{left:145px;top:0;background:#06b6d4;animation-delay:-.7s}.kite-three{left:255px;top:12px;background:#f59e0b;animation-delay:-1.2s}
+@keyframes kiteFly{0%,100%{translate:0 0;rotate:-8deg}50%{translate:9px -10px;rotate:9deg}}
+.as-kite-sky~.as-scene-crew .as-person .as-arm-right{animation:reachKite .5s ease-in-out infinite alternate}
+@keyframes reachKite{from{transform:rotate(-12deg)}to{transform:rotate(-100deg)}}
+.as-ganesh{position:absolute;left:220px;bottom:5px;width:82px;height:100px;animation:ganeshDance .48s ease-in-out infinite alternate;transform-origin:50% 100%}
+.as-ganesh-ear{position:absolute;top:20px;width:28px;height:36px;border-radius:65% 35% 60% 40%;background:#f2a45e;border:2px solid #a65b36}
+.ear-left{left:0;transform:rotate(-25deg)}.ear-right{right:0;transform:scaleX(-1) rotate(-25deg)}
+.as-ganesh-head{position:absolute;left:20px;top:12px;width:43px;height:43px;border-radius:48%;background:#f2a45e;border:2px solid #a65b36;z-index:2}
+.as-ganesh-eye{position:absolute;top:16px;width:4px;height:4px;border-radius:50%;background:#38251f}.eye-left{left:10px}.eye-right{right:10px}
+.as-ganesh-trunk{position:absolute;left:19px;top:25px;width:13px;height:28px;border:5px solid #a65b36;border-top:0;border-left:0;border-radius:0 0 16px 0;transform:rotate(8deg)}
+.as-ganesh-crown{position:absolute;left:28px;top:0;width:28px;height:18px;background:#d6a43d;clip-path:polygon(50% 0,100% 100%,0 100%);z-index:4}
+.as-ganesh-body{position:absolute;left:18px;top:53px;width:48px;height:37px;border-radius:18px 18px 8px 8px;background:#e66a36;border:2px solid #a65b36}
+.as-ganesh-arm{position:absolute;top:55px;width:9px;height:34px;border-radius:8px;background:#f2a45e;transform-origin:50% 5px}
+.as-ganesh-arm.arm-left{left:14px;animation:ganeshArms .55s ease-in-out infinite alternate}
+.as-ganesh-arm.arm-right{right:8px;animation:ganeshArms .55s ease-in-out infinite alternate-reverse}
+.as-ganesh-leg{position:absolute;top:82px;width:10px;height:19px;border-radius:8px;background:#a65b36;transform-origin:50% 2px}
+.as-ganesh-leg.leg-left{left:27px;animation:legSwing .35s ease-in-out infinite alternate}
+.as-ganesh-leg.leg-right{left:49px;animation:legSwing .35s ease-in-out infinite alternate-reverse}
+@keyframes ganeshDance{from{translate:0 0;rotate:-4deg}to{translate:0 -8px;rotate:4deg}}
+@keyframes ganeshArms{from{transform:rotate(-35deg)}to{transform:rotate(48deg)}}
+.as-scene-ganesh-festival .as-scene-crew .runner-a{left:12px}.as-scene-ganesh-festival .as-scene-crew .runner-b{left:67px}
+.as-scene-ganesh-festival .as-scene-crew .runner-c{left:122px}.as-scene-ganesh-festival .as-scene-crew .runner-d{left:177px}
+.as-valentine-boy{left:220px;bottom:8px;animation:boySprint .42s ease-in-out infinite alternate}
+.as-valentine-girl{left:95px;bottom:8px;animation:girlPursuit .38s ease-in-out infinite alternate}
+.as-valentine-boy .as-arm-right{animation:flowerCarry .3s ease-in-out infinite alternate}
+.as-valentine-boy .as-flower{position:absolute;right:-17px;top:10px;color:#ef476f;font-size:23px;animation:flowerBob .3s ease-in-out infinite alternate}
+.as-valentine-boy .as-heart{position:absolute;right:-27px;top:-7px;color:#ef476f;font-size:17px;animation:heartPop .8s ease-in-out infinite}
+.as-valentine-girl .as-head:after{content:"";position:absolute;left:3px;top:-8px;width:26px;height:15px;border-radius:15px 15px 3px 3px;background:#4b2925}
+.as-valentine-girl .as-angry-mark{position:absolute;left:28px;top:-7px;color:#ef4444;font-weight:900;font-size:18px}
+.as-valentine-girl .as-arm-right{animation:angryPoint .28s ease-in-out infinite alternate}
+@keyframes boySprint{from{translate:0 0;rotate:-3deg}to{translate:10px -5px;rotate:4deg}}
+@keyframes girlPursuit{from{translate:0 0;rotate:3deg}to{translate:16px -6px;rotate:-4deg}}
+@keyframes flowerCarry{from{transform:rotate(-25deg)}to{transform:rotate(28deg)}}
+@keyframes flowerBob{from{rotate:-12deg}to{rotate:14deg}}
+@keyframes angryPoint{from{transform:rotate(-25deg)}to{transform:rotate(48deg)}}
+@keyframes heartPop{0%,100%{scale:1}50%{scale:1.2}}
+.as-krishna{left:16px;bottom:8px;animation:krishnaRun .34s ease-in-out infinite alternate}
+.as-krishna .as-head{background:#5b9ee8}
+.as-peacock-feather{position:absolute;left:20px;top:-10px;width:7px;height:19px;border-radius:100% 0;background:#269b6d;transform:rotate(35deg);z-index:4}
+.as-krishna .as-matki{position:absolute;left:31px;top:15px;width:25px;height:28px;border-radius:35% 35% 45% 45%;background:#b87937;border:2px solid #74451f;transform-origin:50% -18px;animation:matkiSwing .34s ease-in-out infinite alternate}
+.as-krishna .as-matki:before{content:"";position:absolute;left:-3px;top:-4px;width:27px;height:7px;border-radius:50%;background:#fff4d6}
+.as-krishna .as-matki b{position:absolute;left:7px;top:9px;width:9px;height:7px;border-radius:50%;background:#fff}
+@keyframes krishnaRun{from{translate:-2px 0;rotate:-4deg}to{translate:5px -7px;rotate:5deg}}
+@keyframes matkiSwing{from{rotate:-22deg}to{rotate:22deg}}
+.as-janmashtami-friends .friend-one{left:90px}.as-janmashtami-friends .friend-two{left:145px}
+.as-janmashtami-friends .friend-three{left:200px}.as-janmashtami-friends .friend-four{left:255px}
+.as-scene-generic .as-festival-token{position:absolute;left:250px;top:12px;font-size:30px;color:#d6a94c;text-shadow:0 2px 5px #0002;animation:tokenBob 1.2s ease-in-out infinite}
+@keyframes tokenBob{50%{translate:0 -8px;rotate:12deg}}
+#as-page-end-sentinel{display:none!important}
+@media(max-width:640px){#as-live-character-stage .as-live-scene-track{width:380px}#as-live-character-stage .as-person{scale:.88;transform-origin:50% 100%}}
 @media(prefers-reduced-motion:reduce){
- #as-live-character-stage .as-live-scene-track,
- #as-live-character-stage .as-live-scene-item *,
- #as-live-character-stage .as-theme-lottie{animation:none!important;transition:none!important}
-}
-
-/* Festival-specific choreography: each scene has its own action language. */
-#as-live-character-stage .as-kite-flight{transform-box:fill-box;transform-origin:center;animation:as-kite-drift 2.1s ease-in-out infinite}
-#as-live-character-stage .kite-two{animation-delay:-.8s;animation-duration:1.7s}
-#as-live-character-stage .kite-three{animation-delay:-1.3s;animation-duration:2.5s}
-#as-live-character-stage .as-kite-tail{transform-box:fill-box;transform-origin:top center;animation:as-kite-tail-flutter .45s ease-in-out infinite alternate}
-#as-live-character-stage .kite-chaser .as-kid-arm-right{animation:as-kite-grab .52s ease-in-out infinite alternate;transform-origin:50% 0}
-#as-live-character-stage .kite-chaser.runner-b .as-kid-arm-left{animation:as-kite-grab .6s ease-in-out infinite alternate-reverse}
-#as-live-character-stage .as-scene-ganesh{animation:as-ganesh-step .46s ease-in-out infinite alternate}
-#as-live-character-stage .as-ganesh-arm{transform-box:fill-box;transform-origin:50% 10%;animation:as-ganesh-blessing .55s ease-in-out infinite alternate}
-#as-live-character-stage .ganesh-arm-right{animation-delay:-.27s}
-#as-live-character-stage .as-ganesh-leg{transform-box:fill-box;transform-origin:50% 0;animation:as-ganesh-footwork .34s ease-in-out infinite alternate}
-#as-live-character-stage .ganesh-leg-right{animation-delay:-.17s}
-#as-live-character-stage .as-valentine-boy{animation:as-boy-sprint .42s ease-in-out infinite}
-#as-live-character-stage .as-valentine-girl{animation:as-girl-pursuit .38s ease-in-out infinite}
-#as-live-character-stage .as-valentine-leg{transform-box:fill-box;transform-origin:50% 0;animation:as-valentine-stride .22s ease-in-out infinite alternate}
-#as-live-character-stage .valentine-leg-right{animation-delay:-.11s}
-#as-live-character-stage .as-valentine-arm{transform-box:fill-box;transform-origin:50% 10%;animation:as-valentine-pump .24s ease-in-out infinite alternate}
-#as-live-character-stage .valentine-girl-arm-left{animation-name:as-angry-point}
-#as-live-character-stage .valentine-boy-arm-right{animation-name:as-flower-carry}
-#as-live-character-stage .as-valentine-flower{transform-box:fill-box;transform-origin:bottom center;animation:as-flower-bob .3s ease-in-out infinite alternate}
-#as-live-character-stage .as-valentine-heart{transform-box:fill-box;transform-origin:center;animation:as-heart-pop .9s ease-in-out infinite}
-#as-live-character-stage .as-scene-krishna{animation:as-krishna-dance-run .34s ease-in-out infinite alternate}
-#as-live-character-stage .as-krishna-arm{transform-box:fill-box;transform-origin:50% 10%;animation:as-krishna-arm-swing .24s ease-in-out infinite alternate}
-#as-live-character-stage .krishna-arm-right{animation-delay:-.12s}
-#as-live-character-stage .as-krishna-leg{transform-box:fill-box;transform-origin:50% 0;animation:as-krishna-leg-run .22s ease-in-out infinite alternate}
-#as-live-character-stage .krishna-leg-right{animation-delay:-.11s}
-#as-live-character-stage .as-scene-matki{transform-box:fill-box;transform-origin:top center;animation:as-matki-swing .34s ease-in-out infinite alternate}
-#as-live-character-stage .friend-matki{animation-duration:.29s;animation-delay:-.14s}
-#as-live-character-stage .as-friend-matki-carrier{animation:as-carrier-bounce .34s ease-in-out infinite alternate}
-@keyframes as-kite-drift{0%,100%{translate:-3px 2px;rotate:-10deg}50%{translate:8px -9px;rotate:12deg}}
-@keyframes as-kite-tail-flutter{from{rotate:-13deg}to{rotate:13deg}}
-@keyframes as-kite-grab{from{transform:rotate(-18deg)}to{transform:rotate(42deg)}}
-@keyframes as-ganesh-step{from{translate:0 1px;rotate:-3deg}to{translate:0 -8px;rotate:4deg}}
-@keyframes as-ganesh-blessing{from{transform:rotate(-24deg)}to{transform:rotate(28deg)}}
-@keyframes as-ganesh-footwork{from{transform:rotate(-28deg)}to{transform:rotate(28deg)}}
-@keyframes as-boy-sprint{0%,100%{translate:0 0;rotate:-2deg}50%{translate:8px -7px;rotate:3deg}}
-@keyframes as-girl-pursuit{0%,100%{translate:0 0;rotate:2deg}50%{translate:14px -6px;rotate:-4deg}}
-@keyframes as-valentine-stride{from{transform:rotate(-38deg)}to{transform:rotate(38deg)}}
-@keyframes as-valentine-pump{from{transform:rotate(-35deg)}to{transform:rotate(35deg)}}
-@keyframes as-angry-point{from{transform:rotate(-18deg)}to{transform:rotate(34deg)}}
-@keyframes as-flower-carry{from{transform:rotate(-16deg)}to{transform:rotate(20deg)}}
-@keyframes as-flower-bob{from{rotate:-12deg}to{rotate:14deg}}
-@keyframes as-heart-pop{0%,100%{scale:1}50%{scale:1.16}}
-@keyframes as-krishna-dance-run{from{translate:-2px 1px;rotate:-3deg}to{translate:5px -7px;rotate:4deg}}
-@keyframes as-krishna-arm-swing{from{transform:rotate(-36deg)}to{transform:rotate(34deg)}}
-@keyframes as-krishna-leg-run{from{transform:rotate(-38deg)}to{transform:rotate(38deg)}}
-@keyframes as-carrier-bounce{from{translate:0 0}to{translate:0 -6px}}
-@media(prefers-reduced-motion:reduce){
- #as-live-character-stage .as-kite-flight,#as-live-character-stage .as-kite-tail,
- #as-live-character-stage .as-ganesh-arm,#as-live-character-stage .as-ganesh-leg,
- #as-live-character-stage .as-valentine-leg,#as-live-character-stage .as-valentine-arm,
- #as-live-character-stage .as-valentine-flower,#as-live-character-stage .as-valentine-heart,
- #as-live-character-stage .as-krishna-arm,#as-live-character-stage .as-krishna-leg,
- #as-live-character-stage .as-scene-matki{animation:none!important}
+ #as-live-character-stage .as-live-scene-track,#as-live-character-stage .as-live-scene-item *,
+ #as-live-character-stage .as-live-scene-item{animation:none!important;transition:none!important}
 }
