@@ -136,6 +136,7 @@ async function ensureUsageProtectionSchema(db){
  try{await db.prepare("ALTER TABLE users ADD COLUMN plan_key TEXT NOT NULL DEFAULT 'FREE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  try{await db.prepare("ALTER TABLE users ADD COLUMN plan_tier TEXT NOT NULL DEFAULT 'FREE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
  await db.prepare("CREATE TABLE IF NOT EXISTS plan_catalog (plan_key TEXT PRIMARY KEY, display_name TEXT NOT NULL, limits_json TEXT NOT NULL DEFAULT '{}', active INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS user_plan_limit_overrides (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,plan_key TEXT NOT NULL,limits_json TEXT NOT NULL DEFAULT '{}',active INTEGER NOT NULL DEFAULT 1,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,plan_key))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS primary_admins (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, email TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS staff_role_assignments (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('PRIMARY_SUPER_ADMIN','SUPER_ADMIN','ADMIN','SUPPORT')), permissions_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED')), created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_staff_role_assignments_role ON staff_role_assignments(role,status)").run();
@@ -371,7 +372,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  return json({schedules:schedules.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
  
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -1284,6 +1285,38 @@ if(route==="primary-admin/support-tickets"){
      ]);
     return json({success:true,grant_type:grantType,plan_key:planKey,status,expires_at:expiresAt});
    }
+   if(route==="primary-admin/user-plan-limits"&&(request.method==="GET"||request.method==="PUT")){
+    await ensureVipMembershipSchema(db);
+    await db.prepare("CREATE TABLE IF NOT EXISTS user_plan_limit_overrides (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,plan_key TEXT NOT NULL,limits_json TEXT NOT NULL DEFAULT '{}',active INTEGER NOT NULL DEFAULT 1,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,plan_key))").run();
+    const allowed=["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
+    if(request.method==="GET"){
+     const userId=String(new URL(request.url).searchParams.get("user_id")||"").trim(),planKey=String(new URL(request.url).searchParams.get("plan_key")||"");
+     if(!userId||!allowed.includes(planKey))return json({error:"Choose a valid User ID and plan."},400);
+     const target=await db.prepare("SELECT id,email,display_name FROM users WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(userId).first();
+     if(!target)return json({error:"User account not found."},404);
+     const [catalog,override,entitlement]=await Promise.all([db.prepare("SELECT plan_key,display_name,limits_json FROM plan_catalog WHERE plan_key=?").bind(planKey).first(),db.prepare("SELECT limits_json,active FROM user_plan_limit_overrides WHERE user_id=? AND plan_key=?").bind(userId,planKey).first(),db.prepare("SELECT plan_key,status FROM user_entitlements WHERE user_id=?").bind(userId).first()]);
+     if(!catalog)return json({error:"Plan catalogue entry not found."},404);
+     let base={};try{base=JSON.parse(catalog.limits_json||"{}")}catch{}let saved={};try{saved=JSON.parse(override?.limits_json||"{}")}catch{}
+     return json({success:true,user:target,plan:{plan_key:planKey,display_name:catalog.display_name},limits:{...base,...saved},active:override?Number(override.active)===1:(entitlement?entitlement.status==="ACTIVE":true),has_override:!!override});
+    }
+    const body=await request.json().catch(()=>null),userId=String(body?.user_id||"").trim(),planKey=String(body?.plan_key||"");
+    if(!body||!userId||!allowed.includes(planKey))return json({error:"Choose a valid User ID and plan."},400);
+    const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(userId).first();
+    if(!target)return json({error:"User account not found."},404);
+    const catalog=await db.prepare("SELECT display_name FROM plan_catalog WHERE plan_key=?").bind(planKey).first();if(!catalog)return json({error:"Plan catalogue entry not found."},404);
+    const limits=body.limits;if(!limits||typeof limits!=="object"||Array.isArray(limits)||Object.keys(limits).length>30)return json({error:"Plan limits must be a valid settings object."},400);
+    for(const [key,value] of Object.entries(limits)){if(!/^[a-z0-9_]{2,40}$/.test(key))return json({error:"Invalid plan limit key."},400);if(key==="coin_multiplier"){if(typeof value!=="number"||!Number.isFinite(value)||value<1||value>10)return json({error:"Coin multiplier must be from 1x to 10x."},400);}else if(!Number.isSafeInteger(value)||value<0||value>1000000000)return json({error:"Plan limits must be whole numbers from 0 upward."},400);}
+    const active=body.active===false?0:1,limitsJson=JSON.stringify(limits),previous=await db.prepare("SELECT expires_at FROM user_entitlements WHERE user_id=?").bind(userId).first();
+    if(active&&previous?.expires_at&&Date.parse(previous.expires_at)<=Date.now())return json({error:"This user's plan expiry has passed. Update the expiry in User plan assignment before activating it."},409);
+    await db.batch([
+     db.prepare("INSERT INTO user_plan_limit_overrides(user_id,plan_key,limits_json,active,updated_by,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id,plan_key) DO UPDATE SET limits_json=excluded.limits_json,active=excluded.active,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(userId,planKey,limitsJson,active,user.id),
+     db.prepare("INSERT INTO user_entitlements(user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET plan_key=excluded.plan_key,status=excluded.status,starts_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP").bind(userId,planKey,active?"ACTIVE":"SUSPENDED",previous?.expires_at||null),
+     db.prepare("UPDATE users SET plan_key=?,plan_tier=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(active?planKey:"FREE",active?planKey:"FREE",userId),
+     db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"USER_PLAN_LIMITS_UPDATED","USER_ACCOUNT",userId,JSON.stringify({plan_key:planKey,active,limits}))
+    ]);
+    const verified=await db.prepare("SELECT limits_json,active FROM user_plan_limit_overrides WHERE user_id=? AND plan_key=?").bind(userId,planKey).first();if(!verified||verified.limits_json!==limitsJson||Number(verified.active)!==active)throw new Error("User plan settings could not be verified after saving.");
+    return json({success:true,user_id:userId,plan_key:planKey,active:!!active});
+   }
    if(route==="primary-admin/plans"&&request.method==="GET"){
     await ensureVipMembershipSchema(db);
     const plans=await db.prepare("SELECT plan_key,display_name,limits_json,active,updated_at FROM plan_catalog ORDER BY CASE plan_key WHEN 'FREE' THEN 1 WHEN 'PREMIUM' THEN 2 WHEN 'PREMIUM_PLUS' THEN 3 WHEN 'ULTIMATE_PREMIUM' THEN 4 WHEN 'ULTRA_ULTIMATE_PREMIUM' THEN 5 ELSE 6 END").all();
@@ -1316,6 +1349,7 @@ if(route==="primary-admin/support-tickets"){
    let catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
    if(!catalogPlan||!catalogPlan.active){planKey="FREE";catalogPlan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
    let planLimits={};try{planLimits=JSON.parse(catalogPlan?.limits_json||"{}")}catch{}
+   const userLimitOverride=await db.prepare("SELECT limits_json FROM user_plan_limit_overrides WHERE user_id=? AND plan_key=? AND active=1").bind(user.id,planKey).first();if(userLimitOverride){try{planLimits={...planLimits,...JSON.parse(userLimitOverride.limits_json||"{}")}}catch{}}
    const membershipCatalog=entitlementRecord?await db.prepare("SELECT display_name FROM plan_catalog WHERE plan_key=?").bind(entitlementRecord.plan_key).first():null;
    const plan={key:planKey,name:catalogPlan?.display_name||(planKey==="FREE"?"Free":planKey),membership_name:entitlement?catalogPlan?.display_name:(membershipCatalog?.display_name||catalogPlan?.display_name||"Free"),status:entitlement?"ACTIVE":(entitlementRecord?.status||"ACTIVE"),starts_at:entitlement?.starts_at||entitlementRecord?.starts_at||null,expires_at:entitlement?.expires_at||entitlementRecord?.expires_at||null,limits:planLimits};
    const policies=await db.prepare("SELECT facility_key,window_seconds,max_units,auto_pause FROM usage_policies WHERE enabled=1 ORDER BY facility_key").all();
@@ -1380,6 +1414,7 @@ if(route==="primary-admin/support-tickets"){
    if(!planRow||!planRow.active){effectivePlan="FREE";planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
    let campaignLimit=effectivePlan==="FREE"?5:null;
    try{const configured=JSON.parse(planRow?.limits_json||"{}").campaigns;if(Number.isInteger(configured)&&configured>=0)campaignLimit=configured===0?null:configured;}catch{}
+   const userLimitOverride=await db.prepare("SELECT limits_json FROM user_plan_limit_overrides WHERE user_id=? AND plan_key=? AND active=1").bind(user.id,effectivePlan).first();if(userLimitOverride){try{const custom=JSON.parse(userLimitOverride.limits_json||"{}");if(Number.isInteger(custom.campaigns)&&custom.campaigns>=0)campaignLimit=custom.campaigns===0?null:custom.campaigns;}catch{}}
    const campaignCount=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=? AND status='ACTIVE'").bind(user.id).first();
    if(campaignLimit!==null&&(campaignCount?.total||0)>=campaignLimit)return json({error:campaignLimit===5&&effectivePlan==="FREE"?"You have reached the Free plan limit of 5 total campaigns.":"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:campaignCount?.total||0,plan:effectivePlan},409);
    
@@ -1393,6 +1428,7 @@ if(route==="primary-admin/support-tickets"){
    try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
    let taskLimit=effectivePlan==="FREE"?2:null;
    try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured===0?null:configured;}catch{}
+    const userLimitOverride=await db.prepare("SELECT limits_json FROM user_plan_limit_overrides WHERE user_id=? AND plan_key=? AND active=1").bind(user.id,effectivePlan).first();if(userLimitOverride){try{const custom=JSON.parse(userLimitOverride.limits_json||"{}").tasks;if(Number.isInteger(custom)&&custom>=0)taskLimit=custom===0?null:custom;}catch{}}
    if(taskLimit!==null){
     const taskCount=await db.prepare("SELECT (SELECT COUNT(*) FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?) + (SELECT COUNT(*) FROM reward_tasks rt INNER JOIN campaigns c ON c.id=rt.campaign_id WHERE c.owner_id=?) AS total").bind(user.id,user.id).first();
     const usedTasks=Number(taskCount?.total||0);
@@ -1445,6 +1481,7 @@ if(route==="primary-admin/support-tickets"){
    if(!planRow||!planRow.active){effectivePlan="FREE";planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
    let campaignLimit=effectivePlan==="FREE"?5:null,taskLimit=effectivePlan==="FREE"?20:null;
    try{const limits=JSON.parse(planRow?.limits_json||"{}");if(Number.isInteger(limits.campaigns)&&limits.campaigns>=0)campaignLimit=limits.campaigns===0?null:limits.campaigns;if(Number.isInteger(limits.tasks)&&limits.tasks>=0)taskLimit=limits.tasks===0?null:limits.tasks;}catch{}
+   const userLimitOverride=await db.prepare("SELECT limits_json FROM user_plan_limit_overrides WHERE user_id=? AND plan_key=? AND active=1").bind(user.id,effectivePlan).first();if(userLimitOverride){try{const custom=JSON.parse(userLimitOverride.limits_json||"{}");if(Number.isInteger(custom.campaigns)&&custom.campaigns>=0)campaignLimit=custom.campaigns===0?null:custom.campaigns;if(Number.isInteger(custom.tasks)&&custom.tasks>=0)taskLimit=custom.tasks===0?null:custom.tasks;}catch{}}
    const counts=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=? AND status='ACTIVE'").bind(user.id).first();
    if(campaignLimit!==null&&Number(counts?.total||0)>=campaignLimit)return json({error:"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:Number(counts?.total||0),plan:effectivePlan},409);
    if(taskRows.length&&taskLimit!==null){
