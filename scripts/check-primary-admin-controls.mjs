@@ -49,7 +49,7 @@ assert.doesNotMatch(admin,/ownerPreviewLink|owner_view=1|seasonalThemePreview|ai
 assert.doesNotMatch(shell,/ownerInboxBlocked|Owner request inbox is paused|will not keep retrying automatically/,"Owner notifications must not permanently stop after a routing error");
 assert.match(shell,/noticeButton\.addEventListener\("click",async\(\)=>\{[\s\S]*?await markAllNotificationsRead\(\)/,"Opening Notifications must persist all visible notifications as read");
 assert.match(shell,/if\(!inPanel&&!onNotificationButton\)closeNotificationMenu\(\)/,"Clicking outside the Notifications panel must close it");
-assert.match(shell,/closeAllWorkspaceMenus\(\)\);f\.append\(a\)/,"Selecting any side-navigation link must close the drawer and notification panel");
+assert.match(shell,/closeAllWorkspaceMenus\(\)\}\);f\.append\(a\)/,"Selecting any side-navigation link must close the drawer and notification panel");
 assert.match(shell,/if\(e\.key==="Escape"\)\{closeAllWorkspaceMenus\(\)/,"Escape must close workspace menus and dropdowns");
 assert.match(backend,/if\(body\.all===true\)\{[\s\S]*?primary_admin_request_reads/,"Owner notification read state must support marking all visible items read");
 assert.match(backend,/notification_created:true/,"Saving an Owner entitlement must confirm a User notification was created");
