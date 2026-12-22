@@ -36,7 +36,7 @@ assert.match(workspaceSource,/Dashboard & Rewards/,"User workspace must retain t
 assert.match(workspaceSource,/dashboardGroup\?\.querySelectorAll/,"Dashboard & Rewards must be highlighted on the dashboard route");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
  const html=readFileSync(page,"utf8");
- const cssVersion=page==="dashboard.html"?12:8,jsVersion=page==="dashboard.html"?13:9;
+ const cssVersion=page==="dashboard.html"?14:10,jsVersion=page==="dashboard.html"?15:11;
  assert.match(html,new RegExp("seasonal-decorations[.]css[?]v="+cssVersion),"Missing seasonal CSS on "+page);
  assert.match(html,new RegExp("seasonal-decorations[.]js[?]v="+jsVersion),"Missing seasonal decoration injector on "+page);
 }
