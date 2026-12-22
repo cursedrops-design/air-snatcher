@@ -25,6 +25,8 @@ async function ensureSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_payment_events (id TEXT PRIMARY KEY,payment_id TEXT NOT NULL REFERENCES marketplace_payment_records(id) ON DELETE CASCADE,actor_id TEXT NOT NULL REFERENCES users(id),event_type TEXT NOT NULL,details_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_brand_compliance (brand_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,status TEXT NOT NULL DEFAULT 'CLEAR',reason TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_campaign_terms (campaign_id TEXT PRIMARY KEY REFERENCES marketplace_campaigns(id) ON DELETE CASCADE,brand_id TEXT NOT NULL REFERENCES users(id),terms_version TEXT NOT NULL,accepted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_brand_profiles (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,business_name TEXT NOT NULL,website_url TEXT NOT NULL,country_code TEXT NOT NULL,business_type TEXT NOT NULL,contact_name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED','SUSPENDED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_brand_profiles_status ON marketplace_brand_profiles(status,updated_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_payment_due ON marketplace_payment_records(status,due_at)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_payment_brand ON marketplace_payment_records(brand_id,status,created_at DESC)").run();
  try{await db.prepare("ALTER TABLE marketplace_submissions ADD COLUMN screenshot_url TEXT NOT NULL DEFAULT ''").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
@@ -94,6 +96,21 @@ export async function onRequest({request,env}){
      return json({database:"READY",schema:"READY",payout_encryption:"NOT_READY",reason:/not configured/i.test(error.message)?"PAYOUT_ENCRYPTION_KEY is missing.":/invalid|decode|32 bytes/i.test(error.message)?"PAYOUT_ENCRYPTION_KEY must be valid Base64 for exactly 32 random bytes.":"Payout encryption self-test failed.",minimum_followers:2000,payment_sla_hours:48});
     }
    }
+   if(route==="admin/brand-profiles"&&request.method==="GET"){
+    const rows=await db.prepare("SELECT b.*,u.display_name AS account_name,u.email AS account_email FROM marketplace_brand_profiles b JOIN users u ON u.id=b.user_id ORDER BY CASE b.status WHEN 'PENDING' THEN 0 ELSE 1 END,b.updated_at DESC LIMIT 300").all();
+    return json({brand_profiles:rows.results||[]});
+   }
+   const brandProfileAdmin=route.match(/^admin\/brand-profiles\/([a-f0-9-]+)$/i);
+   if(brandProfileAdmin&&request.method==="PATCH"){
+    const b=await request.json().catch(()=>({})),status=String(b.status||"");
+    if(!["APPROVED","REJECTED","SUSPENDED"].includes(status))return json({error:"Choose APPROVED, REJECTED or SUSPENDED."},400);
+    const changed=await db.prepare("UPDATE marketplace_brand_profiles SET status=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(status,text(b.note,1000),who.id,brandProfileAdmin[1]).run();
+    if(!(changed.meta?.changes>0))return json({error:"Brand profile not found."},404);
+    const saved=await db.prepare("SELECT status,review_note,updated_at FROM marketplace_brand_profiles WHERE user_id=?").bind(brandProfileAdmin[1]).first();
+    if(!saved||saved.status!==status)return json({error:"Brand review could not be confirmed in D1."},500);
+    await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(id(),who.id,"MARKETPLACE_BRAND_PROFILE_REVIEWED","MARKETPLACE_BRAND_PROFILE",brandProfileAdmin[1],JSON.stringify({status,note:text(b.note,1000)})).run();
+    return json({success:true,status:saved.status,review_note:saved.review_note,updated_at:saved.updated_at});
+   }
    if(route==="admin/audience-verifications"&&request.method==="GET"){
     const rows=await db.prepare("SELECT v.*,u.display_name,u.email FROM creator_audience_verifications v JOIN users u ON u.id=v.user_id ORDER BY CASE v.status WHEN 'PENDING' THEN 0 ELSE 1 END,v.updated_at DESC LIMIT 300").all();return json({verifications:rows.results||[]});
    }
@@ -140,6 +157,18 @@ export async function onRequest({request,env}){
   let configuredPlanLimits={};try{const catalog=await db.prepare("SELECT limits_json FROM plan_catalog WHERE plan_key=? AND active=1").bind(String(user.plan_key||"FREE").toUpperCase()).first();configuredPlanLimits=JSON.parse(catalog?.limits_json||"{}")}catch{}
   const planLimits={...(planDefaults[String(user.plan_key||"FREE").toUpperCase()]||planDefaults.FREE),...configuredPlanLimits};
   const isVipCreator=String(user.plan_key||"FREE").toUpperCase()!=="FREE";
+  const brandProfile=await db.prepare("SELECT user_id,business_name,website_url,country_code,business_type,contact_name,description,status,review_note,updated_at FROM marketplace_brand_profiles WHERE user_id=?").bind(user.id).first();
+  if(route==="brand-profile"&&request.method==="GET")return json({brand_profile:brandProfile||null});
+  if(route==="brand-profile"&&request.method==="POST"){
+   const b=await request.json().catch(()=>({})),business=text(b.business_name,120),website=text(b.website_url,500),country=text(b.country_code,2).toUpperCase(),type=text(b.business_type,80),contact=text(b.contact_name,100),description=text(b.description,1500);
+   if(business.length<2||!validHttps(website)||!/^[A-Z]{2}$/.test(country)||type.length<2||contact.length<2)return json({error:"Enter a business name, public HTTPS website, country, business type and contact name."},400);
+   if(brandProfile?.status==="APPROVED")return json({error:"Your brand profile is already approved. Contact support if its business details need to change."},409);
+   if(brandProfile?.status==="SUSPENDED")return json({error:"This brand profile is suspended. Contact Primary Super Admin support."},403);
+   await db.prepare("INSERT INTO marketplace_brand_profiles(user_id,business_name,website_url,country_code,business_type,contact_name,description,status,review_note,reviewed_by,reviewed_at,updated_at) VALUES(?,?,?,?,?,?,?,'PENDING','',NULL,NULL,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET business_name=excluded.business_name,website_url=excluded.website_url,country_code=excluded.country_code,business_type=excluded.business_type,contact_name=excluded.contact_name,description=excluded.description,status='PENDING',review_note='',reviewed_by=NULL,reviewed_at=NULL,updated_at=CURRENT_TIMESTAMP").bind(user.id,business,website,country,type,contact,description).run();
+   const saved=await db.prepare("SELECT user_id,business_name,website_url,country_code,business_type,contact_name,description,status,review_note,updated_at FROM marketplace_brand_profiles WHERE user_id=?").bind(user.id).first();
+   if(!saved||saved.status!=="PENDING")return json({error:"Brand application could not be confirmed in D1."},500);
+   return json({success:true,brand_profile:saved},201);
+  }
   const audience=await db.prepare("SELECT status,verified_count,claimed_count,profile_url,review_note FROM creator_audience_verifications WHERE user_id=?").bind(user.id).first();
   const audienceEligible=isVipCreator||(audience?.status==="APPROVED"&&Number(audience.verified_count||0)>=2000);
   if(route==="eligibility"&&request.method==="GET")return json({vip:isVipCreator,minimum_followers:2000,verified_followers:Number(audience?.verified_count||0),claimed_followers:Number(audience?.claimed_count||0),verification_status:audience?.status||"NOT_SUBMITTED",profile_url:audience?.profile_url||"",eligible:audienceEligible,review_note:audience?.review_note||""});
@@ -168,11 +197,13 @@ export async function onRequest({request,env}){
     db.prepare("SELECT a.*,c.title,c.brand_name,c.status AS campaign_status,c.compensation_type,c.compensation_amount,c.currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.creator_id=? ORDER BY a.created_at DESC LIMIT 100").bind(user.id).all(),
     db.prepare("SELECT COUNT(*) AS n FROM marketplace_applications WHERE creator_id=? AND created_at>=datetime('now','-30 days')").bind(user.id).first()
    ]);
-   return json({campaigns:(owned.results||[]).map(safeCampaign),applications:applications.results||[],plan_key:user.plan_key||"FREE",plan_limits:planLimits,monthly_applications:Number(monthly?.n||0),brand_compliance:await db.prepare("SELECT status,reason,updated_at FROM marketplace_brand_compliance WHERE brand_id=?").bind(user.id).first()});
+   return json({campaigns:(owned.results||[]).map(safeCampaign),applications:applications.results||[],plan_key:user.plan_key||"FREE",plan_limits:planLimits,monthly_applications:Number(monthly?.n||0),brand_profile:brandProfile||null,brand_compliance:await db.prepare("SELECT status,reason,updated_at FROM marketplace_brand_compliance WHERE brand_id=?").bind(user.id).first()});
   }
   if(route==="campaigns"&&request.method==="POST"){
    const b=await request.json().catch(()=>null);if(!b||typeof b!=="object")return json({error:"A valid campaign form is required."},400);
-   const title=text(b.title,120),brand=text(b.brand_name||user.display_name||user.email.split("@")[0],100),description=text(b.description,5000),requirements=text(b.requirements,3000),imageUrl=text(b.image_url,1000);
+   const approvedBrand=await db.prepare("SELECT business_name FROM marketplace_brand_profiles WHERE user_id=? AND status='APPROVED'").bind(user.id).first();
+   if(!approvedBrand)return json({error:"Complete Brand registration and wait for Primary Super Admin approval before publishing campaigns.",code:"BRAND_APPROVAL_REQUIRED"},403);
+   const title=text(b.title,120),brand=text(approvedBrand.business_name,100),description=text(b.description,5000),requirements=text(b.requirements,3000),imageUrl=text(b.image_url,1000);
    if(b.payment_terms_accepted!==true)return json({error:"Accept the direct-payment and 48-hour payment terms before publishing."},400);
    const compliance=await db.prepare("SELECT status,reason FROM marketplace_brand_compliance WHERE brand_id=?").bind(user.id).first();if(compliance&&compliance.status!=="CLEAR")return json({error:"Your brand account is restricted due to an overdue or disputed creator payment. Resolve the outstanding case before publishing campaigns.",code:compliance.status,reason:compliance.reason},403);
    if(imageUrl&&!validHttps(imageUrl))return json({error:"Campaign image must be a public HTTPS image URL."},400);
