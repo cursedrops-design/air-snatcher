@@ -28,7 +28,7 @@ for(const page of ["dashboard.html","earn-center.html","rewards.html","marketpla
  assert.match(html,/seasonal-decorations\.js\?v=4/,"Missing SVG decoration injector on "+page);
 }
 assert.equal(themes.length,130,"Expected 130 built-in festival presets");
-assert.equal(new Set(themes.map(x=>x.key)).size,120,"Theme keys must be unique");
+assert.equal(new Set(themes.map(x=>x.key)).size,130,"Theme keys must be unique");
 assert.equal(new Set(themes.map(x=>x.family)).size,13,"Expected 13 festival families");
 assert.ok(themes.some(x=>x.key==="JANMASHTAMI_01"),"Janmashtami presets must be available to the Owner schedule selector");
 assert.match(workerSource,/"JANMASHTAMI"/,"Worker must allow Janmashtami schedule keys");
