@@ -1158,7 +1158,7 @@ if(route==="primary-admin/support-tickets"){
       db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"VIP_MEMBERSHIP_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({request_id:id,plan_key:existing.plan_key,amount:existing.amount,payment_method:existing.payment_method,coin_multiplier:multiplier,expires_at:expiresAt})),
       db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),existing.user_id,"VIP_MEMBERSHIP_ACTIVATED","USER_ACCOUNT",existing.user_id,JSON.stringify({request_id:id,plan_key:existing.plan_key,plan_name:existing.plan_name,expires_at:expiresAt}))
      ]);
-     if(!(batch?.[3]?.meta?.changes>0))return json({error:"This request was already processed. Refresh the list."},409);
+     if(!(batch?.[5]?.meta?.changes>0))return json({error:"This request was already processed. Refresh the list."},409);
      return json({success:true,id,user_id:existing.user_id,plan_key:existing.plan_key,coin_multiplier:multiplier,expires_at:expiresAt,status:"approved"});
     }
     return json({error:"Method not allowed."},405);
