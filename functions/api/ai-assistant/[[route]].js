@@ -1,6 +1,6 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const GEMINI_MODEL="gemini-3.5-flash-lite";
-const WORKERS_TEXT_MODEL="@cf/meta/llama-3.1-8b-instruct";
+const WORKERS_TEXT_MODEL="@cf/zai-org/glm-4.7-flash";
 const WORKERS_WHISPER_MODEL="@cf/openai/whisper";
 const WORKERS_IMAGE_MODEL="@cf/black-forest-labs/flux-1-schnell";
 const GLOBAL_DAILY_REQUEST_CAP=80,USER_DAILY_REQUEST_CAP=8,DAILY_NEURON_STOP=7000;
@@ -94,12 +94,17 @@ async function reserveWorkers(db,day,kind){
  const result=await db.prepare("UPDATE ai_assistant_daily_usage SET neurons=neurons+?,updated_at=CURRENT_TIMESTAMP WHERE day_utc=? AND neurons+?<=?").bind(cost,day,cost,DAILY_NEURON_STOP).run();
  if(!(result.meta?.changes>0))throw Error("Cloudflare Workers AI daily free-neuron safety cap reached. No further Workers AI calls will be made today.");
 }
-async function workersText(env,db,day,system,messages){
+async function workersClassify(env,db,day,system,messages){
  if(!freeWorkersEnabled(env))throw Error("WORKERS_FREE_NOT_CONFIRMED");
  await reserveWorkers(db,day,"text");
- const modelMessages=[{role:"system",content:system},...messages.map(m=>({role:m.role,content:m.content}))];
- const result=await env.AI.run(WORKERS_TEXT_MODEL,{messages:modelMessages,max_tokens:900,temperature:.65,top_p:.9});
- const answer=extractText(result).trim();if(!answer)throw Error("Cloudflare Workers AI returned an empty response");return answer;
+ const rules="Return one valid JSON object only, with keys intent,reply_text,image_prompt,image_options. Detect English, Hindi, Hinglish, typos and phonetic spellings. intent must be text, image or campaign_pack. For image or campaign_pack, provide exactly three distinct, highly specific concepts based on the user's exact subject; each image_options item must contain title,style,prompt,hook_text. Do not invent facts or use generic reusable thumbnail tropes. Vary visual storytelling only when relevant. Each prompt must be detailed English, 16:9, realistic and include no text, no letters, no watermark, no logos. hook_text must be uppercase and 2-4 words. Never ask the image model to draw text. For text intent, image_options must be an empty array. reply_text must use the user's language and script.";
+ const modelMessages=[{role:"system",content:system+"\\n\\n"+rules},...messages.map(m=>({role:m.role,content:m.content}))];
+ const result=await env.AI.run(WORKERS_TEXT_MODEL,{messages:modelMessages,max_tokens:1800,temperature:.65,top_p:.9,response_format:{type:"json_object"}});
+ const raw=extractText(result).trim();let parsed;try{parsed=JSON.parse(raw)}catch{throw Error("Cloudflare Workers AI returned invalid structured creator output.");}
+ if(!["text","image","campaign_pack"].includes(parsed.intent)||typeof parsed.reply_text!=="string")throw Error("Cloudflare Workers AI returned incomplete creator output.");
+ const image_options=Array.isArray(parsed.image_options)?parsed.image_options.slice(0,3).map((x,i)=>({title:safeString(x.title||"Concept "+(i+1),80),style:safeString(x.style,100),prompt:safeString(x.prompt,1800),hook_text:safeString(x.hook_text,32).toUpperCase()})):[];
+ if(parsed.intent!=="text"&&(image_options.length!==3||image_options.some(x=>!x.prompt||!x.style||!x.hook_text)))throw Error("Cloudflare Workers AI did not return three complete thumbnail concepts.");
+ return{...parsed,image_options};
 }
 async function assistantReply(env,db,day,system,messages,mode){
  const intent=fallbackImageIntent(messages.at(-1).content,mode),reset=resetUTC();
@@ -107,8 +112,8 @@ async function assistantReply(env,db,day,system,messages,mode){
  let workersError=null,workersPaused=Boolean(pause&&Date.parse(pause.paused_until)>Date.now());
  if(!workersPaused){
   try{
-   const reply=await workersText(env,db,day,system,messages);
-   return{reply,engine:"Cloudflare Workers AI · Llama 3.1 8B",intent,image_prompt:"",image_options:[]};
+   const result=await workersClassify(env,db,day,system,messages);
+   return{...result,engine:"Cloudflare Workers AI · GLM 4.7 Flash"};
   }catch(error){
    workersError=error;
    const message=String(error?.message||"");
@@ -186,13 +191,9 @@ export async function onRequest({request,env}){
    const latest=messages.at(-1).content;
    const intent=result.intent||fallbackImageIntent(latest,mode);
    if(intent==="image"||intent==="campaign_pack"||wantsImage(latest,mode)){
-    const options=Array.isArray(result.image_options)&&result.image_options.length===3?result.image_options:[
-     {title:"Option 1",style:"Dramatic Mystery / Suspense Close-Up",prompt:"Cinematic mystery close-up based on: "+latest+". Vivid bright high-contrast dramatic lighting, expressive focal subject, 16:9, no text, no letters, no watermark, no logos.",hook_text:"NEVER CAUGHT!"},
-     {title:"Option 2",style:"High-Action / Chase",prompt:"High-action chase composition based on: "+latest+". Dynamic motion, split-screen contrast, vibrant colours, sharp subject separation, 16:9, no text, no letters, no watermark, no logos.",hook_text:"THE BIG CHASE"},
-     {title:"Option 3",style:"Bold Storyteller / Curiosity Hook",prompt:"Bold storyteller curiosity visual based on: "+latest+". Bright cinematic lighting, dramatic storytelling composition, vibrant colours, 16:9, no text, no letters, no watermark, no logos.",hook_text:"WHAT HAPPENED?"}
-    ];
-    try{images=await generateFreeImages(env,db,day,options);imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";}
-    catch(error){imageError=error.message;}
+    const options=Array.isArray(result.image_options)&&result.image_options.length===3?result.image_options:null;
+    if(!options){imageError="AI did not return three verified, subject-specific thumbnail concepts. Please retry; no generic concepts were substituted.";}
+    else{try{images=await generateFreeImages(env,db,day,options);imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";}catch(error){imageError=error.message;}}
    }
    const cleanReply=isPublishPost?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(isPublishPost&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);return json({reply:cleanReply,engine:result.engine,intent,image_prompt:result.image_prompt||undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{daily_requests_remaining:Math.max(0,USER_DAILY_REQUEST_CAP-Number(personal?.requests||0)-1),reset_at:reset}});
   }catch(e){if(e.status===429&&e.paused)await db.prepare("UPDATE ai_assistant_daily_usage SET paused_until=?,pause_reason=?,updated_at=CURRENT_TIMESTAMP WHERE day_utc=?").bind(reset,e.message,day).run();return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
