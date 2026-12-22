@@ -97,6 +97,12 @@ for(const platform of ["YouTube","TikTok","Instagram","Facebook","Twitch","X","R
 }
 if(!page.includes('data-tab="discover"')||!page.includes('data-tab="applications"')||!page.includes('data-tab="brand"')||!page.includes('data-tab="create"'))throw new Error("Marketplace must expose all four workspace tabs.");
 
+const brandAdminGate=api.slice(api.indexOf('if(route.startsWith("admin/"))'),api.indexOf("await ensureSchema(db);"));
+if(!api.includes("CREATE TABLE IF NOT EXISTS marketplace_brand_profiles")||!api.includes('route==="brand-profile"&&request.method==="POST"')||!api.includes('route==="brand-profile"&&request.method==="GET"'))throw new Error("Brand profile registration must persist and read business details in D1.");
+if(!api.includes('route==="admin/brand-profiles"&&request.method==="GET"')||!api.includes('admin\\/brand-profiles\\/([A-Za-z0-9_-]+)')||!brandAdminGate.includes("primary_admins WHERE user_id=? AND status='ACTIVE'"))throw new Error("Brand profile moderation must be restricted to the Primary Super Admin and support Firebase UIDs.");
+if(!api.includes("BRAND_APPROVAL_REQUIRED")||!api.includes("WHERE user_id=? AND status='APPROVED'"))throw new Error("Campaign publishing must require an approved brand profile.");
+if(!marketplacePage.includes('data-tab="brandProfile"')||!marketplacePage.includes('id="brandProfileForm"')||!marketplacePage.includes('id="brandApprovalGate"'))throw new Error("User marketplace must expose brand registration and gate campaign publishing pending approval.");
+if(!ownerPage.includes("/api/marketplace/admin/brand-profiles")||!ownerPage.includes('id="brandQueue"')||!ownerPage.includes("data-brand-review"))throw new Error("Primary Super Admin marketplace oversight must include a brand approval queue.");
 const rewards=read("functions/api/rewards/[[route]].js"),onboarding=read("creator-onboarding.html"),publicCreator=read("creator.html");
 for(const token of ["function validCreatorProfileUrl(value)","CREATOR_AUTO_APPROVAL_NOTE","status='APPROVED'","VALUES (?,?,?,?,'APPROVED'","verification_status='VERIFIED'","CREATOR_VERIFICATION_AUTO_APPROVED","validCreatorProfileUrl(current.proof_url)"])if(!rewards.includes(token))throw new Error("Creator Hub automatic approval is missing a required server-side control: "+token);
 if(!rewards.includes("if(!who.verified)return json("))throw new Error("Creator Hub automatic approval must still require a verified sign-in email.");
