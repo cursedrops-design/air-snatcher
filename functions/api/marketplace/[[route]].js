@@ -106,6 +106,7 @@ export async function onRequest({request,env}){
     if(!["APPROVED","REJECTED","SUSPENDED"].includes(status))return json({error:"Choose APPROVED, REJECTED or SUSPENDED."},400);
     const changed=await db.prepare("UPDATE marketplace_brand_profiles SET status=?,review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(status,text(b.note,1000),who.id,brandProfileAdmin[1]).run();
     if(!(changed.meta?.changes>0))return json({error:"Brand profile not found."},404);
+    if(status==="REJECTED"||status==="SUSPENDED")await db.prepare("UPDATE marketplace_campaigns SET status='PAUSED',updated_at=CURRENT_TIMESTAMP WHERE owner_id=? AND status='OPEN'").bind(brandProfileAdmin[1]).run();
     const saved=await db.prepare("SELECT status,review_note,updated_at FROM marketplace_brand_profiles WHERE user_id=?").bind(brandProfileAdmin[1]).first();
     if(!saved||saved.status!==status)return json({error:"Brand review could not be confirmed in D1."},500);
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(id(),who.id,"MARKETPLACE_BRAND_PROFILE_REVIEWED","MARKETPLACE_BRAND_PROFILE",brandProfileAdmin[1],JSON.stringify({status,note:text(b.note,1000)})).run();
@@ -227,6 +228,12 @@ export async function onRequest({request,env}){
    const cid=campaignMatch[1],b=await request.json().catch(()=>({}));
    const current=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=? AND owner_id=?").bind(cid,user.id).first();if(!current)return json({error:"Campaign not found in your workspace."},404);
    const status=statuses.has(b.status)?b.status:current.status;
+   if(status==="OPEN"){
+    const approved=await db.prepare("SELECT 1 AS ok FROM marketplace_brand_profiles WHERE user_id=? AND status='APPROVED'").bind(user.id).first();
+    if(!approved)return json({error:"An approved brand profile is required to reopen campaigns.",code:"BRAND_APPROVAL_REQUIRED"},403);
+    const compliance=await db.prepare("SELECT status FROM marketplace_brand_compliance WHERE brand_id=?").bind(user.id).first();
+    if(compliance&&compliance.status!=="CLEAR")return json({error:"Resolve overdue or disputed creator payments before reopening campaigns.",code:compliance.status},403);
+   }
    const title=b.title===undefined?current.title:text(b.title,120),brand=b.brand_name===undefined?current.brand_name:text(b.brand_name,100),description=b.description===undefined?current.description:text(b.description,5000),requirements=b.requirements===undefined?current.requirements:text(b.requirements,3000),imageUrl=b.image_url===undefined?String(current.image_url||""):text(b.image_url,1000);
    if(imageUrl&&!validHttps(imageUrl))return json({error:"Campaign image must be a public HTTPS image URL."},400);
    const ps=b.platforms===undefined?JSON.parse(current.platforms_json||"[]"):(Array.isArray(b.platforms)?[...new Set(b.platforms.map(x=>text(x,30)))]:[]);
