@@ -20,12 +20,13 @@ assert.match(workspaceSource,/as-rail-menu-open/,"Workspace navigation must rese
 assert.match(workspaceSource,/closeAllWorkspaceMenus\(\);const target=new URL\(href/,"Selecting a flyout link must close the menu");
 assert.doesNotMatch(decorationSource,/function characterScene|LIVE_SCENE_CONFIG|mountCharacterScene|as-live-character-stage|runAcross|legSwing/,"Live character animation feature must be completely removed");
 assert.doesNotMatch(decorationSource,/as-page-end-sentinel|body\.offsetHeight-50|IntersectionObserver/,"Live animation scroll fade machinery must be removed");
-assert.match(decorationSource,/const ORNAMENTS=/,"Festival-specific decorative assets must remain");
+assert.match(decorationSource,/layer\.dataset\.festival=family/,"Decoration layer must identify the active festival");
 assert.match(decorationSource,/function apply\(state\)/,"Festival decoration renderer must remain active");
 assert.match(decorationSource,/data-festival/,"Decoration layer must identify the active festival");
 assert.match(decorationCss,/#as-seasonal-decorations\{[^}]*height:5px/,"Seasonal decorations must be constrained to a slim top strip");
 assert.match(decorationCss,/pointer-events:none!important/,"Decorations must never intercept page controls");
-assert.match(decorationCss,/content overlays|page chrome only/,"Decorations must be explicitly limited to non-overlapping page chrome");
+assert.match(decorationCss,/page chrome only/,"Decorations must be explicitly limited to non-overlapping page chrome");
+assert.doesNotMatch(decorationCss,/@keyframes as-snowfall|@keyframes as-confetti-fall|@keyframes as-sway|as-live-character-stage|runAcross|legSwing/,"All decorative animation and live character motion must be removed");
 for(const family of ["KITE_FESTIVAL","GANESH","VALENTINE","JANMASHTAMI","DIWALI","HOLI","EID","CHRISTMAS","NEW_YEAR","NAVRATRI","ONAM","PONGAL","RAKSHA_BANDHAN"]){
  assert.match(decorationCss,new RegExp('data-festival="'+family+'"'),family+" must have its own festival treatment");
 }
