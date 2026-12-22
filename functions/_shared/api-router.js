@@ -1428,7 +1428,7 @@ if(route==="primary-admin/support-tickets"){
    try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
    let taskLimit=effectivePlan==="FREE"?2:null;
    try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured===0?null:configured;}catch{}
-    const userLimitOverride=await db.prepare("SELECT limits_json FROM user_plan_limit_overrides WHERE user_id=? AND plan_key=? AND active=1").bind(user.id,effectivePlan).first();if(userLimitOverride){try{const custom=JSON.parse(userLimitOverride.limits_json||"{}").tasks;if(Number.isInteger(custom)&&custom>=0)taskLimit=custom===0?null:custom;}catch{}}
+    const campaignTaskLimitOverride=await db.prepare("SELECT limits_json FROM user_plan_limit_overrides WHERE user_id=? AND plan_key=? AND active=1").bind(user.id,effectivePlan).first();if(campaignTaskLimitOverride){try{const custom=JSON.parse(campaignTaskLimitOverride.limits_json||"{}").tasks;if(Number.isInteger(custom)&&custom>=0)taskLimit=custom===0?null:custom;}catch{}}
    if(taskLimit!==null){
     const taskCount=await db.prepare("SELECT (SELECT COUNT(*) FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?) + (SELECT COUNT(*) FROM reward_tasks rt INNER JOIN campaigns c ON c.id=rt.campaign_id WHERE c.owner_id=?) AS total").bind(user.id,user.id).first();
     const usedTasks=Number(taskCount?.total||0);
