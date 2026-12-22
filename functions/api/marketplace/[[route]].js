@@ -100,7 +100,7 @@ export async function onRequest({request,env}){
     const rows=await db.prepare("SELECT b.*,u.display_name AS account_name,u.email AS account_email FROM marketplace_brand_profiles b JOIN users u ON u.id=b.user_id ORDER BY CASE b.status WHEN 'PENDING' THEN 0 ELSE 1 END,b.updated_at DESC LIMIT 300").all();
     return json({brand_profiles:rows.results||[]});
    }
-   const brandProfileAdmin=route.match(/^admin\/brand-profiles\/([a-f0-9-]+)$/i);
+   const brandProfileAdmin=route.match(/^admin\/brand-profiles\/([A-Za-z0-9_-]+)$/);
    if(brandProfileAdmin&&request.method==="PATCH"){
     const b=await request.json().catch(()=>({})),status=String(b.status||"");
     if(!["APPROVED","REJECTED","SUSPENDED"].includes(status))return json({error:"Choose APPROVED, REJECTED or SUSPENDED."},400);
