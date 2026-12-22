@@ -607,7 +607,7 @@ $("vipPaymentSettingsForm")?.addEventListener("submit",async e=>{
 });
 async function loadPlans(){
  const f=$("planForm"),select=f.elements.plan_key;$("planNotice").textContent="Loading saved plan catalogue…";
- try{const d=await api("primary-admin/plans");if(!Array.isArray(d.plans))throw Error("The server response did not include a plan list.");for(const p of d.plans){const option=[...select.options].find(o=>o.value===p.plan_key);if(option)option.textContent=p.display_name||option.textContent;}$("planNotice").textContent="Plan choices loaded. Select a User account to retrieve its saved limits.";if(f.elements.user_id.value)await loadIndividualPlanLimits();}
+ try{const d=await api("primary-admin/plans");if(!Array.isArray(d.plans))throw Error("The server response did not include a plan list.");for(const p of d.plans){const option=[...select.options].find(o=>o.value===p.plan_key);if(option)option.textContent=p.display_name||option.textContent;}await searchPlanAssignmentUsers(1);$("planNotice").textContent="Plan choices and User accounts loaded. Select a User account to retrieve its saved limits.";if(f.elements.user_id.value)await loadIndividualPlanLimits();}
  catch(error){$("planNotice").textContent="Could not load plan choices: "+(error.message||"Request failed.");throw error;}
 }
 
