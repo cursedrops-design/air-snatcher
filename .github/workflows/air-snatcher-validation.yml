@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - name: Check Pages API syntax
         run: node --check "functions/api/[[route]].js"
+      - name: Test Primary Admin per-user plan controls
+        run: node scripts/check-primary-admin-controls.mjs
       - name: Check inline workspace scripts
         shell: bash
         run: |
