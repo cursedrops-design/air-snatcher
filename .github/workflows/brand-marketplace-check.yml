@@ -8,6 +8,8 @@ on:
       - "marketplace.html"
       - "marketplace-admin.html"
       - "scripts/check-marketplace.mjs"
+      - "scripts/e2e-browser.mjs"
+      - "scripts/smoke-deployed-site.mjs"
       - ".github/workflows/brand-marketplace-check.yml"
   workflow_dispatch:
 
@@ -47,3 +49,15 @@ jobs:
           NODE
       - name: Run marketplace security and workflow regression checks
         run: node scripts/check-marketplace.mjs
+      - name: Install Playwright
+        run: npm install --no-save playwright
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run desktop/mobile browser QA
+        env:
+          E2E_BASE_URL: https://air-snatcher.pages.dev
+        run: node scripts/e2e-browser.mjs
+      - name: Smoke-test deployed Pages and API authentication guards
+        env:
+          SMOKE_BASE_URL: https://air-snatcher.pages.dev
+        run: node scripts/smoke-deployed-site.mjs
