@@ -46,6 +46,8 @@ for(const path of [
  "/api/primary-admin/membership-enquiries",
  "/api/primary-admin/payment-settings",
  "/api/admin/theme-schedule",
+ "/api/marketplace/brand-profile",
+ "/api/marketplace/admin/brand-profiles",
  "/api/marketplace/campaigns",
  "/api/marketplace/admin/campaigns",
  "/api/earn/campaigns",
