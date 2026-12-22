@@ -8,10 +8,29 @@ function titleFrom(html){const m=html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i
 function safeImage(value,base){if(!value)return "";try{const u=new URL(value,base);return u.protocol==="https:"&&!u.username&&!u.password&&!u.port?u.href:""}catch{return ""}}
 async function readBounded(response,limit){const reader=response.body?.getReader();if(!reader)return (await response.text()).slice(0,limit);const chunks=[];let total=0;while(true){const part=await reader.read();if(part.done)break;total+=part.value.byteLength;if(total>limit){await reader.cancel();throw new Error("PAGE_TOO_LARGE")}chunks.push(part.value)}const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}return new TextDecoder().decode(bytes)}
 async function fetchOembed(url){const host=url.hostname.toLowerCase();let endpoint="";if(["youtube.com","www.youtube.com","m.youtube.com","youtu.be","www.youtu.be"].includes(host))endpoint="https://www.youtube.com/oembed?format=json&url="+encodeURIComponent(url.href);else if(["tiktok.com","www.tiktok.com","m.tiktok.com"].includes(host))endpoint="https://www.tiktok.com/oembed?url="+encodeURIComponent(url.href);else if(["reddit.com","www.reddit.com","old.reddit.com"].includes(host))endpoint="https://www.reddit.com/oembed?url="+encodeURIComponent(url.href);if(!endpoint)return null;try{const response=await fetch(endpoint,{headers:{Accept:"application/json"},signal:AbortSignal.timeout(5000)});if(!response.ok)return null;const data=await response.json();return {title:String(data.title||""),description:String(data.author_name||""),author_name:String(data.author_name||""),image_url:safeImage(data.thumbnail_url,url.href),site_name:String(data.provider_name||host),url:url.href}}catch{return null}}
+function fallbackSocialPreview(url){
+ const host=url.hostname.toLowerCase().replace(/^www\./,"");
+ if(host==="x.com"||host==="twitter.com"){
+  const match=url.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)(?:\/|$)/i);
+  if(!match)return null;
+  return {success:true,url:"https://x.com/"+match[1]+"/status/"+match[2],title:"X public post (metadata not exposed)",description:"Public X post link saved as the task reference. Post text, display name and thumbnail were not exposed to the preview service.",author_name:"@"+match[1],site_name:"X",image_url:"",platform:"X",preview_available:true,metadata_available:false};
+ }
+ if(host==="instagram.com"||host==="m.instagram.com"){
+  if(!/^\/(?:p|reel|tv|share\/reel)\/[A-Za-z0-9_-]+\/?$/i.test(url.pathname))return null;
+  return {success:true,url:url.origin+url.pathname,title:"Instagram public post / Reel (metadata not exposed)",description:"Public Instagram link saved as the task reference. Creator details and thumbnail were not exposed to the preview service.",author_name:"",site_name:"Instagram",image_url:"",platform:"Instagram",preview_available:true,metadata_available:false};
+ }
+ if(host==="facebook.com"||host==="m.facebook.com"||host==="fb.watch"){
+  const known=/^\/(?:share\/(?:v|r|p)\/[A-Za-z0-9_-]+|watch|videos\/|reel\/|photo\/)/i.test(url.pathname);
+  if(!known&&host!=="fb.watch")return null;
+  const video=url.searchParams.get("v");
+  return {success:true,url:url.origin+url.pathname+(video?"?v="+encodeURIComponent(video):""),title:"Facebook public post / video (metadata not exposed)",description:"Public Facebook link saved as the task reference. Creator details and thumbnail were not exposed to the preview service.",author_name:"",site_name:"Facebook",image_url:"",platform:"Facebook",preview_available:true,metadata_available:false};
+ }
+ return null;
+}
 export async function onRequestPost({request}){try{
  const body=await request.json().catch(()=>null),input=safeUrl(body?.url);if(!input||String(body?.url||"").length>2048)return json({error:"Paste a valid public HTTPS link from a supported social platform."},400);
- const host=input.hostname.toLowerCase().replace(/^www\./,"");if(["instagram.com","m.instagram.com","facebook.com","m.facebook.com","fb.watch"].includes(host)){const platform=host.includes("instagram")?"Instagram":"Facebook";return json({success:true,url:input.href,title:platform+" public link",description:"Public link saved as a reference. Unauthenticated previews are not requested.",author_name:"",site_name:platform,image_url:"",platform,preview_available:false});}
- const oembed=await fetchOembed(input);if(oembed&&(oembed.title||oembed.image_url))return json({success:true,...oembed,platform:input.hostname,preview_available:true});
+ const oembed=await fetchOembed(input);if(oembed&&(oembed.title||oembed.image_url))return json({success:true,...oembed,platform:input.hostname,preview_available:true,metadata_available:true});
+ const socialFallback=fallbackSocialPreview(input);if(socialFallback)return json(socialFallback);
  let current=input,response=null;
  for(let hop=0;hop<4;hop++){
   response=await fetch(current.href,{method:"GET",redirect:"manual",headers:{"User-Agent":"AirSnatcherLinkPreview/1.0 (+https://air-snatcher.pages.dev)","Accept":"text/html,application/xhtml+xml;q=0.9"},signal:AbortSignal.timeout(8000)});
