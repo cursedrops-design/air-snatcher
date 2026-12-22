@@ -102,3 +102,27 @@ body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] button
 @keyframes as-krishna-run{0%,100%{translate:0 0;rotate:-2deg}50%{translate:7px -4px;rotate:3deg}}
 @media(max-width:760px){.as-character-scene{height:88px;margin:0 0 12px}.as-character-scene svg{height:88px;width:min(320px,100%)}}
 @media(prefers-reduced-motion:reduce){.as-character-scene *{animation:none!important;transition:none!important}}
+
+
+/* Fixed bottom live 2D festival animation layer. It never intercepts clicks. */
+#as-live-character-stage.as-character-scene{
+ position:fixed!important;left:0!important;bottom:0!important;width:100%!important;
+ height:clamp(104px,17vh,156px)!important;margin:0!important;padding:0 14px env(safe-area-inset-bottom,0px)!important;
+ z-index:50!important;display:flex!important;align-items:flex-end!important;justify-content:center!important;
+ overflow:hidden!important;pointer-events:none!important;opacity:1;visibility:visible;
+ transition:opacity .42s ease,visibility .42s ease;isolation:isolate;
+}
+#as-live-character-stage.is-page-end{opacity:0!important;visibility:hidden!important}
+#as-live-character-stage .as-character-scene-fallback{width:min(520px,100%);height:100%;display:flex;align-items:flex-end;justify-content:center}
+#as-live-character-stage .as-character-scene-fallback svg{width:min(520px,100%);height:100%;max-height:156px;overflow:visible}
+#as-live-character-stage .as-theme-lottie{display:block;width:min(520px,100%);height:100%;max-height:156px;pointer-events:none!important}
+#as-live-character-stage .as-theme-lottie:not([src]){display:none}
+#as-page-end-sentinel{display:block;width:100%;height:2px;min-height:2px;pointer-events:none;visibility:hidden}
+@media(max-width:640px){
+ #as-live-character-stage.as-character-scene{height:clamp(82px,14vh,112px)!important;padding-inline:4px!important}
+ #as-live-character-stage .as-character-scene-fallback svg,#as-live-character-stage .as-theme-lottie{max-height:112px}
+}
+@media(prefers-reduced-motion:reduce){
+ #as-live-character-stage{transition:none!important}
+ #as-live-character-stage .as-character-scene-fallback *{animation:none!important}
+}
