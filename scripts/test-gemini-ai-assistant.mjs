@@ -37,7 +37,7 @@ try{
  ok(r.status===200&&providerCalls===0,"Gemini remains unused when Workers AI succeeds, even if Gemini free tier is not enabled");
  ok(lastWorkerRequest.args.messages.some(m=>m.role==="system"&&m.content.includes("Section: Create a task")&&m.content.includes("Hinglish")),"Workers AI receives workspace context and Hinglish language instructions");
  ok(lastWorkerRequest.args.messages.some(m=>m.role==="user"&&m.content==="kya karna he"),"latest user message is included in the Workers AI messages array");
- ok(db.sqlite.prepare("SELECT neurons FROM ai_assistant_daily_usage").get().neurons===3600,"Workers AI usage is reserved against the daily free-neuron safety cap");
+ ok(db.sqlite.prepare("SELECT neurons FROM ai_assistant_daily_usage").get().neurons===3600,"Workers AI usage is recorded for operational visibility without blocking requests");
  workerMode="unavailable";
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Gemini AI"),"verified-free Gemini is used only as a fallback when Workers AI is unavailable");
@@ -64,10 +64,11 @@ try{
  db.sqlite.prepare("UPDATE ai_assistant_user_usage SET requests=0").run();
  providerMode="quota";workerMode="unavailable";
  r=await call(baseEnv);
- ok(r.status===429&&r.data.paused===true,"Gemini quota response pauses requests until the next UTC reset");
+ ok(r.status===503&&!r.data.paused,"Gemini provider quota exhaustion does not activate an AIR SNATCHER global daily pause");
  const callsBefore=providerCalls;
  r=await call(baseEnv);
- ok(r.status===429&&providerCalls===callsBefore,"paused Gemini quota does not call the provider again");
+ ok(r.status===503&&providerCalls===callsBefore+1,"a later request can retry the provider instead of being blocked by an app-level daily cap");
+ ok(!source.includes("USER_DAILY_REQUEST_CAP")&&!source.includes("GLOBAL_DAILY_REQUEST_CAP")&&!source.includes("DAILY_NEURON_STOP"),"no per-user, global daily request, or global neuron stop cap remains in the AI route");
  console.log("AI Assistant free-provider tests passed: "+checks+" assertions.");
 }catch(e){console.error(e);process.exitCode=1}
 finally{globalThis.fetch=originalFetch;db.sqlite.close()}
