@@ -23,7 +23,12 @@ assert.match(decorationSource,/mountCharacterScene\(family\)/,"Festival characte
 assert.match(decorationSource,/LIVE_SCENE_CONFIG/,"Every festival must have a configurable animation entry");
 assert.match(decorationSource,/lottieUrl:""/,"Custom Lottie JSON URLs must have editable placeholders");
 assert.match(decorationSource,/IntersectionObserver/,"Bottom animation must observe the page-end sentinel");
-assert.match(decorationSource,/as-scene-proposal/,"Valentine scene must include the proposal beat");
+assert.match(decorationSource,/as-valentine-flower/,"Valentine boy must carry a moving flower while running");
+assert.match(decorationSource,/as-valentine-girl/,"Valentine girl must chase the boy with her own running cycle");
+assert.match(decorationSource,/kite-three/,"Uttarayan must show multiple flying kites");
+assert.match(decorationSource,/as-ganesh-arms/,"Bal Ganesha must have independently animated arms");
+assert.match(decorationSource,/as-ganesh-legs/,"Bal Ganesha must have independently animated legs");
+assert.match(decorationSource,/friend-matki/,"Janmashtami friends must carry a second swinging matki");
 assert.match(decorationSource,/gopi\(/,"Janmashtami scene must include Gopis chasing Krishna");
 assert.match(decorationSource,/as-page-end-sentinel/,"Bottom animation must include a page-end fade sentinel");
 assert.match(decorationCss,/position:fixed!important;left:0!important;bottom:0!important/,"Live animation must stay fixed at the bottom");
@@ -36,6 +41,10 @@ assert.match(decorationCss,/@keyframes as-single-scene-travel/,"One scene must t
 assert.match(decorationCss,/@keyframes as-leg-pump/,"Character legs must animate");
 assert.match(decorationCss,/\.as-kid-leg-right\{animation-delay:-\.12s\}/,"Left and right legs must alternate like scissors");
 assert.match(decorationCss,/@keyframes as-arm-pump/,"Character arms must animate");
+assert.match(decorationCss,/@keyframes as-kite-drift/,"Uttarayan kites must fly with a distinct bobbing motion");
+assert.match(decorationCss,/@keyframes as-ganesh-step/,"Ganesh must use a distinct dancing step cycle");
+assert.match(decorationCss,/@keyframes as-girl-pursuit/,"Valentine girl must have a distinct pursuit cycle");
+assert.match(decorationCss,/@keyframes as-krishna-dance-run/,"Krishna must have a distinct running cycle");
 assert.match(decorationSource,/const item=make\("div","as-live-scene-item"\)/,"Scene track must mount exactly one character group");
 assert.match(decorationSource,/track\.append\(item\)/,"Single scene must be the only child moving across the viewport");
 assert.doesNotMatch(decorationSource,/for\(let i=0;i<8;i\+\+\)/,"Character scenes must never be cloned or repeated");
