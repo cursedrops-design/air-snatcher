@@ -19,13 +19,14 @@ assert.match(dashboardSource,/as-rail-flyout-layout-fix/,"Dashboard must include
 assert.match(workspaceSource,/as-rail-menu-open/,"Workspace navigation must reserve layout space while desktop flyout is open");
 assert.match(workspaceSource,/closeAllWorkspaceMenus\(\);const target=new URL\(href/,"Selecting a flyout link must close the menu");
 assert.match(decorationSource,/function characterScene\(family\)/,"Festival character scene renderer must exist");
+assert.match(decorationSource,/mountCharacterScene\(family/,"Festival character scenes must mount in normal document flow");
 for(const family of ["CHRISTMAS","KITE_FESTIVAL","HOLI","DIWALI","EID","NEW_YEAR","NAVRATRI","GANESH","ONAM","PONGAL","RAKSHA_BANDHAN","VALENTINE","JANMASHTAMI"])assert.ok(decorationSource.includes(family),"Missing animated character scene for "+family);
 assert.match(decorationCss,/as-character-scene/,"Character scene strip must have responsive layout styles");
 assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Character animations must respect reduced-motion preference");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
  const html=readFileSync(page,"utf8");
  assert.match(html,/seasonal-decorations\.css\?v=4/,"Missing seasonal CSS on "+page);
- assert.match(html,/seasonal-decorations\.js\?v=4/,"Missing SVG decoration injector on "+page);
+ assert.match(html,/seasonal-decorations\.js\?v=5/,"Missing SVG decoration injector on "+page);
 }
 assert.equal(themes.length,130,"Expected 130 built-in festival presets");
 assert.equal(new Set(themes.map(x=>x.key)).size,130,"Theme keys must be unique");
