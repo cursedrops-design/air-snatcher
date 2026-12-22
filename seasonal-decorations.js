@@ -15,55 +15,12 @@
  const snowflake=svg('<g stroke="#d8f0fa" stroke-width="5" stroke-linecap="round"><path d="M50 7v86M13 28l74 44M13 72l74-44M39 19l11 11 11-11M39 81l11-11 11 11M18 39l15 2-2-15M82 61l-15-2 2 15M18 61l15-2-2 15M82 39l-15 2 2-15"/></g>');
  const ORNAMENTS={CHRISTMAS:{corner:holly,extra:pine},DIWALI:{hanging:diya,corner:rangoli},EID:{hanging:lantern,corner:crescent},HOLI:{corner:"powder"},NEW_YEAR:{corner:confetti,extra:confetti},NAVRATRI:{corner:rangoli,extra:diya},GANESH:{corner:rangoli,extra:rangoli},ONAM:{corner:rangoli,extra:sun},PONGAL:{corner:sun,extra:rangoli},KITE_FESTIVAL:{corner:"kites",extra:sun},RAKSHA_BANDHAN:{corner:"rakhi",extra:rangoli},VALENTINE:{corner:heart,extra:heart}};
  const layerId="as-seasonal-decorations";
- function characterScene(family){
-  const runner=(cls,shirt="#0ea5e9",skin="#bd805e",extra="")=>'<div class="as-person as-kid '+cls+' '+extra+'"><span class="as-head" style="--skin:'+skin+'"><i class="as-hair"></i><i class="as-eye"></i></span><span class="as-body" style="--shirt:'+shirt+'"></span><span class="as-arm as-arm-left" style="--skin:'+skin+'"></span><span class="as-arm as-arm-right" style="--skin:'+skin+'"></span><span class="as-leg as-leg-left"></span><span class="as-leg as-leg-right"></span></div>';
-  const kids=()=>runner("runner-a","#f97316","#c98b65")+runner("runner-b","#0ea5e9","#8d5b42")+runner("runner-c","#8b5cf6","#d9a078")+runner("runner-d","#16a34a","#bd805e");
-  const kites='<div class="as-kite kite-one"><i></i><b></b></div><div class="as-kite kite-two"><i></i><b></b></div><div class="as-kite kite-three"><i></i><b></b></div>';
-  if(family==="KITE_FESTIVAL")return '<div class="as-festival-scene as-scene-uttarayan"><div class="as-kite-sky">'+kites+'</div><div class="as-scene-crew">'+runner("runner-a kite-chaser","#f97316","#c98b65")+runner("runner-b kite-chaser","#0ea5e9","#8d5b42")+runner("runner-c kite-chaser","#8b5cf6","#d9a078")+runner("runner-d kite-chaser","#16a34a","#bd805e")+'</div></div>';
-  if(family==="GANESH")return '<div class="as-festival-scene as-scene-ganesh-festival"><div class="as-ganesh"><i class="as-ganesh-ear ear-left"></i><i class="as-ganesh-ear ear-right"></i><i class="as-ganesh-crown"></i><i class="as-ganesh-head"><b class="as-ganesh-eye eye-left"></b><b class="as-ganesh-eye eye-right"></b><b class="as-ganesh-trunk"></b></i><i class="as-ganesh-body"></i><i class="as-ganesh-arm arm-left"></i><i class="as-ganesh-arm arm-right"></i><i class="as-ganesh-leg leg-left"></i><i class="as-ganesh-leg leg-right"></i></div><div class="as-scene-crew">'+kids()+'</div></div>';
-  if(family==="VALENTINE")return '<div class="as-festival-scene as-scene-valentine"><div class="as-valentine-boy as-person"><span class="as-head" style="--skin:#d9a078"><i class="as-hair"></i><i class="as-eye"></i></span><span class="as-body" style="--shirt:#3b82f6"></span><span class="as-arm as-arm-left"></span><span class="as-arm as-arm-right"></span><span class="as-leg as-leg-left"></span><span class="as-leg as-leg-right"></span><i class="as-flower">✿</i><i class="as-heart">♥</i></div><div class="as-valentine-girl as-person"><span class="as-head" style="--skin:#b97855"><i class="as-hair"></i><i class="as-eye"></i></span><span class="as-body" style="--shirt:#ec4899"></span><span class="as-arm as-arm-left"></span><span class="as-arm as-arm-right"></span><span class="as-leg as-leg-left"></span><span class="as-leg as-leg-right"></span><i class="as-angry-mark">!</i></div></div>';
-  if(family==="JANMASHTAMI")return '<div class="as-festival-scene as-scene-janmashtami"><div class="as-krishna as-person"><span class="as-head" style="--skin:#5b9ee8"><i class="as-hair"></i><i class="as-eye"></i></span><i class="as-peacock-feather"></i><span class="as-body" style="--shirt:#f2c14e"></span><span class="as-arm as-arm-left"></span><span class="as-arm as-arm-right"></span><span class="as-leg as-leg-left"></span><span class="as-leg as-leg-right"></span><i class="as-matki"><b></b></i></div><div class="as-janmashtami-friends">'+runner("friend-one","#ec4899","#c58b6b")+runner("friend-two","#8b5cf6","#a86f50")+runner("friend-three","#0ea5e9","#d9a078")+runner("friend-four","#f97316","#bd805e")+'</div></div>';
-  return '<div class="as-festival-scene as-scene-generic"><div class="as-festival-token">'+(family==="CHRISTMAS"?"★":family==="DIWALI"?"✦":family==="EID"?"☾":family==="HOLI"?"●":family==="NAVRATRI"?"✧":family==="PONGAL"?"☀":"✿")+'</div><div class="as-scene-crew">'+kids()+'</div></div>';
- }
- const LIVE_SCENE_CONFIG={
-  KITE_FESTIVAL:{label:"Uttarayan · children chasing kites",lottieUrl:""},
-  GANESH:{label:"Ganesh Chaturthi · children following Bal Ganesh",lottieUrl:""},
-  VALENTINE:{label:"Valentine's Day · proposal and playful chase",lottieUrl:""},
-  JANMASHTAMI:{label:"Janmashtami · Krishna and friends with butter",lottieUrl:""},
-  CHRISTMAS:{label:"Christmas · Santa and children",lottieUrl:""},
-  DIWALI:{label:"Diwali · children celebrating with diyas",lottieUrl:""},
-  EID:{label:"Eid · children celebrating together",lottieUrl:""},
-  HOLI:{label:"Holi · children playing with colours",lottieUrl:""},
-  NEW_YEAR:{label:"New Year · children celebrating",lottieUrl:""},
-  NAVRATRI:{label:"Navratri · children dancing Garba",lottieUrl:""},
-  ONAM:{label:"Onam · children celebrating",lottieUrl:""},
-  PONGAL:{label:"Pongal · children celebrating harvest",lottieUrl:""},
-  RAKSHA_BANDHAN:{label:"Raksha Bandhan · siblings celebrating",lottieUrl:""}
- };
- function installBottomFade(stage){
-  const update=()=>{stage.style.opacity=(window.innerHeight+window.scrollY>=document.body.offsetHeight-50)?"0":"1";};
-  stage._scrollFadeHandler=update;
-  window.addEventListener("scroll",update,{passive:true});
-  window.addEventListener("resize",update);
-  update();
- }
- function mountCharacterScene(family){
-  const config=LIVE_SCENE_CONFIG[family];if(!config)return;
-  const markup=characterScene(family);if(!markup)return;
-  const stage=make("div","as-character-scene as-live-character-stage");stage.id="as-live-character-stage";
-  stage.setAttribute("role","img");stage.setAttribute("aria-label",config.label);
-  stage.setAttribute("aria-hidden","true");
-  const track=make("div","as-live-scene-track");
-  const item=make("div","as-live-scene-item");
-  item.innerHTML=markup;
-  item.setAttribute("aria-hidden","true");
-  track.append(item);stage.append(track);document.body.append(stage);
-  // Lottie placeholder (optional future enhancement only; CSS keyframes run independently):
-  // <lottie-player class="as-theme-lottie" src="YOUR_CARTOON.json" background="transparent" speed="1" loop autoplay></lottie-player>
-  installBottomFade(stage);
- }
  function make(tag,cls){const n=document.createElement(tag);if(cls)n.className=cls;return n;}
- function remove(){document.getElementById(layerId)?.remove();document.querySelectorAll(".as-festival-header,.as-festival-logo-wrap").forEach(n=>n.classList.remove("as-festival-header","as-festival-logo-wrap"));document.querySelectorAll(".as-festival-corner,.as-santa-hat,.as-seasonal-greeting,.as-character-scene,#as-live-character-stage").forEach(n=>{if(n._scrollFadeHandler){window.removeEventListener("scroll",n._scrollFadeHandler);window.removeEventListener("resize",n._scrollFadeHandler)}n.remove()});document.getElementById("as-page-end-sentinel")?.remove();}
+ function remove(){
+  document.getElementById(layerId)?.remove();
+  document.querySelectorAll(".as-festival-header,.as-festival-logo-wrap").forEach(n=>n.classList.remove("as-festival-header","as-festival-logo-wrap"));
+  document.querySelectorAll(".as-festival-corner,.as-santa-hat,.as-seasonal-greeting").forEach(n=>n.remove());
+ }
  function svgNode(markup,cls){const n=make("span",cls);n.innerHTML=markup;return n;}
  function apply(state){
   remove();if(!state||!state.enabled||!state.festival||state.festival==="default")return;
@@ -86,7 +43,6 @@
   /* Header corner ornaments intentionally omitted for a clean dashboard. */
   if(spec.extra){const extra=svgNode(spec.extra,"as-deco-extra");layer.append(extra)}
   document.body.append(layer);
-  if(LIVE_SCENE_CONFIG[family])mountCharacterScene(family);
   const hero=document.querySelector("main#mainContent>header")||document.querySelector("main>header");
   if(hero){
    hero.classList.add("as-festival-header");
