@@ -1377,7 +1377,7 @@ if(route==="primary-admin/support-tickets"){
    let planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key=?").bind(effectivePlan).first();
    if(!planRow||!planRow.active){effectivePlan="FREE";planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
    let campaignLimit=effectivePlan==="FREE"?5:null;
-   try{const configured=JSON.parse(planRow?.limits_json||"{}").campaigns;if(Number.isInteger(configured)&&configured>=0)campaignLimit=configured;}catch{}
+   try{const configured=JSON.parse(planRow?.limits_json||"{}").campaigns;if(Number.isInteger(configured)&&configured>=0)campaignLimit=configured===0?null:configured;}catch{}
    const campaignCount=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=? AND status='ACTIVE'").bind(user.id).first();
    if(campaignLimit!==null&&(campaignCount?.total||0)>=campaignLimit)return json({error:campaignLimit===5&&effectivePlan==="FREE"?"You have reached the Free plan limit of 5 total campaigns.":"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:campaignCount?.total||0,plan:effectivePlan},409);
    
@@ -1390,7 +1390,7 @@ if(route==="primary-admin/support-tickets"){
    try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN campaign_id TEXT").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
    try{await db.prepare("ALTER TABLE reward_tasks ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
    let taskLimit=effectivePlan==="FREE"?2:null;
-   try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured;}catch{}
+   try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured===0?null:configured;}catch{}
    if(taskLimit!==null){
     const taskCount=await db.prepare("SELECT (SELECT COUNT(*) FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?) + (SELECT COUNT(*) FROM reward_tasks rt INNER JOIN campaigns c ON c.id=rt.campaign_id WHERE c.owner_id=?) AS total").bind(user.id,user.id).first();
     const usedTasks=Number(taskCount?.total||0);
@@ -1442,7 +1442,7 @@ if(route==="primary-admin/support-tickets"){
    let planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key=?").bind(effectivePlan).first();
    if(!planRow||!planRow.active){effectivePlan="FREE";planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
    let campaignLimit=effectivePlan==="FREE"?5:null,taskLimit=effectivePlan==="FREE"?20:null;
-   try{const limits=JSON.parse(planRow?.limits_json||"{}");if(Number.isInteger(limits.campaigns)&&limits.campaigns>=0)campaignLimit=limits.campaigns;if(Number.isInteger(limits.tasks)&&limits.tasks>=0)taskLimit=limits.tasks;}catch{}
+   try{const limits=JSON.parse(planRow?.limits_json||"{}");if(Number.isInteger(limits.campaigns)&&limits.campaigns>=0)campaignLimit=limits.campaigns===0?null:limits.campaigns;if(Number.isInteger(limits.tasks)&&limits.tasks>=0)taskLimit=limits.tasks===0?null:limits.tasks;}catch{}
    const counts=await db.prepare("SELECT COUNT(*) AS total FROM campaigns WHERE owner_id=? AND status='ACTIVE'").bind(user.id).first();
    if(campaignLimit!==null&&Number(counts?.total||0)>=campaignLimit)return json({error:"You have reached your plan limit of "+campaignLimit+" total campaigns.",limit:campaignLimit,used:Number(counts?.total||0),plan:effectivePlan},409);
    if(taskRows.length&&taskLimit!==null){
@@ -1561,7 +1561,7 @@ if(route==="primary-admin/support-tickets"){
     let planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key=?").bind(effectivePlan).first();
     if(!planRow||!planRow.active){effectivePlan="FREE";planRow=await db.prepare("SELECT limits_json,active FROM plan_catalog WHERE plan_key='FREE'").first();}
     let taskLimit=null;
-    try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured;}catch{}
+    try{const configured=JSON.parse(planRow?.limits_json||"{}").tasks;if(Number.isInteger(configured)&&configured>=0)taskLimit=configured===0?null:configured;}catch{}
     if(taskLimit!==null){
      const totalTasks=await db.prepare("SELECT (SELECT COUNT(*) FROM campaign_tasks t INNER JOIN campaigns c ON c.id=t.campaign_id WHERE c.owner_id=?) + (SELECT COUNT(*) FROM reward_tasks rt INNER JOIN campaigns c ON c.id=rt.campaign_id WHERE c.owner_id=?) AS total").bind(user.id,user.id).first();
      if((totalTasks?.total||0)>=taskLimit)return json({error:"You have reached your plan limit of "+taskLimit+" total tasks.",limit:taskLimit,used:totalTasks?.total||0,plan:effectivePlan},409);
