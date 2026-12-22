@@ -513,6 +513,10 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    if(paymentMethod==="UPI_QR"&&!String(settings?.upi_qr_url||"").trim())return json({error:"UPI QR image is not configured yet. Please choose UPI ID or contact the Primary Owner."},409);
    if(["NEFT_IMPS","BANK_TRANSFER","OFFICIAL_WIRE_OWNER"].includes(paymentMethod)&&(!settings?.account_holder_name||!settings?.bank_name||!settings?.account_number||!settings?.ifsc_code||!settings?.swift_code))return json({error:"Bank receiving details are incomplete. Please contact the Primary Owner before paying."},409);
    const existing=await db.prepare("SELECT id,status FROM membership_requests WHERE user_id=?").bind(user.id).first();
+   if(reference){
+    const duplicate=await db.prepare("SELECT id,user_id FROM membership_payment_attempts WHERE reference=? LIMIT 1").bind(reference).first();
+    if(duplicate)return json({error:"This UTR / bank reference has already been submitted. Check the reference or contact the Primary Owner."},409);
+   }
    const id=existing?.id||crypto.randomUUID();
    if(existing){
     if(existing.status==="approved")return json({error:"This account already has an approved premium request. Contact the Primary Owner for renewal."},409);
@@ -522,10 +526,6 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    }else{
     await db.prepare("INSERT OR IGNORE INTO membership_enquiry_user_locks(user_id) VALUES (?)").bind(user.id).run();
     await db.prepare("INSERT INTO membership_requests(id,user_id,user_email,plan_key,plan_name,amount,currency,payment_method,utr_number,billing_period,status) VALUES (?,?,?,?,?,?,'INR',?,?,?,'pending')").bind(id,user.id,user.email,planKey,plan.name,plan.amount,paymentMethod,reference,plan.billing_period).run();
-   }
-   if(reference){
-    const duplicate=await db.prepare("SELECT id,user_id FROM membership_payment_attempts WHERE reference=? LIMIT 1").bind(reference).first();
-    if(duplicate)return json({error:"This UTR / bank reference has already been submitted. Check the reference or contact the Primary Owner."},409);
    }
    const attempt=await db.prepare("SELECT COALESCE(MAX(attempt_no),0)+1 AS next FROM membership_payment_attempts WHERE request_id=?").bind(id).first();
    await db.prepare("INSERT INTO membership_payment_attempts(id,request_id,user_id,attempt_no,plan_key,plan_name,amount,currency,payment_method,reference,receipt_mime,receipt_size,receipt_data) VALUES (?,?,?,?,?,?,?,'INR',?,?,?,?,?)").bind(crypto.randomUUID(),id,user.id,Number(attempt?.next||1),planKey,plan.name,plan.amount,paymentMethod,reference,receiptMime,receiptSize,receiptData||null).run();
