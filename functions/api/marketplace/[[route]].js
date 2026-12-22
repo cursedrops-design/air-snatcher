@@ -4,6 +4,18 @@ const text=(v,max=2000)=>String(v??"").trim().slice(0,max);
 const validHttps=value=>{try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password&&u.hostname.includes(".")}catch{return false}};
 const platforms=new Set(["YouTube","Instagram","Facebook","TikTok","X","Twitch","Reddit","Bluesky","Mastodon","Snapchat","Threads","Pinterest","LinkedIn","Amazon","Flipkart","Meesho","Myntra","Nykaa","Shopify / Brand D2C Website","Telegram","Discord","Substack / Medium Blog","Product Hunt","Behance / Dribbble","Other Custom Website","Other"]);
 const statuses=new Set(["OPEN","PAUSED","CLOSED"]);
+function campaignPolicyViolation(title,description,requirements,deliverables){
+ const brief=[title,description,requirements,...(Array.isArray(deliverables)?deliverables:[])].join(" ").toLowerCase();
+ const prohibited=[
+  /\b(?:buy|purchase|pay(?:ment)? for|guarantee(?:d)?)\s+(?:real\s+)?(?:likes?|views?|followers?|subscribers?|comments?|watch\s*time)\b/i,
+  /\b(?:follow|like|subscribe|comment)\s*[-/]\s*for\s*[-/]\s*(?:follow|like|subscribe|comment)\b/i,
+  /\b(?:follow[- ]for[- ]follow|like[- ]for[- ]like|sub(?:scribe)?[- ]for[- ]sub(?:scribe)?|comment[- ]for[- ]comment)\b/i,
+  /\b(?:must|required to)\s+(?:like|subscribe|comment|follow\s+(?:the\s+)?(?:brand|account|profile|channel))\b/i,
+  /\b(?:fake|bought|bot)\s+(?:reviews?|followers?|subscribers?|views?|likes?)\b/i,
+  /\b5[- ]star\s+(?:review|rating)\b/i
+ ];
+ return prohibited.some(pattern=>pattern.test(brief));
+}
 let marketplaceSchemaReady=false;
 async function ensureSchema(db){
  if(marketplaceSchemaReady)return;
@@ -206,9 +218,11 @@ export async function onRequest({request,env}){
    if(!approvedBrand)return json({error:"Complete Brand registration and wait for Primary Super Admin approval before publishing campaigns.",code:"BRAND_APPROVAL_REQUIRED"},403);
    const title=text(b.title,120),brand=text(approvedBrand.business_name,100),description=text(b.description,5000),requirements=text(b.requirements,3000),imageUrl=text(b.image_url,1000);
    if(b.payment_terms_accepted!==true)return json({error:"Accept the direct-payment and 48-hour payment terms before publishing."},400);
+   if(b.platform_compliance_accepted!==true)return json({error:"Accept the platform-compliance rules before publishing."},400);
    const compliance=await db.prepare("SELECT status,reason FROM marketplace_brand_compliance WHERE brand_id=?").bind(user.id).first();if(compliance&&compliance.status!=="CLEAR")return json({error:"Your brand account is restricted due to an overdue or disputed creator payment. Resolve the outstanding case before publishing campaigns.",code:compliance.status,reason:compliance.reason},403);
    if(imageUrl&&!validHttps(imageUrl))return json({error:"Campaign image must be a public HTTPS image URL."},400);
    const ps=Array.isArray(b.platforms)?[...new Set(b.platforms.map(x=>text(x,30)))]:[],ds=Array.isArray(b.deliverables)?[...new Set(b.deliverables.map(x=>text(x,80)))]:[];
+   if(campaignPolicyViolation(title,description,requirements,ds))return json({error:"This brief appears to request artificial engagement, fake reviews or prohibited activity. Campaigns must use genuine, platform-compliant creator work.",code:"PLATFORM_POLICY_REVIEW_REQUIRED"},400);
    const type=["PAID","GIFTED","COMMISSION","NEGOTIABLE"].includes(b.compensation_type)?b.compensation_type:"PAID";
    const amount=Number(b.compensation_amount||0),slots=Number(b.slots||1),currency=text(b.currency||"USD",3).toUpperCase(),vipOnly=b.vip_only===true||b.vip_only==="true"?1:0;
    const plan=String(user.plan_key||"FREE").toUpperCase(),limit={active:Number(planLimits.campaigns??1),slots:Number(planLimits.creator_slots??2)};
@@ -219,7 +233,7 @@ export async function onRequest({request,env}){
    if(title.length<4||description.length<20||!ps.length||ps.some(p=>!platforms.has(p))||!ds.length||ds.some(d=>d.length<2)||!Number.isFinite(amount)||amount<0||amount>10000000||(type==="PAID"&&amount<=0)||!Number.isInteger(slots)||slots<1||slots>10000||!/^[A-Z]{3}$/.test(currency))return json({error:"Please complete the title, description, platforms, deliverables, compensation and creator slots correctly."},400);
    const cid=id();
    await db.prepare("INSERT INTO marketplace_campaigns (id,owner_id,title,brand_name,description,platforms_json,deliverables_json,compensation_type,compensation_amount,currency,slots,requirements,vip_only,image_url,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'OPEN')").bind(cid,user.id,title,brand,description,JSON.stringify(ps),JSON.stringify(ds),type,amount,currency,slots,requirements,vipOnly,imageUrl).run();
-   await db.prepare("INSERT INTO marketplace_campaign_terms(campaign_id,brand_id,terms_version) VALUES(?,?,?)").bind(cid,user.id,"DIRECT-PAYMENT-48H-v1").run();
+   await db.prepare("INSERT INTO marketplace_campaign_terms(campaign_id,brand_id,terms_version) VALUES(?,?,?)").bind(cid,user.id,"DIRECT-PAYMENT-48H+PLATFORM-COMPLIANCE-v2").run();
    const row=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=?").bind(cid).first();
    return json({campaign:safeCampaign(row)},201);
   }
@@ -238,6 +252,7 @@ export async function onRequest({request,env}){
    if(imageUrl&&!validHttps(imageUrl))return json({error:"Campaign image must be a public HTTPS image URL."},400);
    const ps=b.platforms===undefined?JSON.parse(current.platforms_json||"[]"):(Array.isArray(b.platforms)?[...new Set(b.platforms.map(x=>text(x,30)))]:[]);
    const ds=b.deliverables===undefined?JSON.parse(current.deliverables_json||"[]"):(Array.isArray(b.deliverables)?[...new Set(b.deliverables.map(x=>text(x,80)))]:[]);
+   if(campaignPolicyViolation(title,description,requirements,ds))return json({error:"This brief appears to request artificial engagement, fake reviews or prohibited activity. Campaigns must use genuine, platform-compliant creator work.",code:"PLATFORM_POLICY_REVIEW_REQUIRED"},400);
    const type=b.compensation_type===undefined?current.compensation_type:(["PAID","GIFTED","COMMISSION","NEGOTIABLE"].includes(b.compensation_type)?b.compensation_type:"");
    const amount=b.compensation_amount===undefined?Number(current.compensation_amount):Number(b.compensation_amount),slots=b.slots===undefined?Number(current.slots):Number(b.slots),currency=b.currency===undefined?current.currency:text(b.currency,3).toUpperCase();
    if(title.length<4||description.length<20||!ps.length||ps.some(p=>!platforms.has(p))||!ds.length||ds.some(d=>d.length<2)||!type||!Number.isFinite(amount)||amount<0||amount>10000000||(type==="PAID"&&amount<=0)||!Number.isInteger(slots)||slots<1||slots>10000||!/^[A-Z]{3}$/.test(currency))return json({error:"Please complete the campaign title, brief, platforms, deliverables, compensation and creator slots correctly."},400);
