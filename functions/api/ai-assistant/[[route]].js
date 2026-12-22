@@ -59,6 +59,7 @@ function sanitizePublishablePost(value){
  return result;
 }
 function extractText(result){if(typeof result==="string")return result;if(typeof result?.response==="string")return result.response;if(Array.isArray(result?.content))return result.content.map(x=>x.text||"").join("\n");return""}
+async function withTimeout(promise,ms,label){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error(label),{code:"PROVIDER_TIMEOUT"})),ms)})])}finally{clearTimeout(timer)}}
 async function gemini(env,system,messages,maxTokens=700){
  if(!env.GEMINI_API_KEY)throw Error("Gemini API key is missing. Add GEMINI_API_KEY in Cloudflare Pages Settings and trigger a fresh deployment.");
  if(env.GEMINI_FREE_TIER_CONFIRMED!=="true")throw Error("Gemini free-tier protection is not confirmed. Set GEMINI_FREE_TIER_CONFIRMED=true only after verifying the free tier.");
@@ -71,7 +72,7 @@ async function geminiClassify(env,system,messages){
  if(env.GEMINI_FREE_TIER_CONFIRMED!=="true")throw Error("Gemini free-tier protection is not confirmed. Set GEMINI_FREE_TIER_CONFIRMED=true only after verifying the free tier.");
  const rules="Return JSON only. Detect English, Hinglish, Hindi, typos and phonetic spellings. Choose image for image/photo/picture/thumbnail/banner/poster generation; choose campaign_pack for complete campaign packs; otherwise text. Write genuinely topic-specific copy: identify the actual subject, use concrete relevant details, explain why it matters, and avoid generic attention/opportunity/engagement boilerplate, invented facts, filler hooks or reusable templates. Preserve uncertainty when a real-world claim cannot be verified. Always create image_prompt from the exact user subject, even for text/social-post intent. Image prompts must be realistic, high-quality editorial or documentary photography that faithfully depicts the actual subject and context, with natural lighting, believable proportions, accurate recognizable details, realistic textures and a restrained natural color palette. Do not force brand colors, emerald green, champagne gold, abstract shapes, surrealism, illustration or unrelated objects unless the user explicitly requests them. For image/campaign_pack return exactly 3 DISTINCT subject-relevant visual concepts; vary camera angle/composition/storytelling only when appropriate to the topic, and do not default to chase scenes or generic thumbnail tropes. Each prompt is detailed English, professional, 16:9 and must include 'no text, no letters, no watermark, no logos'. Never ask the image model to draw text. Each hook_text is uppercase, short 2-4 words. reply_text uses the user's language/script. image_options must contain exactly 3 objects with title, style, prompt, hook_text; text intent uses an empty array."
  const schema={type:"OBJECT",properties:{intent:{type:"STRING",enum:["text","image","campaign_pack"]},reply_text:{type:"STRING"},image_prompt:{type:"STRING"},image_options:{type:"ARRAY",items:{type:"OBJECT",properties:{title:{type:"STRING"},style:{type:"STRING"},prompt:{type:"STRING"},hook_text:{type:"STRING"}},required:["title","style","prompt","hook_text"]}}},required:["intent","reply_text","image_prompt","image_options"]};
- const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:1800,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(30000)});
+ const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:1800,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(18000)});
  const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data?.error?.message||"Gemini classifier unavailable"),{status:response.status});
  const raw=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();let parsed;try{parsed=JSON.parse(raw)}catch{throw Error("Gemini returned invalid structured thumbnail output.");}
  if(!["text","image","campaign_pack"].includes(parsed.intent)||typeof parsed.reply_text!=="string")throw Error("Gemini structured output was incomplete");
@@ -85,9 +86,10 @@ function bytesToDataUrl(bytes,mime){
 }
 async function generateFreeImages(env,db,day,options){
  if(!freeWorkersEnabled(env))throw Error("Three-option image generation is disabled until Cloudflare Workers AI Free Plan is explicitly confirmed. No paid or credit-based provider will be used.");
- const output=[];
- for(let i=0;i<3;i++){const option=options[i];if(!option?.prompt)throw Error("Thumbnail concept "+(i+1)+" is missing its visual prompt.");output.push({title:option.title,style:option.style,hook_text:option.hook_text,prompt:option.prompt,image:await makeImage(env,db,day,option.prompt)});}
- return output;
+ const jobs=options.slice(0,3).map(async(option,i)=>{if(!option?.prompt)throw Error("Thumbnail concept "+(i+1)+" is missing its visual prompt.");return{title:option.title,style:option.style,hook_text:option.hook_text,prompt:option.prompt,image:await makeImage(env,db,day,option.prompt)}});
+ const settled=await Promise.allSettled(jobs),images=settled.filter(x=>x.status==="fulfilled").map(x=>x.value),errors=settled.filter(x=>x.status==="rejected").map(x=>String(x.reason?.message||"Image provider failed").slice(0,180));
+ if(!images.length)throw Error(errors[0]||"All image generation attempts failed.");
+ return{images,errors};
 }
 async function reserveWorkers(db,day,kind){
  await db.prepare("INSERT OR IGNORE INTO ai_assistant_daily_usage(day_utc) VALUES (?)").bind(day).run();
@@ -112,7 +114,7 @@ async function assistantReply(env,db,day,system,messages,mode){
  let workersError=null,workersPaused=Boolean(pause&&Date.parse(pause.paused_until)>Date.now());
  if(!workersPaused){
   try{
-   const result=await workersClassify(env,db,day,system,messages);
+   const result=await withTimeout(workersClassify(env,db,day,system,messages),8000,"Cloudflare Workers AI text response timed out; trying the next configured provider.");
    return{...result,reply:result.reply_text,engine:"Cloudflare Workers AI · GLM 4.7 Flash"};
   }catch(error){
    workersError=error;
@@ -143,7 +145,7 @@ async function transcribe(env,db,day,audio){
 async function makeImage(env,db,day,prompt){
  if(!freeWorkersEnabled(env))throw Error("Image generation is disabled until Cloudflare Workers AI Free Plan is explicitly confirmed.");
  await reserveWorkers(db,day,"image");
- const result=await env.AI.run(WORKERS_IMAGE_MODEL,{prompt,num_steps:4});
+ const result=await env.AI.run(WORKERS_IMAGE_MODEL,{prompt,steps:4});
  const image=result?.image||result?.result?.image;if(!image)throw Error("Cloudflare FLUX returned no image.");
  return typeof image==="string"?(image.startsWith("data:")?image:"data:image/jpeg;charset=utf-8;base64,"+image):bytesToDataUrl(new Uint8Array(image),"image/jpeg");
 }
@@ -188,7 +190,7 @@ export async function onRequest({request,env}){
    if(intent==="image"||intent==="campaign_pack"||wantsImage(latest,mode)){
     const options=Array.isArray(result.image_options)&&result.image_options.length===3?result.image_options:null;
     if(!options){imageError="AI did not return three verified, subject-specific thumbnail concepts. Please retry; no generic concepts were substituted.";}
-    else{try{images=await generateFreeImages(env,db,day,options);imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";}catch(error){imageError=error.message;}}
+    else{try{const generated=await generateFreeImages(env,db,day,options);images=generated.images;imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";if(generated.errors.length)imageError="Some image options could not be generated: "+generated.errors.join(" | ");}catch(error){imageError=error.message;}}
    }
    const cleanReply=isPublishPost?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(isPublishPost&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);return json({reply:cleanReply,engine:result.engine,intent,image_prompt:result.image_prompt||undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
   }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
