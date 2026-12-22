@@ -41,7 +41,7 @@ assert.match(decorationCss,/as-character-scene/,"Character scene strip must have
 assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Character animations must respect reduced-motion preference");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
  const html=readFileSync(page,"utf8");
- const cssVersion=page==="dashboard.html"?11:7,jsVersion=page==="dashboard.html"?12:8;
+ const cssVersion=page==="dashboard.html"?12:8,jsVersion=page==="dashboard.html"?13:9;
  assert.match(html,new RegExp("seasonal-decorations[.]css[?]v="+cssVersion),"Missing seasonal CSS on "+page);
  assert.match(html,new RegExp("seasonal-decorations[.]js[?]v="+jsVersion),"Missing seasonal decoration injector on "+page);
 }
