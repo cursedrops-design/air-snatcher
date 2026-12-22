@@ -1,30 +1,30 @@
 /* Lightweight decorative overlay: all ornaments ignore pointer input and leave Silver surfaces intact. */
-#as-seasonal-decorations{position:fixed;inset:0;z-index:1501;pointer-events:none!important;overflow:hidden;contain:layout paint style;color:var(--user-festival-accent);--deco-speed:9s}
+#as-seasonal-decorations{position:fixed;inset:0 0 auto 0;height:8px;z-index:1501;pointer-events:none!important;overflow:visible;contain:layout paint style;color:var(--user-festival-accent);--deco-speed:9s}
 #as-seasonal-decorations *{pointer-events:none!important}
 .as-deco-topline{position:absolute;left:0;right:0;top:0;height:4px;background:linear-gradient(90deg,var(--user-festival-accent),var(--user-festival-accent-2),#d8b56a,var(--user-festival-accent));opacity:.8;box-shadow:0 1px 8px var(--user-festival-glow)}
-.as-deco-particle-zone{position:absolute;left:0;right:0;top:0;height:190px;overflow:hidden}
+.as-deco-particle-zone{display:none!important}
 .as-deco-snowflake{position:absolute;top:-18px;width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 8px #8fcde8;opacity:.8;animation:as-snowfall var(--deco-speed) linear infinite}
 .as-deco-confetti{position:absolute;top:-20px;width:7px;height:12px;border-radius:2px;background:var(--user-festival-accent-2);opacity:.8;animation:as-confetti-fall 5s linear infinite;transform:rotate(25deg)}
-.as-deco-powder{position:absolute;inset:0;opacity:.13}
+.as-deco-powder{display:none!important}
 .as-deco-powder i{position:absolute;width:60px;height:60px;border-radius:50%;background:hsl(var(--powder-hue),85%,55%);filter:blur(13px)}
-.as-deco-hanging{position:absolute;top:0;width:45px;height:76px;transform-origin:top center;animation:as-sway 4s ease-in-out infinite}
+.as-deco-hanging{display:none!important}
 .as-deco-hanging svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 5px 9px #c58a2b55)}
 .as-festival-header{position:relative!important;isolation:isolate;overflow:visible!important;border-top:3px solid color-mix(in srgb,var(--user-festival-accent) 60%,#fff)!important}
 .as-festival-corner{position:absolute;z-index:3;width:68px;height:68px;opacity:.72;pointer-events:none!important}
 .as-festival-corner svg{width:100%;height:100%;display:block}
 .as-deco-corner-left{left:-8px;top:-9px;transform:rotate(-8deg)}
 .as-deco-corner-right{right:-8px;top:-9px;transform:scaleX(-1) rotate(-8deg)}
-.as-deco-extra{position:absolute;right:18px;bottom:14px;width:44px;height:44px;opacity:.16}
+.as-deco-extra{display:none!important}
 .as-deco-extra svg{width:100%;height:100%}
 .as-festival-logo-wrap{position:relative!important}
 .as-santa-hat{position:absolute;top:-7px;left:27px;width:25px;height:22px;z-index:5;pointer-events:none!important;transform:rotate(10deg)}
 .as-santa-hat svg{width:100%;height:100%;filter:drop-shadow(0 2px 2px #0002)}
 .as-deco-powder-corner{width:100px;height:100px;border-radius:50%;filter:blur(15px);opacity:.5;background:radial-gradient(circle at 35% 40%,#f4a1d7 0 15%,transparent 42%),radial-gradient(circle at 65% 60%,#eec65f 0 17%,transparent 48%),radial-gradient(circle at 45% 75%,#8ec8ef 0 15%,transparent 45%)}
-body.user-luxury-silver.seasonal-festival{background:#f4f5f7!important;color:#27313d!important}
+body.user-luxury-silver.seasonal-festival{color:#27313d!important}
 body.user-luxury-silver.seasonal-festival .workspace-nav-shell,body.user-luxury-silver.seasonal-festival aside{background:#fff!important;color:#27313d!important;border-color:#e2e8f0!important}
-body.user-luxury-silver.seasonal-festival main>header{background:#fff!important;color:#27313d!important;border:1px solid #e2e8f0!important;border-top:3px solid var(--user-festival-accent)!important;box-shadow:0 8px 22px #3341550d!important}
+body.user-luxury-silver.seasonal-festival main>header{border-top:3px solid var(--user-festival-accent)!important}
 body.user-luxury-silver.seasonal-festival main>header h1,body.user-luxury-silver.seasonal-festival main>header p,body.user-luxury-silver.seasonal-festival main>header .text-stone-400,body.user-luxury-silver.seasonal-festival main>header .text-stone-500{color:inherit!important}
-body.user-luxury-silver.seasonal-festival .panel,body.user-luxury-silver.seasonal-festival .campaign,body.user-luxury-silver.seasonal-festival .form-card,body.user-luxury-silver.seasonal-festival .summary-card,body.user-luxury-silver.seasonal-festival .card{background:#fff!important;color:#27313d!important;border-color:#e1e6ed!important;box-shadow:0 6px 20px #3341550b!important}
+body.user-luxury-silver.seasonal-festival .panel,body.user-luxury-silver.seasonal-festival .campaign,body.user-luxury-silver.seasonal-festival .form-card,body.user-luxury-silver.seasonal-festival .summary-card,body.user-luxury-silver.seasonal-festival .card{border-color:color-mix(in srgb,var(--user-festival-accent) 16%,#c4ced9)!important}
 body.user-luxury-silver.seasonal-festival .navlink.active{background:#f1f4f7!important;color:#334155!important;border-color:color-mix(in srgb,var(--user-festival-accent) 38%,#e2e8f0)!important}
 body.user-luxury-silver.seasonal-festival button.primary,body.user-luxury-silver.seasonal-festival .btn.primary,body.user-luxury-silver.seasonal-festival button[type=submit]{border-color:var(--user-festival-accent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--user-festival-accent) 32%,transparent),0 3px 10px color-mix(in srgb,var(--user-festival-accent) 12%,transparent)!important}
 body.user-luxury-silver.seasonal-festival .workspace-nav-shell{border-right-color:color-mix(in srgb,var(--user-festival-accent) 17%,#e2e8f0)!important}
@@ -55,13 +55,11 @@ body.user-luxury-silver.seasonal-festival{background:radial-gradient(ellipse at 
 body.user-luxury-silver.seasonal-festival main.flex-1{background:linear-gradient(135deg,#f3f6fa,#e8edf3 52%,#f8fafc)!important}
 body.user-luxury-silver.seasonal-festival .workspace-nav-shell,body.user-luxury-silver.seasonal-festival>div>aside{background:linear-gradient(180deg,#fbfcfe 0%,#e9eef4 55%,#dce3eb 100%)!important;border-right:1px solid #b9c5d2!important;box-shadow:9px 0 30px #26384c12!important}
 body.user-luxury-silver.seasonal-festival .workspace-nav-shell>a{background:linear-gradient(120deg,#fff,#e4eaf1)!important;border-color:#c6d0dc!important}
-body.user-luxury-silver.seasonal-festival main>header{background:linear-gradient(115deg,#24364b,#50647c 58%,#8998a9)!important;border:1px solid #d4dce5!important;border-top:3px solid var(--user-festival-accent)!important;color:#fff!important;box-shadow:0 12px 30px color-mix(in srgb,var(--user-festival-accent) 16%,#26384c10)!important}
-body.user-luxury-silver.seasonal-festival main>header h1{color:#fff!important}
-body.user-luxury-silver.seasonal-festival main>header p,body.user-luxury-silver.seasonal-festival main>header .text-stone-400,body.user-luxury-silver.seasonal-festival main>header .text-stone-500{color:#e8edf3!important}
-body.user-luxury-silver.seasonal-festival .panel{background:linear-gradient(145deg,#fff 0%,#f8fafc 58%,#edf1f6 100%)!important;border:1px solid #c4ced9!important;box-shadow:0 12px 30px #26384c10,inset 0 1px #fff!important;color:#202d3c!important}
+body.user-luxury-silver.seasonal-festival main>header{border-top:3px solid var(--user-festival-accent)!important;box-shadow:0 8px 24px color-mix(in srgb,var(--user-festival-accent) 9%,#26384c0d)!important}
+body.user-luxury-silver.seasonal-festival .panel{border-color:color-mix(in srgb,var(--user-festival-accent) 18%,#c4ced9)!important}
 body.user-luxury-silver.seasonal-festival .navlink{color:#536276!important}
 body.user-luxury-silver.seasonal-festival .navlink.active,body.user-luxury-silver.seasonal-festival .navlink:hover{background:linear-gradient(115deg,#fff,#dce4ed)!important;color:#25364b!important;border-color:color-mix(in srgb,var(--user-festival-accent) 45%,#aebdcd)!important;box-shadow:0 6px 16px #26384c18!important}
-body.user-luxury-silver.seasonal-festival .primary,body.user-luxury-silver.seasonal-festival button.primary,body.user-luxury-silver.seasonal-festival .btn.primary,body.user-luxury-silver.seasonal-festival button[type=submit],body.user-luxury-silver.seasonal-festival #campaignForm>button,body.user-luxury-silver.seasonal-festival #taskForm button{background:linear-gradient(110deg,#26384c,#60748c 58%,#c4ced9)!important;color:#fff!important;border:1px solid var(--user-festival-accent)!important;box-shadow:0 8px 20px #26384c30,0 0 0 1px color-mix(in srgb,var(--user-festival-accent) 28%,transparent)!important}
+body.user-luxury-silver.seasonal-festival .primary,body.user-luxury-silver.seasonal-festival button.primary,body.user-luxury-silver.seasonal-festival .btn.primary,body.user-luxury-silver.seasonal-festival button[type=submit],body.user-luxury-silver.seasonal-festival #campaignForm>button,body.user-luxury-silver.seasonal-festival #taskForm button{border-color:var(--user-festival-accent)!important;box-shadow:0 3px 10px color-mix(in srgb,var(--user-festival-accent) 13%,transparent)!important}
 
 /* Christmas load-state fix: make the seasonal layer visible above the workspace without blocking input. */
 #as-seasonal-decorations{z-index:1501!important;pointer-events:none!important}
@@ -85,92 +83,54 @@ body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] button
 @media(max-width:640px){#as-seasonal-decorations .as-deco-garland{height:54px}.as-seasonal-greeting{right:8px;top:8px;font-size:9px;padding:5px 8px}.as-santa-hat{left:19px;top:-10px;width:39px;height:31px}}
 @media(prefers-reduced-motion:reduce){#as-seasonal-decorations .as-deco-snowflake{animation:none!important;opacity:.5}}
 
-/* Pure HTML + CSS festival character animation. No SVG/canvas/JS movement. */
-#as-live-character-stage.as-character-scene{
- position:fixed!important;left:0!important;bottom:0!important;width:100vw!important;height:110px!important;
- z-index:99999!important;pointer-events:none!important;overflow:hidden!important;margin:0!important;padding:0!important;
- display:block!important;opacity:1;visibility:visible;transition:opacity .3s ease;isolation:isolate;
+
+/* Festival themes are page chrome only: no full-screen particles, hanging props or content overlays. */
+#as-seasonal-decorations{height:5px!important;overflow:hidden!important;z-index:20!important}
+#as-seasonal-decorations .as-deco-topline{height:5px!important;box-shadow:none!important}
+#as-seasonal-decorations .as-deco-particle-zone,
+#as-seasonal-decorations .as-deco-hanging,
+#as-seasonal-decorations .as-deco-extra,
+#as-seasonal-decorations .as-deco-powder,
+#as-seasonal-decorations .as-deco-garland,
+#as-seasonal-decorations .as-seasonal-greeting,
+.as-festival-corner,.as-santa-hat{display:none!important}
+body.user-luxury-silver.seasonal-festival .panel,
+body.user-luxury-silver.seasonal-festival .card,
+body.user-luxury-silver.seasonal-festival .glass,
+body.user-luxury-silver.seasonal-festival .taskcard,
+body.user-luxury-silver.seasonal-festival .stat{
+ border-color:color-mix(in srgb,var(--user-festival-accent) 20%,#cbd5e1)!important;
 }
-#as-live-character-stage .as-live-scene-track{
- position:absolute;left:-250px;bottom:0;width:380px;height:110px;display:block;
- animation:runAcross 14s linear infinite;will-change:left;
+body.user-luxury-silver.seasonal-festival .navlink.active,
+body.user-luxury-silver.seasonal-festival .navbtn.active{
+ box-shadow:inset 3px 0 0 var(--user-festival-accent)!important;
 }
-#as-live-character-stage .as-live-scene-item{position:absolute;left:0;bottom:0;width:380px;height:110px;overflow:visible}
-#as-live-character-stage .as-festival-scene{position:absolute;left:0;bottom:0;width:380px;height:110px}
-@keyframes runAcross{from{left:-250px}to{left:100vw}}
-.as-person{position:absolute;bottom:8px;width:30px;height:76px;transform-origin:50% 100%;animation:bodyBounce .35s ease-in-out infinite alternate}
-.as-head{position:absolute;left:7px;top:0;width:22px;height:22px;border-radius:50%;background:var(--skin,#bd805e);border:1px solid #754b3c;z-index:3}
-.as-hair{position:absolute;left:0;top:-3px;width:22px;height:9px;border-radius:13px 13px 4px 4px;background:#34251f}
-.as-eye{position:absolute;right:5px;top:9px;width:3px;height:3px;border-radius:50%;background:#27211e}
-.as-body{position:absolute;left:5px;top:21px;width:25px;height:32px;border-radius:9px 9px 5px 5px;background:var(--shirt,#0ea5e9);border:1px solid #0002}
-.as-arm{position:absolute;top:25px;left:5px;width:7px;height:29px;border-radius:8px;background:var(--skin,#bd805e);transform-origin:50% 4px;z-index:2}
-.as-arm-left{animation:armSwing .35s ease-in-out infinite alternate}
-.as-arm-right{left:24px;animation:armSwing .35s ease-in-out infinite alternate-reverse}
-.as-leg{position:absolute;top:49px;left:9px;width:8px;height:27px;border-radius:6px;background:#344054;transform-origin:50% 3px}
-.as-leg-left{animation:legSwing .35s ease-in-out infinite alternate}
-.as-leg-right{left:21px;animation:legSwing .35s ease-in-out infinite alternate-reverse}
-@keyframes legSwing{from{transform:rotate(-42deg)}to{transform:rotate(42deg)}}
-@keyframes armSwing{from{transform:rotate(38deg)}to{transform:rotate(-42deg)}}
-@keyframes bodyBounce{from{translate:0 0}to{translate:0 -6px}}
-.as-scene-crew .runner-a{left:14px}.as-scene-crew .runner-b{left:65px;animation-delay:-.08s}
-.as-scene-crew .runner-c{left:116px;animation-delay:-.16s}.as-scene-crew .runner-d{left:167px;animation-delay:-.24s}
-.as-scene-uttarayan .as-scene-crew .runner-a{left:12px}.as-scene-uttarayan .as-scene-crew .runner-b{left:61px}
-.as-scene-uttarayan .as-scene-crew .runner-c{left:110px}.as-scene-uttarayan .as-scene-crew .runner-d{left:159px}
-.as-kite-sky{position:absolute;left:0;top:0;width:100%;height:58px}
-.as-kite{position:absolute;width:24px;height:24px;top:5px;transform:rotate(45deg);border:2px solid #fff;box-shadow:0 1px 4px #0003;animation:kiteFly 1.8s ease-in-out infinite}
-.as-kite i{position:absolute;left:10px;top:22px;width:2px;height:28px;background:#9b7544;transform:rotate(-45deg);transform-origin:top}
-.as-kite b{position:absolute;left:7px;top:35px;width:8px;height:8px;border-left:2px solid #d9a34b;border-bottom:2px solid #d9a34b;transform:rotate(-45deg)}
-.kite-one{left:45px;background:#ef476f}.kite-two{left:145px;top:0;background:#06b6d4;animation-delay:-.7s}.kite-three{left:255px;top:12px;background:#f59e0b;animation-delay:-1.2s}
-@keyframes kiteFly{0%,100%{translate:0 0;rotate:-8deg}50%{translate:9px -10px;rotate:9deg}}
-.as-kite-sky~.as-scene-crew .as-person .as-arm-right{animation:reachKite .5s ease-in-out infinite alternate}
-@keyframes reachKite{from{transform:rotate(-12deg)}to{transform:rotate(-100deg)}}
-.as-ganesh{position:absolute;left:220px;bottom:5px;width:82px;height:100px;animation:ganeshDance .48s ease-in-out infinite alternate;transform-origin:50% 100%}
-.as-ganesh-ear{position:absolute;top:20px;width:28px;height:36px;border-radius:65% 35% 60% 40%;background:#f2a45e;border:2px solid #a65b36}
-.ear-left{left:0;transform:rotate(-25deg)}.ear-right{right:0;transform:scaleX(-1) rotate(-25deg)}
-.as-ganesh-head{position:absolute;left:20px;top:12px;width:43px;height:43px;border-radius:48%;background:#f2a45e;border:2px solid #a65b36;z-index:2}
-.as-ganesh-eye{position:absolute;top:16px;width:4px;height:4px;border-radius:50%;background:#38251f}.eye-left{left:10px}.eye-right{right:10px}
-.as-ganesh-trunk{position:absolute;left:19px;top:25px;width:13px;height:28px;border:5px solid #a65b36;border-top:0;border-left:0;border-radius:0 0 16px 0;transform:rotate(8deg)}
-.as-ganesh-crown{position:absolute;left:28px;top:0;width:28px;height:18px;background:#d6a43d;clip-path:polygon(50% 0,100% 100%,0 100%);z-index:4}
-.as-ganesh-body{position:absolute;left:18px;top:53px;width:48px;height:37px;border-radius:18px 18px 8px 8px;background:#e66a36;border:2px solid #a65b36}
-.as-ganesh-arm{position:absolute;top:55px;width:9px;height:34px;border-radius:8px;background:#f2a45e;transform-origin:50% 5px}
-.as-ganesh-arm.arm-left{left:14px;animation:ganeshArms .55s ease-in-out infinite alternate}
-.as-ganesh-arm.arm-right{right:8px;animation:ganeshArms .55s ease-in-out infinite alternate-reverse}
-.as-ganesh-leg{position:absolute;top:82px;width:10px;height:19px;border-radius:8px;background:#a65b36;transform-origin:50% 2px}
-.as-ganesh-leg.leg-left{left:27px;animation:legSwing .35s ease-in-out infinite alternate}
-.as-ganesh-leg.leg-right{left:49px;animation:legSwing .35s ease-in-out infinite alternate-reverse}
-@keyframes ganeshDance{from{translate:0 0;rotate:-4deg}to{translate:0 -8px;rotate:4deg}}
-@keyframes ganeshArms{from{transform:rotate(-35deg)}to{transform:rotate(48deg)}}
-.as-scene-ganesh-festival .as-scene-crew .runner-a{left:12px}.as-scene-ganesh-festival .as-scene-crew .runner-b{left:67px}
-.as-scene-ganesh-festival .as-scene-crew .runner-c{left:122px}.as-scene-ganesh-festival .as-scene-crew .runner-d{left:177px}
-.as-valentine-boy{left:220px;bottom:8px;animation:boySprint .42s ease-in-out infinite alternate}
-.as-valentine-girl{left:95px;bottom:8px;animation:girlPursuit .38s ease-in-out infinite alternate}
-.as-valentine-boy .as-arm-right{animation:flowerCarry .3s ease-in-out infinite alternate}
-.as-valentine-boy .as-flower{position:absolute;right:-17px;top:10px;color:#ef476f;font-size:23px;animation:flowerBob .3s ease-in-out infinite alternate}
-.as-valentine-boy .as-heart{position:absolute;right:-27px;top:-7px;color:#ef476f;font-size:17px;animation:heartPop .8s ease-in-out infinite}
-.as-valentine-girl .as-head:after{content:"";position:absolute;left:3px;top:-8px;width:26px;height:15px;border-radius:15px 15px 3px 3px;background:#4b2925}
-.as-valentine-girl .as-angry-mark{position:absolute;left:28px;top:-7px;color:#ef4444;font-weight:900;font-size:18px}
-.as-valentine-girl .as-arm-right{animation:angryPoint .28s ease-in-out infinite alternate}
-@keyframes boySprint{from{translate:0 0;rotate:-3deg}to{translate:10px -5px;rotate:4deg}}
-@keyframes girlPursuit{from{translate:0 0;rotate:3deg}to{translate:16px -6px;rotate:-4deg}}
-@keyframes flowerCarry{from{transform:rotate(-25deg)}to{transform:rotate(28deg)}}
-@keyframes flowerBob{from{rotate:-12deg}to{rotate:14deg}}
-@keyframes angryPoint{from{transform:rotate(-25deg)}to{transform:rotate(48deg)}}
-@keyframes heartPop{0%,100%{scale:1}50%{scale:1.2}}
-.as-krishna{left:16px;bottom:8px;animation:krishnaRun .34s ease-in-out infinite alternate}
-.as-krishna .as-head{background:#5b9ee8}
-.as-peacock-feather{position:absolute;left:20px;top:-10px;width:7px;height:19px;border-radius:100% 0;background:#269b6d;transform:rotate(35deg);z-index:4}
-.as-krishna .as-matki{position:absolute;left:31px;top:15px;width:25px;height:28px;border-radius:35% 35% 45% 45%;background:#b87937;border:2px solid #74451f;transform-origin:50% -18px;animation:matkiSwing .34s ease-in-out infinite alternate}
-.as-krishna .as-matki:before{content:"";position:absolute;left:-3px;top:-4px;width:27px;height:7px;border-radius:50%;background:#fff4d6}
-.as-krishna .as-matki b{position:absolute;left:7px;top:9px;width:9px;height:7px;border-radius:50%;background:#fff}
-@keyframes krishnaRun{from{translate:-2px 0;rotate:-4deg}to{translate:5px -7px;rotate:5deg}}
-@keyframes matkiSwing{from{rotate:-22deg}to{rotate:22deg}}
-.as-janmashtami-friends .friend-one{left:90px}.as-janmashtami-friends .friend-two{left:145px}
-.as-janmashtami-friends .friend-three{left:200px}.as-janmashtami-friends .friend-four{left:255px}
-.as-scene-generic .as-festival-token{position:absolute;left:250px;top:12px;font-size:30px;color:#d6a94c;text-shadow:0 2px 5px #0002;animation:tokenBob 1.2s ease-in-out infinite}
-@keyframes tokenBob{50%{translate:0 -8px;rotate:12deg}}
-#as-page-end-sentinel{display:none!important}
-@media(max-width:640px){#as-live-character-stage .as-live-scene-track{width:380px}#as-live-character-stage .as-person{scale:.88;transform-origin:50% 100%}}
-@media(prefers-reduced-motion:reduce){
- #as-live-character-stage .as-live-scene-track,#as-live-character-stage .as-live-scene-item *,
- #as-live-character-stage .as-live-scene-item{animation:none!important;transition:none!important}
-}
+#as-seasonal-decorations[data-festival="KITE_FESTIVAL"] .as-deco-topline{background:linear-gradient(90deg,#f97316,#facc15,#0ea5e9,#16a34a,#a855f7)}
+#as-seasonal-decorations[data-festival="GANESH"] .as-deco-topline{background:linear-gradient(90deg,#b45309,#f59e0b,#ea580c,#b91c1c)}
+#as-seasonal-decorations[data-festival="VALENTINE"] .as-deco-topline{background:linear-gradient(90deg,#be123c,#fb7185,#fda4af,#be123c)}
+#as-seasonal-decorations[data-festival="JANMASHTAMI"] .as-deco-topline{background:linear-gradient(90deg,#1d4ed8,#7c3aed,#eab308,#16a34a)}
+#as-seasonal-decorations[data-festival="DIWALI"] .as-deco-topline{background:linear-gradient(90deg,#9a3412,#f59e0b,#fde68a,#c2410c)}
+#as-seasonal-decorations[data-festival="HOLI"] .as-deco-topline{background:linear-gradient(90deg,#db2777,#f59e0b,#0ea5e9,#8b5cf6)}
+#as-seasonal-decorations[data-festival="EID"] .as-deco-topline{background:linear-gradient(90deg,#065f46,#d6b35b,#047857)}
+#as-seasonal-decorations[data-festival="CHRISTMAS"] .as-deco-topline{background:repeating-linear-gradient(90deg,#b91c3c 0 18px,#fff 18px 25px,#176b4b 25px 43px)}
+#as-seasonal-decorations[data-festival="NEW_YEAR"] .as-deco-topline{background:linear-gradient(90deg,#4338ca,#e4bf62,#0891b2,#db2777)}
+#as-seasonal-decorations[data-festival="NAVRATRI"] .as-deco-topline{background:linear-gradient(90deg,#7e22ce,#db2777,#f59e0b,#7e22ce)}
+#as-seasonal-decorations[data-festival="ONAM"] .as-deco-topline{background:linear-gradient(90deg,#a16207,#facc15,#fff7d6,#a16207)}
+#as-seasonal-decorations[data-festival="PONGAL"] .as-deco-topline{background:linear-gradient(90deg,#4d7c0f,#eab308,#f97316,#4d7c0f)}
+#as-seasonal-decorations[data-festival="RAKSHA_BANDHAN"] .as-deco-topline{background:linear-gradient(90deg,#9d174d,#f472b6,#d6a94c,#9d174d)}
+body.user-luxury-silver.seasonal-festival[data-festival-style="2"] .panel,
+body.user-luxury-silver.seasonal-festival[data-festival-style="2"] .card{border-radius:12px!important}
+body.user-luxury-silver.seasonal-festival[data-festival-style="3"] .panel,
+body.user-luxury-silver.seasonal-festival[data-festival-style="3"] .card{border-radius:24px!important}
+body.user-luxury-silver.seasonal-festival[data-festival-style="4"] .panel,
+body.user-luxury-silver.seasonal-festival[data-festival-style="4"] .card{box-shadow:0 8px 22px color-mix(in srgb,var(--user-festival-accent) 8%,#26384c10)!important}
+body.user-luxury-silver.seasonal-festival[data-festival-style="5"] .panel,
+body.user-luxury-silver.seasonal-festival[data-festival-style="5"] .card{border-width:2px!important}
+body.user-luxury-silver.seasonal-festival[data-festival-style="6"] .navlink.active{outline:1px solid color-mix(in srgb,var(--user-festival-accent) 35%,transparent)!important}
+body.user-luxury-silver.seasonal-festival[data-festival-style="7"] .panel,
+body.user-luxury-silver.seasonal-festival[data-festival-style="7"] .card{box-shadow:0 12px 28px color-mix(in srgb,var(--user-festival-accent) 11%,#26384c0d)!important}
+body.user-luxury-silver.seasonal-festival[data-festival-style="8"] .panel,
+body.user-luxury-silver.seasonal-festival[data-festival-style="8"] .card{border-style:double!important}
+body.user-luxury-silver.seasonal-festival[data-festival-style="9"] .navlink.active{border-radius:4px 12px 12px 4px!important}
+body.user-luxury-silver.seasonal-festival[data-festival-style="10"] .panel,
+body.user-luxury-silver.seasonal-festival[data-festival-style="10"] .card{border-color:var(--user-festival-accent)!important}
