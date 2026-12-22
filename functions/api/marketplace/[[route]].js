@@ -7,12 +7,12 @@ const statuses=new Set(["OPEN","PAUSED","CLOSED"]);
 function campaignPolicyViolation(title,description,requirements,deliverables){
  const brief=[title,description,requirements,...(Array.isArray(deliverables)?deliverables:[])].join(" ").toLowerCase();
  const prohibited=[
-  /\b(?:buy|purchase|pay(?:ment)? for|guarantee(?:d)?)\s+(?:real\s+)?(?:\d+\s+)?(?:likes?|views?|followers?|subscribers?|comments?|watch\s*time)\b/i,
-  /\b(?:minimum|at least)\s+\d+\s+(?:likes?|views?|followers?|subscribers?|comments?)\b/i,
+  /\b(?:buy|purchase|pay(?:ment)? for|guarantee(?:d)?)\s+(?:real\s+)?(?:\d[\d,]*(?:\.\d+)?\s+)?(?:likes?|views?|followers?|subscribers?|comments?|watch\s*time)\b/i,
+  /\b(?:minimum|at least)\s+\d[\d,]*\s+(?:likes?|views?|followers?|subscribers?|comments?)\b/i,
   /\b(?:follow|like|subscribe|comment)\s*[-/]\s*for\s*[-/]\s*(?:follow|like|subscribe|comment)\b/i,
   /\b(?:follow[- ]for[- ]follow|like[- ]for[- ]like|sub(?:scribe)?[- ]for[- ]sub(?:scribe)?|comment[- ]for[- ]comment)\b/i,
-  /\b(?:must|required to|should|please|kindly)\s+(?:like|subscribe|comment|follow\s+(?:the\s+)?(?:brand|account|profile|channel|page))\b/i,
-  /\b(?:like|follow|subscribe to|comment on)\s+(?:our|the)\s+(?:brand|account|profile|channel|page|post)\b/i,
+  /\b(?:must|required to|should|please|kindly)\s+(?:like|subscribe|comment)\b/i,
+  /\b(?:like|follow|subscribe to|comment on)\s+(?:our|the)\s+(?:account|profile|channel|page|post|brand\s+(?:account|profile|page))\b/i,
   /\b(?:fake|bought|bot)\s+(?:reviews?|followers?|subscribers?|views?|likes?)\b/i,
   /\b5[- ]star\s+(?:review|rating)\b/i
  ];
