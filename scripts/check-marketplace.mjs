@@ -131,4 +131,5 @@ for(const [source,token,label] of [
  [socialAuth,"plan.platform_limit===0||platform_used<plan.platform_limit","zero per-platform cap must mean unlimited"]
 ])if(!source.includes(token))throw new Error("Plan configuration enforcement regression: "+label);
 if(!primaryAdminPage.includes("0 = no numeric cap"))throw new Error("Primary Owner plan form must explain zero as no numeric cap.");
+if(!sharedApi.includes('FREE:{campaigns:5,creator_slots:2,applications_monthly:2,coin_multiplier:1,tasks:2,connected_social_accounts:2}')||!api.includes('FREE:{campaigns:5,creator_slots:2,applications_monthly:2}'))throw new Error("Free plan must use the documented five-campaign default.");
 console.log("Marketplace checks passed: API syntax, page modules, Firebase identity gate, creator application/submission workflow, owner moderation, navigation and separated social verification policy.");
