@@ -91,7 +91,7 @@ assert.ok(admin.includes('api("primary-admin/manual-coins"'),"Owner coin UI must
 assert.ok(admin.includes('api("primary-admin/payment-settings"'),"Owner payment UI must call the payment settings route");
 assert.match(admin,/new AbortController\(\),timer=setTimeout\(\(\)=>controller\.abort\(\),25000\)/,"Primary Owner API requests must time out instead of leaving sections stuck indefinitely");
 assert.match(admin,/error\.status=r\.status;error\.code=d\.code/,"Primary Owner API errors must preserve HTTP status and backend error codes");
-assert.match(admin,/Plan choices loaded\. Select a User account/,"Plan loader must expose a successful loaded state");
+assert.match(admin,/Plan choices and User accounts loaded\. Select a User account/,"Plan loader must expose a successful loaded state");
 assert.match(admin,/Could not load plan choices:/,"Plan loader must expose API failures instead of remaining stuck");
 assert.match(admin,/Saved and reloaded from the database for User ID/,"Per-user plan save must confirm persisted values were fetched back");
 assert.match(admin,/Payment receiving details saved and verified from the database/,"Payment save must verify the saved settings by reading them back");
