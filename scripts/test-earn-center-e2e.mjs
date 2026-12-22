@@ -81,7 +81,7 @@ try{
  ok(r.status===403&&r.data.error==="FREE_TIER_LIMIT_REACHED"&&r.data.limit==="premium_feature","Free plan rejects Premium-only work categories");
  r=await call(accounts.freeTester,"campaigns","POST",{brand_name:"Free Test",title:"Free tier featured attempt",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback and clear recommendations.",reward_coins:1,slots:1,boost_to_top:true});
  ok(r.status===403&&r.data.error==="FREE_TIER_LIMIT_REACHED"&&r.data.limit==="premium_feature","Free plan rejects featured placement requests");
- r=await call(accounts.freeTester,"campaigns","POST",{brand_name:"Free Test",title:"Free plan first task",category:"CONTENT_AUDIT",platform:"YouTube",brief:"Please provide a genuine detailed review with useful written feedback and clear recommendations.",reward_coins:1,slots:3});
+ r=await call(accounts.freeTester,"campaigns","POST",{brand_name:"Free Test",title:"Free plan first task",category:"CONTENT_AUDIT",platform:"YouTube",target_url:"https://example.com/free-video",brief:"Please provide a genuine detailed review with useful written feedback and clear recommendations.",reward_coins:1,slots:3});
  ok(r.status===201&&r.data.budget_held===3,"Free plan can publish one basic task with up to three creator slots");
  const freeCampaignId=r.data.campaign_id;
  r=await call(accounts.freeTester,"plan");
@@ -97,7 +97,7 @@ try{
  ok(r.status===200&&r.data.active_tasks===0,"Cancelling a Free campaign releases the active-task allowance");
  await call(accounts.premiumTester,"mine");
  db.sqlite.prepare("UPDATE coin_wallets SET balance=1000 WHERE user_id='premiumTester'").run();
- r=await call(accounts.premiumTester,"campaigns","POST",{brand_name:"Premium Test",title:"Premium featured thumbnail test",category:"THUMBNAIL_FEEDBACK",platform:"YouTube",brief:"Please run a genuine A/B thumbnail and title test and submit a detailed comparison with recommendations.",reward_coins:1,slots:100,boost_to_top:true});
+ r=await call(accounts.premiumTester,"campaigns","POST",{brand_name:"Premium Test",title:"Premium featured thumbnail test",category:"THUMBNAIL_FEEDBACK",platform:"YouTube",target_url:"https://example.com/premium-video",brief:"Please run a genuine A/B thumbnail and title test and submit a detailed comparison with recommendations.",reward_coins:1,slots:100,boost_to_top:true});
  ok(r.status===201&&r.data.budget_held===100,"Premium plan can publish a Pro category with 100 slots and featured placement");
  ok(db.sqlite.prepare("SELECT boost_to_top FROM earn_campaigns WHERE id=?").get(r.data.campaign_id).boost_to_top===1,"Premium featured placement is persisted in D1");
  r=await call(accounts.premiumTester,"plan");
