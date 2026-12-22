@@ -126,3 +126,6 @@ body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] button
  #as-live-character-stage{transition:none!important}
  #as-live-character-stage .as-character-scene-fallback *{animation:none!important}
 }
+
+.as-character-scene .as-scene-proposal{transform-box:fill-box;transform-origin:center;animation:as-proposal-bounce 1.8s ease-in-out infinite}
+@keyframes as-proposal-bounce{0%,24%,100%{opacity:1;translate:0 0}38%,62%{opacity:.25;translate:0 -5px}75%{opacity:1;translate:0 0}}
