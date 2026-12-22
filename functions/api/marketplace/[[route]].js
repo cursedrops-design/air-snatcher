@@ -109,9 +109,9 @@ export async function onRequest({request,env}){
      const probe={probe:"AIR-SNATCHER-PAYOUT-KEY-CHECK",created_at:new Date().toISOString()};
      const encrypted=await encryptPayout(env,probe),restored=await decryptPayout(env,{payout_iv:encrypted.iv,payout_ciphertext:encrypted.ciphertext});
      if(JSON.stringify(restored)!==JSON.stringify(probe))throw new Error("Encryption round-trip check failed.");
-     return json({database:"READY",schema:"READY",payout_encryption:"READY",algorithm:"AES-256-GCM",minimum_followers:2000,payment_sla_hours:48});
+     return json({database:"READY",schema:"READY",payout_encryption:"READY",algorithm:"AES-256-GCM",minimum_followers:500,premium_minimum_followers:10000,payment_sla_hours:48});
     }catch(error){
-     return json({database:"READY",schema:"READY",payout_encryption:"NOT_READY",reason:/not configured/i.test(error.message)?"PAYOUT_ENCRYPTION_KEY is missing.":/invalid|decode|32 bytes/i.test(error.message)?"PAYOUT_ENCRYPTION_KEY must be valid Base64 for exactly 32 random bytes.":"Payout encryption self-test failed.",minimum_followers:2000,payment_sla_hours:48});
+     return json({database:"READY",schema:"READY",payout_encryption:"NOT_READY",reason:/not configured/i.test(error.message)?"PAYOUT_ENCRYPTION_KEY is missing.":/invalid|decode|32 bytes/i.test(error.message)?"PAYOUT_ENCRYPTION_KEY must be valid Base64 for exactly 32 random bytes.":"Payout encryption self-test failed.",minimum_followers:500,payment_sla_hours:48});
     }
    }
    if(route==="admin/reward-rules"&&request.method==="GET"){
