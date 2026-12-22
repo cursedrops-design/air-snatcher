@@ -19,7 +19,7 @@ assert.match(dashboardSource,/as-rail-flyout-layout-fix/,"Dashboard must include
 assert.match(workspaceSource,/as-rail-menu-open/,"Workspace navigation must reserve layout space while desktop flyout is open");
 assert.match(workspaceSource,/closeAllWorkspaceMenus\(\);const target=new URL\(href/,"Selecting a flyout link must close the menu");
 assert.match(decorationSource,/function characterScene\(family\)/,"Festival character scene renderer must exist");
-for(const family of ["KITE_FESTIVAL","GANESH","VALENTINE","JANMASHTAMI"])assert.ok(decorationSource.includes(family),"Missing animated character scene for "+family);
+for(const family of ["CHRISTMAS","KITE_FESTIVAL","HOLI","DIWALI","EID","NEW_YEAR","NAVRATRI","GANESH","ONAM","PONGAL","RAKSHA_BANDHAN","VALENTINE","JANMASHTAMI"])assert.ok(decorationSource.includes(family),"Missing animated character scene for "+family);
 assert.match(decorationCss,/as-character-scene/,"Character scene strip must have responsive layout styles");
 assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Character animations must respect reduced-motion preference");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
