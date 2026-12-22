@@ -3,12 +3,6 @@
 #as-seasonal-decorations *{pointer-events:none!important}
 .as-deco-topline{position:absolute;left:0;right:0;top:0;height:4px;background:linear-gradient(90deg,var(--user-festival-accent),var(--user-festival-accent-2),#d8b56a,var(--user-festival-accent));opacity:.8;box-shadow:0 1px 8px var(--user-festival-glow)}
 .as-deco-particle-zone{display:none!important}
-.as-deco-snowflake{position:absolute;top:-18px;width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 8px #8fcde8;opacity:.8;animation:as-snowfall var(--deco-speed) linear infinite}
-.as-deco-confetti{position:absolute;top:-20px;width:7px;height:12px;border-radius:2px;background:var(--user-festival-accent-2);opacity:.8;animation:as-confetti-fall 5s linear infinite;transform:rotate(25deg)}
-.as-deco-powder{display:none!important}
-.as-deco-powder i{position:absolute;width:60px;height:60px;border-radius:50%;background:hsl(var(--powder-hue),85%,55%);filter:blur(13px)}
-.as-deco-hanging{display:none!important}
-.as-deco-hanging svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 5px 9px #c58a2b55)}
 .as-festival-header{position:relative!important;isolation:isolate;overflow:visible!important;border-top:3px solid color-mix(in srgb,var(--user-festival-accent) 60%,#fff)!important}
 .as-festival-corner{position:absolute;z-index:3;width:68px;height:68px;opacity:.72;pointer-events:none!important}
 .as-festival-corner svg{width:100%;height:100%;display:block}
@@ -43,11 +37,11 @@ body.user-luxury-silver.seasonal-festival .workspace-nav-shell{border-right-colo
 #as-seasonal-decorations[data-style="8"] .as-deco-extra{width:58px;height:58px;opacity:.24}
 #as-seasonal-decorations[data-style="9"] .as-festival-corner{opacity:.9;filter:drop-shadow(0 3px 5px var(--user-festival-glow))}
 #as-seasonal-decorations[data-style="10"] .as-deco-topline{height:7px;background:linear-gradient(90deg,var(--user-festival-accent),#fff,var(--user-festival-accent-2),#fff,var(--user-festival-accent))}
-@keyframes as-snowfall{0%{transform:translate3d(0,-10px,0);opacity:0}10%{opacity:.9}100%{transform:translate3d(var(--drift,12px),210px,0);opacity:0}}
-@keyframes as-confetti-fall{0%{transform:translate3d(0,-12px,0) rotate(0);opacity:0}12%{opacity:.9}100%{transform:translate3d(var(--drift,14px),210px,0) rotate(300deg);opacity:0}}
-@keyframes as-sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}
-@media(prefers-reduced-motion:reduce){.as-deco-snowflake,.as-deco-confetti,.as-deco-hanging{animation:none!important}.as-deco-snowflake,.as-deco-confetti{opacity:.45}}
-@media(max-width:640px){.as-festival-corner{width:48px;height:48px}.as-deco-hanging{width:34px;height:60px}.as-deco-particle-zone{height:140px}}
+10%{opacity:.9}100%{transform:translate3d(var(--drift,12px),210px,0);opacity:0}}
+12%{opacity:.9}100%{transform:translate3d(var(--drift,14px),210px,0) rotate(300deg);opacity:0}}
+50%{transform:rotate(5deg)}}
+.as-deco-snowflake,.as-deco-confetti{opacity:.45}}
+.as-deco-hanging{width:34px;height:60px}.as-deco-particle-zone{height:140px}}
 
 
 /* Final base lock: festival ornaments decorate, but do not replace the existing Luxury Silver surfaces. */
@@ -69,7 +63,6 @@ body.user-luxury-silver.seasonal-festival .primary,body.user-luxury-silver.seaso
 body.user-luxury-silver.seasonal-festival[data-festival-name="christmas"] main>header,
 body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] main>header{border-bottom:2px solid #176b43!important;outline:1px solid #c51f3a33;outline-offset:2px}
 .as-festival-header{position:relative!important;isolation:isolate}
-.as-festival-header:after{content:"";position:absolute;left:14px;right:14px;bottom:-3px;height:3px;border-radius:9px;background:linear-gradient(90deg,#176b43 0 35%,#fff 35% 38%,#c51f3a 38% 72%,#fff 72% 75%,#176b43 75%);opacity:.9;pointer-events:none}
 .as-seasonal-greeting{position:absolute;right:14px;top:12px;z-index:53;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border:1px solid #d8b5a0;border-radius:999px;background:linear-gradient(110deg,#fff8f0,#e8f4eb);color:#17623f;font-size:11px;font-weight:900;letter-spacing:.02em;box-shadow:0 4px 13px #122b1d20;pointer-events:none}
 .as-festival-logo-wrap{position:relative!important;overflow:visible!important}
 .as-santa-hat{position:absolute;z-index:55;left:22px;top:-13px;width:47px;height:37px;display:block;filter:drop-shadow(0 2px 3px #1115);pointer-events:none!important}
@@ -81,19 +74,12 @@ body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] button
 body.user-luxury-silver.seasonal-festival[data-festival-name="christmas"] button[type="submit"],
 body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] button[type="submit"]{border-color:#176b43!important;box-shadow:0 0 0 1px #c51f3a66,0 7px 18px #163b2b22!important}
 @media(max-width:640px){#as-seasonal-decorations .as-deco-garland{height:54px}.as-seasonal-greeting{right:8px;top:8px;font-size:9px;padding:5px 8px}.as-santa-hat{left:19px;top:-10px;width:39px;height:31px}}
-@media(prefers-reduced-motion:reduce){#as-seasonal-decorations .as-deco-snowflake{animation:none!important;opacity:.5}}
+}
 
 
 /* Festival themes are page chrome only: no full-screen particles, hanging props or content overlays. */
 #as-seasonal-decorations{height:5px!important;overflow:hidden!important;z-index:20!important}
 #as-seasonal-decorations .as-deco-topline{height:5px!important;box-shadow:none!important}
-#as-seasonal-decorations .as-deco-particle-zone,
-#as-seasonal-decorations .as-deco-hanging,
-#as-seasonal-decorations .as-deco-extra,
-#as-seasonal-decorations .as-deco-powder,
-#as-seasonal-decorations .as-deco-garland,
-#as-seasonal-decorations .as-seasonal-greeting,
-.as-festival-corner,.as-santa-hat{display:none!important}
 body.user-luxury-silver.seasonal-festival .panel,
 body.user-luxury-silver.seasonal-festival .card,
 body.user-luxury-silver.seasonal-festival .glass,
