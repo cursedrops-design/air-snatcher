@@ -28,6 +28,11 @@ assert.match(decorationSource,/gopi\(/,"Janmashtami scene must include Gopis cha
 assert.match(decorationSource,/as-page-end-sentinel/,"Bottom animation must include a page-end fade sentinel");
 assert.match(decorationCss,/position:fixed!important;left:0!important;bottom:0!important/,"Live animation must stay fixed at the bottom");
 assert.match(decorationCss,/pointer-events:none!important/,"Live animation must not intercept dashboard clicks");
+assert.match(decorationCss,/width:100vw!important;height:120px!important/,"Live character stage must span the full viewport bottom strip");
+assert.match(decorationCss,/@keyframes as-parade-travel/,"Characters must travel continuously across the screen");
+assert.match(decorationCss,/@keyframes as-leg-pump/,"Character legs must animate");
+assert.match(decorationCss,/@keyframes as-arm-pump/,"Character arms must animate");
+assert.match(decorationSource,/for\(let i=0;i<8;i\+\+\)/,"Scene track must contain duplicated loops for seamless travel");
 assert.match(decorationCss,/\.is-page-end/,"Live animation must fade out at the page end");
 assert.match(workspaceSource,/Dashboard & Rewards/,"User workspace must retain the Dashboard & Rewards navigation group");
 assert.match(workspaceSource,/dashboardGroup\?\.querySelectorAll/,"Dashboard & Rewards must be highlighted on the dashboard route");
@@ -36,7 +41,7 @@ assert.match(decorationCss,/as-character-scene/,"Character scene strip must have
 assert.match(decorationCss,/prefers-reduced-motion:reduce/,"Character animations must respect reduced-motion preference");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
  const html=readFileSync(page,"utf8");
- const cssVersion=page==="dashboard.html"?6:4,jsVersion=page==="dashboard.html"?7:5;
+ const cssVersion=page==="dashboard.html"?7:4,jsVersion=page==="dashboard.html"?8:5;
  assert.match(html,new RegExp("seasonal-decorations[.]css[?]v="+cssVersion),"Missing seasonal CSS on "+page);
  assert.match(html,new RegExp("seasonal-decorations[.]js[?]v="+jsVersion),"Missing seasonal decoration injector on "+page);
 }
