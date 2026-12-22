@@ -24,7 +24,7 @@ const api=read("functions/api/marketplace/[[route]].js");
 const marketplacePage=read("marketplace.html");
 const ownerPage=read("marketplace-admin.html");
 const policyStart=api.indexOf("function campaignPolicyViolation");
-const policyEnd=api.indexOf("\\nlet marketplaceSchemaReady",policyStart);
+const policyEnd=api.indexOf("\nlet marketplaceSchemaReady",policyStart);
 if(policyStart<0||policyEnd<0)throw new Error("Campaign policy filter is missing.");
 const policyCheck=vm.runInNewContext("("+api.slice(policyStart,policyEnd)+")");
 for(const sample of ["Buy 1,000 views for this post","Minimum 10,000 subscribers","Follow-for-follow campaign","Please like our page","Must subscribe to the channel","Require a 5-star review"])if(!policyCheck(sample,"","",[]))throw new Error("Prohibited campaign request was not blocked: "+sample);
