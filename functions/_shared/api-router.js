@@ -764,6 +764,14 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     await db.prepare("CREATE TABLE IF NOT EXISTS primary_admin_request_reads (user_id TEXT NOT NULL,request_type TEXT NOT NULL,request_id TEXT NOT NULL,read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,request_type,request_id))").run();
     if(request.method==="POST"){
      let body={};try{body=await request.json()}catch{return json({error:"Invalid request body."},400)}
+     if(body.all===true){
+      if(!Array.isArray(body.items)||body.items.length>400)return json({error:"Send the visible notification IDs to mark as read."},400);
+      const allowedTypes=["ACCOUNT_CLOSURE","SUPPORT_TICKET","VIP_MEMBERSHIP","MEMBERSHIP_ENQUIRY","CREATOR_VERIFICATION","AUDIENCE_VERIFICATION","CREATOR_FEEDBACK","EARN_PROOF"];
+      const statements=[];
+      for(const item of body.items){const id=String(item?.id||"").trim(),type=String(item?.type||"").trim().toUpperCase();if(!id||id.length>128||!allowedTypes.includes(type))return json({error:"A notification ID or type is invalid."},400);statements.push(db.prepare("INSERT INTO primary_admin_request_reads (user_id,request_type,request_id) VALUES (?,?,?) ON CONFLICT(user_id,request_type,request_id) DO UPDATE SET read_at=CURRENT_TIMESTAMP").bind(user.id,type,id));}
+      if(statements.length)await db.batch(statements);
+      return json({success:true,marked_read:statements.length});
+     }
      const id=String(body.id||"").trim(),type=String(body.type||"").trim().toUpperCase();
      if(!id||id.length>128||!["ACCOUNT_CLOSURE","SUPPORT_TICKET","VIP_MEMBERSHIP","MEMBERSHIP_ENQUIRY","CREATOR_VERIFICATION","AUDIENCE_VERIFICATION","CREATOR_FEEDBACK","EARN_PROOF"].includes(type))return json({error:"Choose a valid request notification."},400);
      await db.prepare("INSERT INTO primary_admin_request_reads (user_id,request_type,request_id) VALUES (?,?,?) ON CONFLICT(user_id,request_type,request_id) DO UPDATE SET read_at=CURRENT_TIMESTAMP").bind(user.id,type,id).run();
@@ -1263,7 +1271,7 @@ if(route==="primary-admin/support-tickets"){
      const paid=await db.prepare("SELECT p.id FROM membership_payments p JOIN membership_enquiries e ON e.id=p.enquiry_id WHERE p.user_id=? AND p.plan_key=? AND p.status='VERIFIED' AND e.status='APPROVED' ORDER BY p.verified_at DESC LIMIT 1").bind(userId,planKey).first();
      if(!paid)return json({error:"A verified payment linked to an approved membership enquiry is required before activating a paid plan. Choose Complimentary grant only for an authorized owner-awarded VIP."},409);
     }
-    const plan=await db.prepare("SELECT active FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
+    const plan=await db.prepare("SELECT active,display_name FROM plan_catalog WHERE plan_key=?").bind(planKey).first();
     if(!plan||!plan.active)return json({error:"This plan is inactive. Activate it in Plan limits first."},409);
     let expiresAt=null;
     if(expiresRaw!==undefined&&expiresRaw!==null&&String(expiresRaw)!==""){
@@ -1279,11 +1287,17 @@ if(route==="primary-admin/support-tickets"){
     const entitlementUpdate=await db.prepare("UPDATE user_entitlements SET plan_key=?,status=?,starts_at=CURRENT_TIMESTAMP,expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?").bind(planKey,status,expiresAt,userId).run();
     if(!(entitlementUpdate.meta?.changes>0))await db.prepare("INSERT INTO user_entitlements (user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP)").bind(userId,planKey,status,expiresAt).run();
     const auditDetails={plan_key:planKey,status,expires_at:expiresAt,grant_type:grantType,reason:grantType==="COMPLIMENTARY"?grantReason:null};
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+    const announcementId=crypto.randomUUID(),planLabel=plan.display_name||planKey.replaceAll("_"," ");
+    const userMessage=status==="ACTIVE"?(planKey==="FREE"?"Your account is now on the Free plan.":"Your "+planLabel+" plan is now active."):"Your "+planLabel+" plan assignment status is "+status.toLowerCase()+".";
     await db.batch([
+      db.prepare("INSERT INTO platform_announcements (id,title,message,category,created_by,recipient_count) VALUES (?,?,?,?,?,1)").bind(announcementId,"VIP plan updated",userMessage,"MEMBERSHIP",user.id),
+      db.prepare("INSERT INTO platform_notifications (id,user_id,announcement_id,title,message,category) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),userId,announcementId,"VIP plan updated",userMessage,"MEMBERSHIP"),
       db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,grantType==="COMPLIMENTARY"?"COMPLIMENTARY_VIP_GRANTED":"USER_PLAN_ASSIGNED","USER_ACCOUNT",userId,JSON.stringify(auditDetails)),
       db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),userId,"MEMBERSHIP_ENTITLEMENT_UPDATED","USER_ACCOUNT",userId,JSON.stringify(auditDetails))
      ]);
-    return json({success:true,grant_type:grantType,plan_key:planKey,status,expires_at:expiresAt});
+    return json({success:true,grant_type:grantType,plan_key:planKey,status,expires_at:expiresAt,notification_created:true});
    }
    if(route==="primary-admin/user-plan-limits"&&(request.method==="GET"||request.method==="PUT")){
     await ensureVipMembershipSchema(db);
