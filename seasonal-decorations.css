@@ -198,3 +198,59 @@ body.user-luxury-silver.seasonal-festival[data-festival-name="CHRISTMAS"] button
  #as-live-character-stage .as-live-scene-item *,
  #as-live-character-stage .as-theme-lottie{animation:none!important;transition:none!important}
 }
+
+/* Festival-specific choreography: each scene has its own action language. */
+#as-live-character-stage .as-kite-flight{transform-box:fill-box;transform-origin:center;animation:as-kite-drift 2.1s ease-in-out infinite}
+#as-live-character-stage .kite-two{animation-delay:-.8s;animation-duration:1.7s}
+#as-live-character-stage .kite-three{animation-delay:-1.3s;animation-duration:2.5s}
+#as-live-character-stage .as-kite-tail{transform-box:fill-box;transform-origin:top center;animation:as-kite-tail-flutter .45s ease-in-out infinite alternate}
+#as-live-character-stage .kite-chaser .as-kid-arm-right{animation:as-kite-grab .52s ease-in-out infinite alternate;transform-origin:50% 0}
+#as-live-character-stage .kite-chaser.runner-b .as-kid-arm-left{animation:as-kite-grab .6s ease-in-out infinite alternate-reverse}
+#as-live-character-stage .as-scene-ganesh{animation:as-ganesh-step .46s ease-in-out infinite alternate}
+#as-live-character-stage .as-ganesh-arm{transform-box:fill-box;transform-origin:50% 10%;animation:as-ganesh-blessing .55s ease-in-out infinite alternate}
+#as-live-character-stage .ganesh-arm-right{animation-delay:-.27s}
+#as-live-character-stage .as-ganesh-leg{transform-box:fill-box;transform-origin:50% 0;animation:as-ganesh-footwork .34s ease-in-out infinite alternate}
+#as-live-character-stage .ganesh-leg-right{animation-delay:-.17s}
+#as-live-character-stage .as-valentine-boy{animation:as-boy-sprint .42s ease-in-out infinite}
+#as-live-character-stage .as-valentine-girl{animation:as-girl-pursuit .38s ease-in-out infinite}
+#as-live-character-stage .as-valentine-leg{transform-box:fill-box;transform-origin:50% 0;animation:as-valentine-stride .22s ease-in-out infinite alternate}
+#as-live-character-stage .valentine-leg-right{animation-delay:-.11s}
+#as-live-character-stage .as-valentine-arm{transform-box:fill-box;transform-origin:50% 10%;animation:as-valentine-pump .24s ease-in-out infinite alternate}
+#as-live-character-stage .valentine-girl-arm-left{animation-name:as-angry-point}
+#as-live-character-stage .valentine-boy-arm-right{animation-name:as-flower-carry}
+#as-live-character-stage .as-valentine-flower{transform-box:fill-box;transform-origin:bottom center;animation:as-flower-bob .3s ease-in-out infinite alternate}
+#as-live-character-stage .as-valentine-heart{transform-box:fill-box;transform-origin:center;animation:as-heart-pop .9s ease-in-out infinite}
+#as-live-character-stage .as-scene-krishna{animation:as-krishna-dance-run .34s ease-in-out infinite alternate}
+#as-live-character-stage .as-krishna-arm{transform-box:fill-box;transform-origin:50% 10%;animation:as-krishna-arm-swing .24s ease-in-out infinite alternate}
+#as-live-character-stage .krishna-arm-right{animation-delay:-.12s}
+#as-live-character-stage .as-krishna-leg{transform-box:fill-box;transform-origin:50% 0;animation:as-krishna-leg-run .22s ease-in-out infinite alternate}
+#as-live-character-stage .krishna-leg-right{animation-delay:-.11s}
+#as-live-character-stage .as-scene-matki{transform-box:fill-box;transform-origin:top center;animation:as-matki-swing .34s ease-in-out infinite alternate}
+#as-live-character-stage .friend-matki{animation-duration:.29s;animation-delay:-.14s}
+#as-live-character-stage .as-friend-matki-carrier{animation:as-carrier-bounce .34s ease-in-out infinite alternate}
+@keyframes as-kite-drift{0%,100%{translate:-3px 2px;rotate:-10deg}50%{translate:8px -9px;rotate:12deg}}
+@keyframes as-kite-tail-flutter{from{rotate:-13deg}to{rotate:13deg}}
+@keyframes as-kite-grab{from{transform:rotate(-18deg)}to{transform:rotate(42deg)}}
+@keyframes as-ganesh-step{from{translate:0 1px;rotate:-3deg}to{translate:0 -8px;rotate:4deg}}
+@keyframes as-ganesh-blessing{from{transform:rotate(-24deg)}to{transform:rotate(28deg)}}
+@keyframes as-ganesh-footwork{from{transform:rotate(-28deg)}to{transform:rotate(28deg)}}
+@keyframes as-boy-sprint{0%,100%{translate:0 0;rotate:-2deg}50%{translate:8px -7px;rotate:3deg}}
+@keyframes as-girl-pursuit{0%,100%{translate:0 0;rotate:2deg}50%{translate:14px -6px;rotate:-4deg}}
+@keyframes as-valentine-stride{from{transform:rotate(-38deg)}to{transform:rotate(38deg)}}
+@keyframes as-valentine-pump{from{transform:rotate(-35deg)}to{transform:rotate(35deg)}}
+@keyframes as-angry-point{from{transform:rotate(-18deg)}to{transform:rotate(34deg)}}
+@keyframes as-flower-carry{from{transform:rotate(-16deg)}to{transform:rotate(20deg)}}
+@keyframes as-flower-bob{from{rotate:-12deg}to{rotate:14deg}}
+@keyframes as-heart-pop{0%,100%{scale:1}50%{scale:1.16}}
+@keyframes as-krishna-dance-run{from{translate:-2px 1px;rotate:-3deg}to{translate:5px -7px;rotate:4deg}}
+@keyframes as-krishna-arm-swing{from{transform:rotate(-36deg)}to{transform:rotate(34deg)}}
+@keyframes as-krishna-leg-run{from{transform:rotate(-38deg)}to{transform:rotate(38deg)}}
+@keyframes as-carrier-bounce{from{translate:0 0}to{translate:0 -6px}}
+@media(prefers-reduced-motion:reduce){
+ #as-live-character-stage .as-kite-flight,#as-live-character-stage .as-kite-tail,
+ #as-live-character-stage .as-ganesh-arm,#as-live-character-stage .as-ganesh-leg,
+ #as-live-character-stage .as-valentine-leg,#as-live-character-stage .as-valentine-arm,
+ #as-live-character-stage .as-valentine-flower,#as-live-character-stage .as-valentine-heart,
+ #as-live-character-stage .as-krishna-arm,#as-live-character-stage .as-krishna-leg,
+ #as-live-character-stage .as-scene-matki{animation:none!important}
+}
