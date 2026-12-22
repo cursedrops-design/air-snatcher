@@ -66,6 +66,7 @@ async function checkConnectedAccountSlot(db,userId,profileUrl,platform,existing=
  if(!key)return {...plan,allowed:false};
  const usage=await db.prepare("SELECT COUNT(*) AS total FROM (SELECT id AS account_id FROM social_accounts WHERE user_id=? AND lower(COALESCE(NULLIF(platform,''),provider))=? UNION SELECT id AS account_id FROM reward_social_accounts WHERE user_id=? AND lower(platform)=? AND status='VERIFIED' UNION SELECT id AS account_id FROM social_bio_verifications WHERE user_id=? AND lower(platform)=? AND status IN ('STARTED','PENDING','VERIFIED'))").bind(userId,key,userId,key,userId,key).first();
  const platform_used=Number(usage?.total||0);
+ if(plan.limit>0&&plan.used>=plan.limit)return {...plan,platform_used,allowed:false,limit_type:"total"};
  return {...plan,platform_used,allowed:plan.platform_limit===0||platform_used<plan.platform_limit};
 }
 async function identity(request,env){
