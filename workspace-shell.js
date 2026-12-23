@@ -111,7 +111,7 @@ async function refreshNotifications(force=false){
  if(owner&&Date.now()<ownerInboxRetryAt&&!force){list.textContent="Owner request inbox is retrying shortly after a temporary API error.";return}
  if(!user){list.textContent="Sign in to view notifications.";return}
  notificationRefreshBusy=true;
- list.textContent="Loading notifications…";
+ if(!panel.hidden)list.textContent="Loading notifications…";
  try{
   let rows=[],unread=0;
   if(owner){
