@@ -401,8 +401,8 @@ export async function onRequest({request,env}){
    if(status==="APPROVED"){
     const details=await db.prepare("SELECT a.creator_id,c.owner_id,c.compensation_type,c.compensation_amount,c.currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(row.application_id).first();
     if(String(details?.compensation_type||"").toUpperCase()==="PAID"){
-     const pid=id();await db.prepare("INSERT OR IGNORE INTO marketplace_payment_records(id,application_id,brand_id,creator_id,amount,currency,status,approved_at,due_at) VALUES(?,?,?,?,?,?,'AWAITING_PAYMENT',datetime('now'),datetime('now','+48 hours'))").bind(pid,row.application_id,details.owner_id,details.creator_id,Number(details.compensation_amount||0),details.currency||"USD").run();
-     const payment=await db.prepare("SELECT id FROM marketplace_payment_records WHERE application_id=?").bind(row.application_id).first();if(payment)await addPaymentEvent(db,payment.id,user.id,"PROOF_APPROVED",{submission_id:sid,due_hours:48});
+     const payment=await db.prepare("SELECT id,status FROM marketplace_payment_records WHERE application_id=?").bind(row.application_id).first();
+     if(payment){await addPaymentEvent(db,payment.id,user.id,"PROOF_APPROVED",{submission_id:sid});if(payment.status==="SETTLED")await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACCEPTED','SHORTLISTED')").bind(row.application_id).run();}
     }else{await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACCEPTED','SHORTLISTED')").bind(row.application_id).run();}
    }
    return json({submission:await db.prepare("SELECT * FROM marketplace_submissions WHERE id=?").bind(sid).first()});
@@ -462,7 +462,11 @@ export async function onRequest({request,env}){
    }
    if(action==="confirm"){
     if(row.creator_id!==user.id)return json({error:"Only creator can confirm receipt."},403);const changed=await db.prepare("UPDATE marketplace_payment_records SET status='SETTLED',creator_confirmed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PAID_MARKED'").bind(pid).run();if(!(changed.meta?.changes>0))return json({error:"Brand has not marked this payment paid."},409);
-    await addPaymentEvent(db,pid,user.id,"CREATOR_CONFIRMED_RECEIPT");await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.application_id).run();await notifyMarketplaceUser(db,row.brand_id,"Creator confirmed payment receipt","The creator confirmed that the direct campaign payment was received.");await refreshPaymentCompliance(db);return json({success:true,status:"SETTLED"});
+    await addPaymentEvent(db,pid,user.id,"CREATOR_CONFIRMED_RECEIPT");
+    const approvedProof=await db.prepare("SELECT 1 AS ok FROM marketplace_submissions WHERE application_id=? AND status='APPROVED' LIMIT 1").bind(row.application_id).first();
+    if(approvedProof)await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACCEPTED','SHORTLISTED')").bind(row.application_id).run();
+    await notifyMarketplaceUser(db,row.brand_id,"Creator confirmed payment receipt","The creator confirmed that the direct campaign payment was received.");
+    await refreshPaymentCompliance(db);return json({success:true,status:"SETTLED",work_approved:!!approvedProof});
    }
    if(action==="dispute"){
     if(![row.brand_id,row.creator_id].includes(user.id))return json({error:"Only campaign participants can dispute."},403);const reason=text(b.reason,1500);if(reason.length<10)return json({error:"Explain the dispute (at least 10 characters)."},400);
