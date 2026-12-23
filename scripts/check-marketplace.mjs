@@ -132,4 +132,16 @@ for(const [source,token,label] of [
 ])if(!source.includes(token))throw new Error("Plan configuration enforcement regression: "+label);
 if(!primaryAdminPage.includes("0 = no numeric cap"))throw new Error("Primary Owner plan form must explain zero as no numeric cap.");
 if(!sharedApi.includes('FREE:{campaigns:5,creator_slots:2,applications_monthly:2,coin_multiplier:1,tasks:2,connected_social_accounts:2}')||!api.includes('FREE:{campaigns:5,creator_slots:2,applications_monthly:2}'))throw new Error("Free plan must use the documented five-campaign default.");
+
+const payoutGetStart=api.indexOf("const payoutGet=route.match");
+const paymentGetStart=api.indexOf("const paymentGet=route.match",payoutGetStart);
+const payoutGetBlock=api.slice(payoutGetStart,paymentGetStart);
+if(!api.includes("APPLICATION_ACCEPTED_PAYMENT_CREATED")||!api.includes("AWAITING_CREATOR_DETAILS")||!api.includes("CREATOR_PAYOUT_DETAILS_SAVED"))throw new Error("Paid creator assignments must create a direct-payment record at acceptance and activate the 48-hour SLA only after payout details are saved.");
+if(!payoutGetBlock.includes("return json({configured:true,payout:await decryptPayout(env,row)})")||payoutGetBlock.includes("marketplace_submissions"))throw new Error("Accepted brands must receive encrypted creator payout details before proof approval.");
+if(!api.includes("agreed_amount")||!api.includes("verified_followers")||!api.includes("APPLICATION_ACCEPTED_PAYMENT_CREATED"))throw new Error("Brand creator selection must show verified audience and persist a per-creator agreed payment offer.");
+if(!api.includes("marketplace_chat_messages")||!api.includes("750000")||!api.includes("datetime('now','-30 days')")||!api.includes("purgeExpiredMarketplaceChats"))throw new Error("Brand–Creator chat must enforce small attachments and a 30-day deletion window.");
+if(!social.includes("DELETE FROM marketplace_chat_messages WHERE created_at<=datetime('now','-30 days')"))throw new Error("Scheduled cleanup must permanently delete expired marketplace chat messages and attachments.");
+if(!api.includes("notifyMarketplaceUser")||!api.includes("New campaign chat message")||!api.includes("Brand accepted your campaign application"))throw new Error("Marketplace must notify both parties about acceptance and new chat messages.");
+if(!page.includes("data-open-chat")||!page.includes("data-chat-file")||!page.includes('type:"file"')||!page.includes("payment_amount"))throw new Error("Brand and creator workspaces must expose private chat, file attachments and per-creator payment offers.");
+
 console.log("Marketplace checks passed: API syntax, page modules, Firebase identity gate, creator application/submission workflow, owner moderation, navigation and separated social verification policy.");
