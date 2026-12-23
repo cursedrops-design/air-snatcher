@@ -97,13 +97,14 @@ async function refreshPaymentCompliance(db){
 }
 const addPaymentEvent=(db,pid,actor,event,details={})=>db.prepare("INSERT INTO marketplace_payment_events(id,payment_id,actor_id,event_type,details_json) VALUES(?,?,?,?,?)").bind(id(),pid,actor,event,JSON.stringify(details)).run();
 async function purgeExpiredMarketplaceChats(db){await db.prepare("DELETE FROM marketplace_chat_messages WHERE created_at<=datetime('now','-30 days')").run();}
-async function notifyMarketplaceUser(db,userId,title,message,category="UPDATE"){
+async function notifyMarketplaceUser(db,userId,title,message,category="UPDATE",actionUrl=""){
  await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
- await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,action_url TEXT NOT NULL DEFAULT '',UNIQUE(user_id,announcement_id))").run();
+ try{await db.prepare("ALTER TABLE platform_notifications ADD COLUMN action_url TEXT NOT NULL DEFAULT ''").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
  const announcementId=id(),notificationId=id();
  await db.batch([
   db.prepare("INSERT INTO platform_announcements(id,title,message,category,created_by,recipient_count) VALUES(?,?,?,?,?,1)").bind(announcementId,title,message,category,"system:marketplace"),
-  db.prepare("INSERT INTO platform_notifications(id,user_id,announcement_id,title,message,category) VALUES(?,?,?,?,?,?)").bind(notificationId,userId,announcementId,title,message,category)
+  db.prepare("INSERT INTO platform_notifications(id,user_id,announcement_id,title,message,category,action_url) VALUES(?,?,?,?,?,?,?)").bind(notificationId,userId,announcementId,title,message,category,actionUrl)
  ]);
 }
 
@@ -376,11 +377,11 @@ export async function onRequest({request,env}){
      const payment=await db.prepare("SELECT id FROM marketplace_payment_records WHERE application_id=?").bind(aid).first();
      if(payment)await addPaymentEvent(db,payment.id,user.id,"APPLICATION_ACCEPTED_PAYMENT_CREATED",{payment_terms:"DIRECT_BRAND_TO_CREATOR",awaiting_creator_details:true});
     }
-    if(status==="ACCEPTED")await notifyMarketplaceUser(db,accepted.creator_id,"Brand accepted your campaign application","Your creator application was accepted. Open Marketplace → My applications to review the next steps for this campaign.");
+    if(status==="ACCEPTED")await notifyMarketplaceUser(db,accepted.creator_id,"Brand accepted your campaign application","Your creator application was accepted. Open the accepted campaign to add your payment details and continue.","UPDATE","/marketplace.html?tab=applications&application="+encodeURIComponent(aid)+"&open=payout#applications");
    }
    if(status==="DECLINED"){
     const declined=await db.prepare("SELECT creator_id FROM marketplace_applications WHERE id=?").bind(aid).first();
-    if(declined)await notifyMarketplaceUser(db,declined.creator_id,"Brand declined your campaign application",text(b.note,1000)||"The brand did not select your application for this campaign.");
+    if(declined)await notifyMarketplaceUser(db,declined.creator_id,"Brand declined your campaign application",text(b.note,1000)||"The brand did not select your application for this campaign.","UPDATE","/marketplace.html?tab=applications&application="+encodeURIComponent(aid)+"#applications");
    }
    return json({application:await db.prepare("SELECT * FROM marketplace_applications WHERE id=?").bind(aid).first()});
   }
@@ -444,8 +445,8 @@ export async function onRequest({request,env}){
    await db.prepare("INSERT INTO marketplace_creator_payouts(application_id,creator_id,country_code,method,payout_ciphertext,payout_iv) VALUES(?,?,?,?,?,?) ON CONFLICT(application_id) DO UPDATE SET country_code=excluded.country_code,method=excluded.method,payout_ciphertext=excluded.payout_ciphertext,payout_iv=excluded.payout_iv,updated_at=CURRENT_TIMESTAMP").bind(aid,user.id,country,method,encrypted.ciphertext,encrypted.iv).run();
    const pendingPayment=await db.prepare("SELECT id FROM marketplace_payment_records WHERE application_id=? AND status='AWAITING_CREATOR_DETAILS'").bind(aid).first();
    if(pendingPayment){await db.prepare("UPDATE marketplace_payment_records SET status='AWAITING_PAYMENT',approved_at=datetime('now'),due_at=datetime('now','+48 hours'),updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='AWAITING_CREATOR_DETAILS'").bind(pendingPayment.id).run();await addPaymentEvent(db,pendingPayment.id,user.id,"CREATOR_PAYOUT_DETAILS_SAVED",{payment_sla_hours:48});}
-   const payoutApp=await db.prepare("SELECT c.owner_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
-   if(payoutApp)await notifyMarketplaceUser(db,payoutApp.owner_id,"Creator payment details are ready","Your accepted creator has submitted encrypted payment details. Open the campaign payment workspace to pay directly.");
+   const payoutApp=await db.prepare("SELECT c.owner_id,a.campaign_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+   if(payoutApp)await notifyMarketplaceUser(db,payoutApp.owner_id,"Creator payment details are ready","Your accepted creator has submitted encrypted payment details. Open the campaign payment workspace to pay directly.","UPDATE","/marketplace.html?tab=brand&campaign="+encodeURIComponent(payoutApp.campaign_id)+"&application="+encodeURIComponent(aid)+"&open=payment#brand");
 
    return json({success:true,encrypted:true});
   }
@@ -470,7 +471,7 @@ export async function onRequest({request,env}){
     if(row.brand_id!==user.id)return json({error:"Only the brand can mark payment."},403);const payout=await db.prepare("SELECT application_id FROM marketplace_creator_payouts WHERE application_id=?").bind(row.application_id).first();if(!payout)return json({error:"Creator payout details have not been configured. Ask the creator to save payout details first."},409);const ref=text(b.transaction_reference,120);if(ref.length<4)return json({error:"Enter UTR or transaction reference."},400);
     const changed=await db.prepare("UPDATE marketplace_payment_records SET status='PAID_MARKED',transaction_reference=?,paid_marked_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('AWAITING_PAYMENT','OVERDUE')").bind(ref,pid).run();if(!(changed.meta?.changes>0))return json({error:"Payment cannot be marked paid now."},409);
     await addPaymentEvent(db,pid,user.id,"BRAND_MARKED_PAID",{transaction_reference:ref});
-    await notifyMarketplaceUser(db,row.creator_id,"Brand marked your payment as sent","The brand submitted a payment reference. Check your account and confirm receipt only after funds arrive.");
+    await notifyMarketplaceUser(db,row.creator_id,"Brand marked your payment as sent","The brand submitted a payment reference. Check your account and confirm receipt only after funds arrive.","UPDATE","/marketplace.html?tab=applications&application="+encodeURIComponent(row.application_id)+"&open=payment#applications");
     return json({success:true});
    }
    if(action==="confirm"){
@@ -478,7 +479,8 @@ export async function onRequest({request,env}){
     await addPaymentEvent(db,pid,user.id,"CREATOR_CONFIRMED_RECEIPT");
     const approvedProof=await db.prepare("SELECT 1 AS ok FROM marketplace_submissions WHERE application_id=? AND status='APPROVED' LIMIT 1").bind(row.application_id).first();
     if(approvedProof)await db.prepare("UPDATE marketplace_applications SET status='COMPLETED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('ACCEPTED','SHORTLISTED')").bind(row.application_id).run();
-    await notifyMarketplaceUser(db,row.brand_id,"Creator confirmed payment receipt","The creator confirmed that the direct campaign payment was received.");
+    const campaignForNotice=await db.prepare("SELECT campaign_id FROM marketplace_applications WHERE id=?").bind(row.application_id).first();
+    await notifyMarketplaceUser(db,row.brand_id,"Creator confirmed payment receipt","The creator confirmed that the direct campaign payment was received.","UPDATE","/marketplace.html?tab=brand&campaign="+encodeURIComponent(campaignForNotice?.campaign_id||"")+"&application="+encodeURIComponent(row.application_id)+"&open=payment#brand");
     await refreshPaymentCompliance(db);return json({success:true,status:"SETTLED",work_approved:!!approvedProof});
    }
    if(action==="dispute"){
@@ -517,7 +519,7 @@ export async function onRequest({request,env}){
    if(size>0){const usage=await db.prepare("SELECT COALESCE(SUM(attachment_size),0) AS bytes FROM marketplace_chat_messages WHERE application_id=? AND created_at>=datetime('now','-30 days')").bind(aid).first();if(Number(usage?.bytes||0)+size>10*1024*1024)return json({error:"This campaign chat has reached its 10 MB attachment allowance for the 30-day period."},413);}
    const mid=id();
    await db.prepare("INSERT INTO marketplace_chat_messages(id,application_id,sender_id,body,attachment_name,attachment_mime,attachment_size,attachment_base64) VALUES(?,?,?,?,?,?,?,?)").bind(mid,aid,user.id,body,name,mime,size,data).run();
-   await notifyMarketplaceUser(db,user.id===app.creator_id?app.owner_id:app.creator_id,"New campaign chat message","You have a new private message in an accepted Brand–Creator campaign.","MARKETPLACE_CHAT");
+   await notifyMarketplaceUser(db,user.id===app.creator_id?app.owner_id:app.creator_id,"New campaign chat message","You have a new private message in an accepted Brand–Creator campaign.","MARKETPLACE_CHAT",user.id===app.creator_id?"/marketplace.html?tab=brand&application="+encodeURIComponent(aid)+"&open=chat#brand":"/marketplace.html?tab=applications&application="+encodeURIComponent(aid)+"&open=chat#applications");
    return json({success:true,message:{id:mid,sender_id:user.id,body,attachment_name:name,attachment_mime:mime,attachment_size:size,created_at:new Date().toISOString()}},201);
   }
   return json({error:"Marketplace route not found."},404);
