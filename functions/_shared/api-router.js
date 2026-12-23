@@ -814,15 +814,24 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    if(route==="primary-admin/global-membership-catalog"){
     if(!ownerAccess)return json({error:"Global membership settings are reserved for the Primary Super Admin."},403);
     if(request.method==="GET"){
-     const [countries,prices,methods]=await Promise.all([
+     const [countries,prices,methods,globalBasePrices]=await Promise.all([
       db.prepare("SELECT c.country_code,c.country_name,c.default_currency,c.enabled,cc.currency_code,cc.is_default,cc.enabled AS currency_enabled FROM payment_countries c LEFT JOIN payment_country_currencies cc ON cc.country_code=c.country_code ORDER BY c.country_name,cc.is_default DESC,cc.currency_code").all(),
       db.prepare("SELECT id,country_code,currency_code,plan_key,amount_minor,billing_period,enabled,updated_at FROM membership_plan_prices ORDER BY country_code,currency_code,plan_key").all(),
-      db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode,updated_at FROM membership_payment_methods ORDER BY country_code,display_name").all()
+      db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode,updated_at FROM membership_payment_methods ORDER BY country_code,display_name").all(),
+      db.prepare("SELECT plan_key,amount_minor,currency_code,billing_period,updated_at FROM membership_global_base_prices ORDER BY plan_key").all()
      ]);
-     return json({countries:countries.results||[],prices:prices.results||[],methods:methods.results||[]});
+     return json({countries:countries.results||[],prices:prices.results||[],methods:methods.results||[],global_base_prices:globalBasePrices.results||[]});
     }
     if(request.method==="PUT"){
      const b=await request.json().catch(()=>null),action=String(b?.action||"").toLowerCase();
+     if(action==="global_base_price"){
+      const plan=String(b.plan_key||"").trim().toUpperCase(),amount=Number(b.amount_minor),period=String(b.billing_period||"").trim().toUpperCase();
+      if(!["PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)||!Number.isSafeInteger(amount)||amount<1||!["MONTHLY","YEARLY"].includes(period))return json({error:"Enter a valid paid plan, positive USD-cent amount and billing period."},400);
+      await db.prepare("INSERT INTO membership_global_base_prices(plan_key,amount_minor,currency_code,billing_period,updated_by,updated_at) VALUES(?,?,'USD',?,?,CURRENT_TIMESTAMP) ON CONFLICT(plan_key) DO UPDATE SET amount_minor=excluded.amount_minor,currency_code='USD',billing_period=excluded.billing_period,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(plan,amount,period,user.id).run();
+      const saved=await db.prepare("SELECT plan_key,amount_minor,currency_code,billing_period,updated_at FROM membership_global_base_prices WHERE plan_key=?").bind(plan).first();
+      await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"GLOBAL_MEMBERSHIP_BASE_PRICE_UPDATED","MEMBERSHIP_GLOBAL_BASE_PRICE",plan,JSON.stringify({plan,amount_minor:amount,currency:"USD",billing_period:period})).run();
+      return json({success:true,global_base_price:saved});
+     }
      if(action==="price"){
       const country=String(b.country_code||"").trim().toUpperCase(),currency=String(b.currency_code||"").trim().toUpperCase(),plan=String(b.plan_key||"").trim().toUpperCase(),period=String(b.billing_period||"").trim().toUpperCase(),amount=Number(b.amount_minor),enabled=b.enabled===true?1:0;
       if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency)||!/^[A-Z0-9_]{2,40}$/.test(plan)||!Number.isSafeInteger(amount)||amount<1||!["MONTHLY","YEARLY","CUSTOM"].includes(period))return json({error:"Enter a valid country, currency, plan, positive minor-unit amount and billing period."},400);
