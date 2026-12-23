@@ -106,6 +106,40 @@ body:not(.staff-gold) input:focus,body:not(.staff-gold) select:focus,body:not(.s
 @media(max-width:760px){body:not(.staff-gold) .owner-sidebar{background:linear-gradient(110deg,#fffefa,#eee9df)!important}}
 
 </style><link rel="stylesheet" href="/air-snatcher-unified.css?v=8">
+<style id="owner-top-alignment-fix">
+/* Keep the admin workspace pinned to the top beside its sidebar. */
+html,body{min-height:100%;height:auto!important}
+body{margin:0!important}
+.owner-shell{
+ display:flex!important;
+ flex-direction:row!important;
+ align-items:flex-start!important;
+ justify-content:flex-start!important;
+ min-height:100vh!important;
+ height:auto!important;
+ position:relative!important;
+}
+.owner-sidebar{
+ align-self:flex-start!important;
+ flex:0 0 258px!important;
+ margin:0!important;
+}
+.owner-content{
+ align-self:flex-start!important;
+ position:relative!important;
+ top:0!important;
+ transform:none!important;
+ margin:0!important;
+ min-height:0!important;
+ height:auto!important;
+}
+.owner-content> :first-child{margin-top:0!important}
+@media(max-width:760px){
+ .owner-shell{display:block!important}
+ .owner-sidebar{width:100%!important;height:auto!important}
+ .owner-content{width:100%!important}
+}
+</style>
 </head>
 <body><div class="owner-shell"><aside class="owner-sidebar"><a class="owner-brand" href="/"><img src="/as-logo.webp" alt="Air Snatcher"><span>AIR <span style="color:#047857">SNATCHER</span><small>STAFF WORKSPACE</small></span></a><div class="owner-nav-label">CONTROL CENTRE</div><nav class="owner-nav-wrap"><a class="owner-nav" href="#teamSection">Team & permissions</a><a class="owner-nav" href="#usageSection">Usage controls</a><a class="owner-nav" href="#planSection">Plans</a><a class="owner-nav" href="#auditSection">Audit log</a><a class="owner-nav" href="#userSection">Users</a></nav></aside><main class="owner-content">
 <header class="flex flex-wrap items-center justify-between gap-3 mb-7"><div><div class="text-xs uppercase tracking-widest muted font-bold">AIR SNATCHER · CONTROL CENTRE</div><h1 class="text-3xl font-black mt-1">Staff Workspace</h1><p class="text-sm muted mt-1">Permission-based team access</p></div><div class="flex flex-wrap items-center gap-2"><a href="/" class="border border-stone-300 bg-white rounded-lg px-3 py-2 text-sm font-semibold">← Back to website</a><button id="signOut" class="border border-stone-300 bg-white hidden">Sign out</button></div></header>
