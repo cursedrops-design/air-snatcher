@@ -98,14 +98,16 @@ async function refreshPaymentCompliance(db){
 const addPaymentEvent=(db,pid,actor,event,details={})=>db.prepare("INSERT INTO marketplace_payment_events(id,payment_id,actor_id,event_type,details_json) VALUES(?,?,?,?,?)").bind(id(),pid,actor,event,JSON.stringify(details)).run();
 async function purgeExpiredMarketplaceChats(db){await db.prepare("DELETE FROM marketplace_chat_messages WHERE created_at<=datetime('now','-30 days')").run();}
 async function notifyMarketplaceUser(db,userId,title,message,category="UPDATE",actionUrl=""){
- await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
- await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,action_url TEXT NOT NULL DEFAULT '',UNIQUE(user_id,announcement_id))").run();
- try{await db.prepare("ALTER TABLE platform_notifications ADD COLUMN action_url TEXT NOT NULL DEFAULT ''").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
- const announcementId=id(),notificationId=id();
- await db.batch([
-  db.prepare("INSERT INTO platform_announcements(id,title,message,category,created_by,recipient_count) VALUES(?,?,?,?,?,1)").bind(announcementId,title,message,category,"system:marketplace"),
-  db.prepare("INSERT INTO platform_notifications(id,user_id,announcement_id,title,message,category,action_url) VALUES(?,?,?,?,?,?,?)").bind(notificationId,userId,announcementId,title,message,category,actionUrl)
- ]);
+ try{
+  await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,action_url TEXT NOT NULL DEFAULT '',UNIQUE(user_id,announcement_id))").run();
+  try{await db.prepare("ALTER TABLE platform_notifications ADD COLUMN action_url TEXT NOT NULL DEFAULT ''").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
+  const announcementId=id(),notificationId=id();
+  await db.batch([
+   db.prepare("INSERT INTO platform_announcements(id,title,message,category,created_by,recipient_count) VALUES(?,?,?,?,?,1)").bind(announcementId,title,message,category,"system:marketplace"),
+   db.prepare("INSERT INTO platform_notifications(id,user_id,announcement_id,title,message,category,action_url) VALUES(?,?,?,?,?,?,?)").bind(notificationId,userId,announcementId,title,message,category,actionUrl)
+  ]);
+ }catch(error){console.warn("Marketplace notification could not be created:",error);}
 }
 
 
