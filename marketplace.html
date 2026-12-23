@@ -396,7 +396,7 @@ async function openCampaignChat(applicationId){
   if(file&&file.size){
    let upload=file,uploadName=file.name;
    if(file.type.startsWith("image/")&&file.type!=="image/gif"){
-    try{const bitmap=await createImageBitmap(file),scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);const compressed=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",0.78));bitmap.close?.();if(compressed&&compressed.size<upload.size){upload=compressed;uploadName=file.name.replace(/\\.[^.]+$/,"")+".webp";}}catch{}
+    try{const bitmap=await createImageBitmap(file),scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);const compressed=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",0.78));bitmap.close?.();if(compressed&&compressed.size<upload.size){upload=compressed;uploadName=file.name.replace(/\.[^.]+$/,"")+".webp";}}catch{}
    }
    if(upload.size>750000)throw Error("Attachment must be 750 KB or smaller after image compression.");
    const bytes=new Uint8Array(await upload.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
