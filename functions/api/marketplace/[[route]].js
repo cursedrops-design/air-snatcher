@@ -503,7 +503,7 @@ export async function onRequest({request,env}){
    if(!app||![app.creator_id,app.owner_id].includes(user.id)||!["ACCEPTED","SHORTLISTED","COMPLETED"].includes(app.status))return json({error:"Campaign chat is available only to the accepted brand and creator."},404);
    await purgeExpiredMarketplaceChats(db);
    if(request.method==="GET"){
-    const rows=await db.prepare("SELECT id,sender_id,body,attachment_name,attachment_mime,attachment_size,created_at FROM marketplace_chat_messages WHERE application_id=? AND created_at>=datetime('now','-30 days') ORDER BY created_at ASC LIMIT 100").bind(aid).all();
+    const rows=await db.prepare("SELECT id,sender_id,body,attachment_name,attachment_mime,attachment_size,created_at FROM marketplace_chat_messages WHERE application_id=? AND created_at>=datetime('now','-30 days') ORDER BY created_at ASC LIMIT 500").bind(aid).all();
     return json({messages:rows.results||[],retention_days:30,max_attachment_bytes:750000});
    }
    const b=await request.json().catch(()=>({})),body=text(b.body,5000),att=b.attachment&&typeof b.attachment==="object"?b.attachment:null;
