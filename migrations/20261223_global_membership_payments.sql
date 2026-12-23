@@ -22,6 +22,24 @@ CREATE TABLE IF NOT EXISTS payment_country_currencies (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_country_one_default_currency
   ON payment_country_currencies(country_code) WHERE is_default = 1;
 
+-- Owner-managed local membership pricing. Checkout must not invent FX conversions.
+CREATE TABLE IF NOT EXISTS membership_plan_prices (
+  id TEXT PRIMARY KEY,
+  country_code TEXT NOT NULL REFERENCES payment_countries(country_code),
+  currency_code TEXT NOT NULL CHECK(length(currency_code) = 3),
+  plan_key TEXT NOT NULL,
+  amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+  billing_period TEXT NOT NULL CHECK(billing_period IN ('MONTHLY','YEARLY','CUSTOM')),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+  created_by TEXT,
+  updated_by TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(country_code, currency_code, plan_key)
+);
+CREATE INDEX IF NOT EXISTS idx_membership_plan_prices_country_enabled
+  ON membership_plan_prices(country_code, enabled, plan_key);
+
 CREATE TABLE IF NOT EXISTS membership_payment_methods (
   id TEXT PRIMARY KEY,
   country_code TEXT NOT NULL REFERENCES payment_countries(country_code),
