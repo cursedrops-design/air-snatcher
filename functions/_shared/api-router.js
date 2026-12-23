@@ -667,6 +667,27 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    if(user.role!=="USER")return json({error:"Membership checkout is available to standard User accounts only."},403);
    if(request.method==="POST"){
     const b=await request.json().catch(()=>null);
+    if(String(b?.action||"").toUpperCase()==="SUBMIT_PROOF"){
+     const id=String(b?.id||"").trim(),reference=String(b?.payment_reference||"").trim(),note=String(b?.note||"").trim().slice(0,1000),receiptData=String(b?.receipt_data||"");
+     if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:"Choose a valid payment request."},400);
+     const current=await db.prepare("SELECT id,status,country_code FROM membership_payment_requests WHERE id=? AND user_id=?").bind(id,user.id).first();
+     if(!current)return json({error:"Payment request not found."},404);
+     if(current.status!=="AWAITING_USER_PAYMENT")return json({error:"Payment proof can only be submitted after the Owner provides payment instructions."},409);
+     const comma=receiptData.indexOf(","),header=comma>0?receiptData.slice(0,comma):"",payload=comma>0?receiptData.slice(comma+1):"";
+     const mime=header==="data:image/jpeg;base64"?"image/jpeg":header==="data:image/png;base64"?"image/png":header==="data:image/webp;base64"?"image/webp":"";
+     if(!mime||payload.length>960000||!/^[A-Za-z0-9+/]+={0,2}$/.test(payload))return json({error:"Upload a JPEG, PNG or WebP receipt image up to 700 KB."},400);
+     if(reference.length<6||reference.length>64||!/^[A-Za-z0-9-]+$/.test(reference))return json({error:"Enter a valid UTR or payment reference (6–64 letters, numbers or hyphens)."},400);
+     const duplicate=await db.prepare("SELECT id FROM membership_payment_requests WHERE country_code=? AND payment_reference=? AND id<>?").bind(current.country_code,reference,id).first();
+     if(duplicate)return json({error:"This payment reference has already been submitted."},409);
+     const size=Math.floor(payload.length*3/4);
+     await db.batch([
+      db.prepare("UPDATE membership_payment_requests SET status='PROOF_SUBMITTED',payment_reference=?,receipt_data=?,receipt_mime=?,receipt_size=?,user_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").bind(reference,receiptData,mime,size,note,id,user.id),
+      db.prepare("INSERT INTO membership_payment_events(id,request_id,actor_id,actor_role,event_type,details_json) VALUES(?,?,?,'USER','PROOF_SUBMITTED',?)").bind(crypto.randomUUID(),id,user.id,JSON.stringify({receipt_mime:mime,receipt_size:size,has_reference:true})),
+      db.prepare("INSERT INTO primary_admin_membership_notifications(id,request_id,notification_type,title,message) VALUES(?,?,'PROOF_SUBMITTED',?,?)").bind(crypto.randomUUID(),id,"Membership payment proof submitted","A user submitted payment proof and a reference for owner verification."),
+      db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_PROOF_SUBMITTED","MEMBERSHIP_PAYMENT_REQUEST",id,JSON.stringify({receipt_mime:mime,receipt_size:size}))
+     ]);
+     return json({success:true,status:"PROOF_SUBMITTED"});
+    }
     const country=String(b?.country_code||"").trim().toUpperCase(),currency=String(b?.currency_code||"").trim().toUpperCase(),plan=String(b?.plan_key||"").trim().toUpperCase(),methodId=String(b?.payment_method_id||"").trim();
     if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency)||!/^[A-Z0-9_]{2,40}$/.test(plan)||!/^[a-f0-9-]{36}$/i.test(methodId))return json({error:"Choose a valid country, currency, plan and payment method."},400);
     const [price,method,countryRow]=await Promise.all([
@@ -687,13 +708,17 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     return json({success:true,request:{id,status:"AWAITING_OWNER_DETAILS",country_code:country,country_name:countryRow.country_name,currency_code:currency,plan_key:plan,amount_minor:price.amount_minor,payment_method:method.display_name}},201);
    }
    if(request.method==="GET"){
-    const rows=await db.prepare("SELECT r.id,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.status,r.owner_instructions_snapshot,r.payment_reference,r.user_note,r.owner_review_note,r.created_at,r.updated_at,m.display_name AS payment_method,m.provider_name FROM membership_payment_requests r JOIN payment_countries c ON c.country_code=r.country_code JOIN membership_payment_methods m ON m.id=r.payment_method_id WHERE r.user_id=? ORDER BY r.created_at DESC LIMIT 50").bind(user.id).all();
+    const rows=await db.prepare("SELECT r.id,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.status,r.owner_instructions_snapshot,r.payment_reference,r.receipt_mime,r.receipt_size,r.user_note,r.owner_review_note,r.created_at,r.updated_at,m.display_name AS payment_method,m.provider_name FROM membership_payment_requests r JOIN payment_countries c ON c.country_code=r.country_code JOIN membership_payment_methods m ON m.id=r.payment_method_id WHERE r.user_id=? ORDER BY r.created_at DESC LIMIT 50").bind(user.id).all();
     return json({requests:rows.results||[]});
    }
    return json({error:"Method not allowed."},405);
   }
   if(route==="membership/global-catalog"&&request.method==="GET"){
    const country=String(url.searchParams.get("country")||"").trim().toUpperCase();
+   if(!country){
+    const countries=await db.prepare("SELECT country_code,country_name,default_currency FROM payment_countries WHERE enabled=1 ORDER BY country_name").all();
+    return json({countries:countries.results||[]});
+   }
    if(!/^[A-Z]{2}$/.test(country))return json({error:"Choose a valid two-letter country code."},400);
    const [countryRow,prices,methods]=await Promise.all([
     db.prepare("SELECT country_code,country_name,default_currency FROM payment_countries WHERE country_code=? AND enabled=1").bind(country).first(),
