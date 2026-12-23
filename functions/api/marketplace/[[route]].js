@@ -30,6 +30,8 @@ async function ensureSchema(db){
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_status_created ON marketplace_campaigns(status,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_campaigns_owner ON marketplace_campaigns(owner_id,created_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_applications (id TEXT PRIMARY KEY,campaign_id TEXT NOT NULL REFERENCES marketplace_campaigns(id) ON DELETE CASCADE,creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,pitch TEXT NOT NULL DEFAULT '',profile_url TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'APPLIED' CHECK(status IN ('APPLIED','SHORTLISTED','ACCEPTED','DECLINED','COMPLETED')),review_note TEXT NOT NULL DEFAULT '',reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(campaign_id,creator_id))").run();
+ try{await db.prepare("ALTER TABLE marketplace_applications ADD COLUMN agreed_amount REAL NOT NULL DEFAULT 0").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
+ try{await db.prepare("ALTER TABLE marketplace_applications ADD COLUMN agreed_currency TEXT NOT NULL DEFAULT ''").run()}catch(error){if(!/duplicate column/i.test(error.message||""))throw error;}
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_applications_creator ON marketplace_applications(creator_id,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_applications_campaign ON marketplace_applications(campaign_id,status,created_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_submissions (id TEXT PRIMARY KEY,application_id TEXT NOT NULL REFERENCES marketplace_applications(id) ON DELETE CASCADE,creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,proof_url TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -339,7 +341,7 @@ export async function onRequest({request,env}){
   const applicantsMatch=route.match(/^campaigns\/([a-f0-9-]+)\/applications$/i);
   if(applicantsMatch&&request.method==="GET"){
    const cid=applicantsMatch[1],owned=await db.prepare("SELECT id FROM marketplace_campaigns WHERE id=? AND owner_id=?").bind(cid,user.id).first();if(!owned)return json({error:"Campaign not found in your workspace."},404);
-   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name,CASE WHEN cp.user_id IS NOT NULL THEN '/creator.html?id='||a.creator_id ELSE '' END AS creator_portfolio_url FROM marketplace_applications a JOIN users u ON u.id=a.creator_id LEFT JOIN creator_profiles cp ON cp.user_id=a.creator_id AND cp.public_enabled=1 WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'APPLIED' THEN 0 WHEN 'SHORTLISTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(cid).all();
+   const rows=await db.prepare("SELECT a.*,u.display_name AS creator_name,COALESCE(v.verified_count,0) AS verified_followers,c.compensation_amount AS campaign_offer,c.currency AS campaign_currency,CASE WHEN cp.user_id IS NOT NULL THEN '/creator.html?id='||a.creator_id ELSE '' END AS creator_portfolio_url FROM marketplace_applications a JOIN users u ON u.id=a.creator_id JOIN marketplace_campaigns c ON c.id=a.campaign_id LEFT JOIN creator_audience_verifications v ON v.user_id=a.creator_id AND v.status='APPROVED' LEFT JOIN creator_profiles cp ON cp.user_id=a.creator_id AND cp.public_enabled=1 WHERE a.campaign_id=? ORDER BY CASE a.status WHEN 'APPLIED' THEN 0 WHEN 'SHORTLISTED' THEN 1 ELSE 2 END,a.created_at DESC").bind(cid).all();
    return json({applications:rows.results||[]});
   }
   const applicationMatch=route.match(/^applications\/([a-f0-9-]+)$/i);
@@ -348,6 +350,13 @@ export async function onRequest({request,env}){
    if(!["SHORTLISTED","ACCEPTED","DECLINED"].includes(status))return json({error:"Choose shortlist, accept or decline."},400);
    const app=await db.prepare("SELECT a.id,a.status,c.owner_id,c.slots,c.status AS campaign_status FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
    if(!app||app.owner_id!==user.id)return json({error:"Application not found in your campaign workspace."},404);
+   let agreedOffer=0,agreedCurrency="";
+   const campaignOffer=await db.prepare("SELECT c.compensation_type,c.compensation_amount,c.currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+   if(status==="ACCEPTED"&&String(campaignOffer?.compensation_type||"").toUpperCase()==="PAID"){
+    const requested=b.payment_amount===undefined||b.payment_amount===null||String(b.payment_amount).trim()===""?Number(campaignOffer.compensation_amount||0):Number(b.payment_amount);
+    if(!Number.isFinite(requested)||requested<=0||requested>1000000)return json({error:"Enter a valid per-creator payment offer between 0 and 1,000,000."},400);
+    agreedOffer=requested;agreedCurrency=String(campaignOffer.currency||"USD").toUpperCase();
+   }
    if(status==="ACCEPTED"){
     const eligibility=await db.prepare("SELECT a.creator_id,COALESCE((SELECT ue.plan_key FROM user_entitlements ue WHERE ue.user_id=a.creator_id AND ue.status='ACTIVE' AND ue.starts_at<=CURRENT_TIMESTAMP AND (ue.expires_at IS NULL OR ue.expires_at>CURRENT_TIMESTAMP)),u.plan_key,'FREE') AS plan_key,v.status AS verification_status,v.verified_count FROM marketplace_applications a JOIN users u ON u.id=a.creator_id LEFT JOIN creator_audience_verifications v ON v.user_id=a.creator_id WHERE a.id=?").bind(aid).first();
     const vip=String(eligibility?.plan_key||"FREE").toUpperCase()!=="FREE";
@@ -358,8 +367,9 @@ export async function onRequest({request,env}){
    
    const changed=await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM marketplace_campaigns c WHERE c.id=marketplace_applications.campaign_id AND c.owner_id=? AND (?<>'ACCEPTED' OR (c.status='OPEN' AND (marketplace_applications.status='ACCEPTED' OR (SELECT COUNT(*) FROM marketplace_applications x WHERE x.campaign_id=c.id AND x.status IN ('ACCEPTED','COMPLETED') AND x.id<>marketplace_applications.id)<c.slots))))").bind(status,text(b.note,1000),aid,user.id,status).run();
    if(!(changed.meta?.changes>0))return json({error:"Campaign is not open or all creator slots are filled. No application status was changed."},409);
+   if(status==="ACCEPTED"&&agreedOffer>0)await db.prepare("UPDATE marketplace_applications SET agreed_amount=?,agreed_currency=? WHERE id=?").bind(agreedOffer,agreedCurrency,aid).run();
    if(status==="ACCEPTED"){
-    const accepted=await db.prepare("SELECT a.creator_id,c.owner_id,c.compensation_type,c.compensation_amount,c.currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+    const accepted=await db.prepare("SELECT a.creator_id,c.owner_id,c.compensation_type,COALESCE(NULLIF(a.agreed_amount,0),c.compensation_amount) AS compensation_amount,COALESCE(NULLIF(a.agreed_currency,''),c.currency) AS currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
     if(String(accepted?.compensation_type||"").toUpperCase()==="PAID"){
      const pid=id();
      await db.prepare("INSERT OR IGNORE INTO marketplace_payment_records(id,application_id,brand_id,creator_id,amount,currency,status,approved_at,due_at) VALUES(?,?,?,?,?,?,'AWAITING_CREATOR_DETAILS',datetime('now'),datetime('now','+48 hours'))").bind(pid,aid,accepted.owner_id,accepted.creator_id,Number(accepted.compensation_amount||0),accepted.currency||"USD").run();
