@@ -1,0 +1,35 @@
+name: AIR SNATCHER marketplace feature checks
+on:
+  pull_request:
+    paths:
+      - "functions/api/marketplace/**"
+      - "functions/api/social-auth/**"
+      - "marketplace.html"
+      - "scripts/check-marketplace.mjs"
+      - ".github/workflows/marketplace-feature-check.yml"
+jobs:
+  marketplace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Check marketplace API syntax
+        run: node --check 'functions/api/marketplace/[[route]].js'
+      - name: Check scheduler API syntax
+        run: node --check 'functions/api/social-auth/[[route]].js'
+      - name: Check marketplace page module syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path('marketplace.html').read_text()
+          scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
+          if not scripts:
+              raise SystemExit('No marketplace module script found')
+          Path('/tmp/marketplace-feature.mjs').write_text('\n'.join(scripts))
+          PY
+          node --check /tmp/marketplace-feature.mjs
+      - name: Run marketplace workflow and security regression checks
+        run: node scripts/check-marketplace.mjs
