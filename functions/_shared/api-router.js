@@ -803,10 +803,15 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
       if(!["AWAITING_OWNER_DETAILS","AWAITING_USER_PAYMENT"].includes(current.status))return json({error:"Payment instructions cannot be changed in this request state."},409);
       let encryptedInstructions="";
       try{encryptedInstructions=await encryptOwnerPaymentInstructions(env,instructions)}catch(error){return json({error:error.message||"Secure payment-details storage is not configured. No bank details were saved."},503)}
+      await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+      await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+      const announcementId=crypto.randomUUID(),notificationId=crypto.randomUUID();
       await db.batch([
        db.prepare("UPDATE membership_payment_requests SET owner_instructions_snapshot='Payment instructions securely provided by the Primary Owner.',beneficiary_snapshot_encrypted=?,status='AWAITING_USER_PAYMENT',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(encryptedInstructions,id),
        db.prepare("INSERT INTO membership_payment_events(id,request_id,actor_id,actor_role,event_type,details_json) VALUES(?,?,?,'PRIMARY_SUPER_ADMIN','OWNER_DETAILS_PROVIDED',?)").bind(crypto.randomUUID(),id,user.id,JSON.stringify({instruction_length:instructions.length,encrypted_at_rest:true})),
-       db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_DETAILS_PROVIDED","MEMBERSHIP_PAYMENT_REQUEST",id,"{}")
+       db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_DETAILS_PROVIDED","MEMBERSHIP_PAYMENT_REQUEST",id,"{}"),
+       db.prepare("INSERT INTO platform_announcements(id,title,message,category,created_by,recipient_count) VALUES(?,?,?,'MEMBERSHIP',?,1)").bind(announcementId,"Membership payment instructions ready","The Primary Owner has provided payment instructions for your membership request. Open VIP Plans in your dashboard to view the private instructions.",user.id),
+       db.prepare("INSERT INTO platform_notifications(id,user_id,announcement_id,title,message,category) VALUES(?,?,?,?,?,'MEMBERSHIP')").bind(notificationId,current.user_id,announcementId,"Your membership payment instructions are ready","The Primary Owner has provided payment instructions for your membership request. Open VIP Plans in your dashboard to view the private instructions.")
       ]);
       return json({success:true,status:"AWAITING_USER_PAYMENT"});
      }
