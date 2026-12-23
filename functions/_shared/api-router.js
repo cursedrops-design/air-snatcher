@@ -372,7 +372,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  return json({schedules:schedules.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
  
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","rewards/wallet","primary-admin/global-membership-catalog","primary-admin/global-membership-requests","membership/global-catalog","membership/payment-requests"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -663,6 +663,34 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     }
     return json({error:"Method not allowed."},405);
   }
+  if(route==="membership/payment-requests"){
+   if(user.role!=="USER")return json({error:"Membership checkout is available to standard User accounts only."},403);
+   if(request.method==="POST"){
+    const b=await request.json().catch(()=>null);
+    const country=String(b?.country_code||"").trim().toUpperCase(),currency=String(b?.currency_code||"").trim().toUpperCase(),plan=String(b?.plan_key||"").trim().toUpperCase(),methodId=String(b?.payment_method_id||"").trim();
+    if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency)||!/^[A-Z0-9_]{2,40}$/.test(plan)||!/^[a-f0-9-]{36}$/i.test(methodId))return json({error:"Choose a valid country, currency, plan and payment method."},400);
+    const [price,method,countryRow]=await Promise.all([
+     db.prepare("SELECT id,amount_minor,billing_period,plan_key FROM membership_plan_prices WHERE country_code=? AND currency_code=? AND plan_key=? AND enabled=1").bind(country,currency,plan).first(),
+     db.prepare("SELECT id,display_name,provider_name,currency_code,instructions_public FROM membership_payment_methods WHERE id=? AND country_code=? AND currency_code=? AND enabled=1 AND gateway_mode='MANUAL'").bind(methodId,country,currency).first(),
+     db.prepare("SELECT country_name FROM payment_countries WHERE country_code=? AND enabled=1").bind(country).first()
+    ]);
+    if(!price||!method||!countryRow)return json({error:"This plan and payment method are not currently available for the selected country and currency."},409);
+    const existing=await db.prepare("SELECT id,status FROM membership_payment_requests WHERE user_id=? AND status IN ('AWAITING_OWNER_DETAILS','AWAITING_USER_PAYMENT','PROOF_SUBMITTED','UNDER_REVIEW') ORDER BY created_at DESC LIMIT 1").bind(user.id).first();
+    if(existing)return json({error:"You already have an active membership payment request.",request:existing},409);
+    const id=crypto.randomUUID();
+    await db.batch([
+     db.prepare("INSERT INTO membership_payment_requests(id,user_id,country_code,currency_code,plan_key,plan_name_snapshot,amount_minor,payment_method_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'AWAITING_OWNER_DETAILS',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,user.id,country,currency,plan,plan,price.amount_minor,method.id),
+     db.prepare("INSERT INTO membership_payment_events(id,request_id,actor_id,actor_role,event_type,details_json) VALUES(?,?,?,'USER','REQUEST_CREATED',?)").bind(crypto.randomUUID(),id,user.id,JSON.stringify({country,currency,plan,amount_minor:price.amount_minor,payment_method:method.id})),
+     db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_REQUESTED","MEMBERSHIP_PAYMENT_REQUEST",id,JSON.stringify({country,currency,plan}))
+    ]);
+    return json({success:true,request:{id,status:"AWAITING_OWNER_DETAILS",country_code:country,country_name:countryRow.country_name,currency_code:currency,plan_key:plan,amount_minor:price.amount_minor,payment_method:method.display_name}},201);
+   }
+   if(request.method==="GET"){
+    const rows=await db.prepare("SELECT r.id,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.status,r.owner_instructions_snapshot,r.payment_reference,r.user_note,r.owner_review_note,r.created_at,r.updated_at,m.display_name AS payment_method,m.provider_name FROM membership_payment_requests r JOIN payment_countries c ON c.country_code=r.country_code JOIN membership_payment_methods m ON m.id=r.payment_method_id WHERE r.user_id=? ORDER BY r.created_at DESC LIMIT 50").bind(user.id).all();
+    return json({requests:rows.results||[]});
+   }
+   return json({error:"Method not allowed."},405);
+  }
   if(route==="membership/global-catalog"&&request.method==="GET"){
    const country=String(url.searchParams.get("country")||"").trim().toUpperCase();
    if(!/^[A-Z]{2}$/.test(country))return json({error:"Choose a valid two-letter country code."},400);
@@ -688,6 +716,45 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    }
    const staffAccess=ownerAccess?null:assignedRole;
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
+   if(route==="primary-admin/global-membership-requests"){
+    if(!ownerAccess)return json({error:"Membership payment requests are reserved for the Primary Super Admin."},403);
+    if(request.method==="GET"){
+     const status=String(url.searchParams.get("status")||"").trim().toUpperCase();
+     const where=status&&["AWAITING_OWNER_DETAILS","AWAITING_USER_PAYMENT","PROOF_SUBMITTED","UNDER_REVIEW","APPROVED","REJECTED","CANCELLED","REFUND_PENDING","REFUNDED","DISPUTED","EXPIRED"].includes(status)?" WHERE r.status=?":"";
+     const rows=await db.prepare("SELECT r.id,r.user_id,u.email AS user_email,u.display_name,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.status,r.owner_instructions_snapshot,r.payment_reference,r.user_note,r.owner_review_note,r.created_at,r.updated_at,m.display_name AS payment_method,m.provider_name FROM membership_payment_requests r JOIN users u ON u.id=r.user_id JOIN payment_countries c ON c.country_code=r.country_code JOIN membership_payment_methods m ON m.id=r.payment_method_id"+where+" ORDER BY r.created_at DESC LIMIT 250").bind(...(where?[status]:[])).all();
+     return json({requests:rows.results||[]});
+    }
+    if(request.method==="PATCH"){
+     const b=await request.json().catch(()=>null),id=String(b?.id||"").trim(),action=String(b?.action||"").trim().toUpperCase();
+     if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:"Choose a valid payment request."},400);
+     const current=await db.prepare("SELECT id,user_id,status FROM membership_payment_requests WHERE id=?").bind(id).first();
+     if(!current)return json({error:"Payment request not found."},404);
+     if(action==="PROVIDE_DETAILS"){
+      const instructions=String(b.instructions||"").trim();
+      if(instructions.length<5||instructions.length>4000)return json({error:"Enter payment instructions between 5 and 4,000 characters."},400);
+      if(!["AWAITING_OWNER_DETAILS","AWAITING_USER_PAYMENT"].includes(current.status))return json({error:"Payment instructions cannot be changed in this request state."},409);
+      await db.batch([
+       db.prepare("UPDATE membership_payment_requests SET owner_instructions_snapshot=?,status='AWAITING_USER_PAYMENT',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(instructions,id),
+       db.prepare("INSERT INTO membership_payment_events(id,request_id,actor_id,actor_role,event_type,details_json) VALUES(?,?,?,'PRIMARY_SUPER_ADMIN','OWNER_DETAILS_PROVIDED',?)").bind(crypto.randomUUID(),id,user.id,JSON.stringify({instruction_length:instructions.length})),
+       db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_DETAILS_PROVIDED","MEMBERSHIP_PAYMENT_REQUEST",id,"{}")
+      ]);
+      return json({success:true,status:"AWAITING_USER_PAYMENT"});
+     }
+     if(action==="REJECT"||action==="APPROVE"){
+      if(!["PROOF_SUBMITTED","UNDER_REVIEW"].includes(current.status))return json({error:"Only submitted payment proofs can be approved or rejected."},409);
+      const note=String(b.note||"").trim().slice(0,2000);
+      const status=action==="APPROVE"?"APPROVED":"REJECTED";
+      await db.batch([
+       db.prepare("UPDATE membership_payment_requests SET status=?,owner_review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,approved_at=CASE WHEN ?='APPROVED' THEN CURRENT_TIMESTAMP ELSE approved_at END,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,note,user.id,status,id),
+       db.prepare("INSERT INTO membership_payment_events(id,request_id,actor_id,actor_role,event_type,details_json) VALUES(?,?,?,'PRIMARY_SUPER_ADMIN',?,?)").bind(crypto.randomUUID(),id,user.id,status,JSON.stringify({note})),
+       db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_"+status,"MEMBERSHIP_PAYMENT_REQUEST",id,JSON.stringify({note}))
+      ]);
+      return json({success:true,status});
+     }
+     return json({error:"Unsupported payment request action."},400);
+    }
+    return json({error:"Method not allowed."},405);
+   }
    if(route==="primary-admin/global-membership-catalog"){
     if(!ownerAccess)return json({error:"Global membership settings are reserved for the Primary Super Admin."},403);
     if(request.method==="GET"){
