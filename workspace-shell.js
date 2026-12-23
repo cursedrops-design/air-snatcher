@@ -43,9 +43,10 @@ async function json(path,token,opts={}){const r=await fetch(path,{...opts,header
 let user=null;
 async function refreshWallet(){if(owner||!walletNode)return;if(!user){walletNode.textContent="Wallet • unavailable";return}try{const d=await json("/api/rewards/wallet",await user.getIdToken()),w=d.wallet||d,balance=Number(w.balance??0);walletNode.textContent="Wallet • "+balance.toLocaleString()+" coins";window.AIR_SNATCHER_USER_STATE={...(window.AIR_SNATCHER_USER_STATE||{}),wallet:w};window.dispatchEvent(new CustomEvent("air-snatcher:wallet-updated",{detail:{wallet:w}}))}catch{if(walletNode)walletNode.textContent="Wallet · unavailable"}}
 function notificationRoute(n){
- const raw=[n.type,n.category,n.title,n.subject,n.message,n.details].filter(Boolean).join(" ").toLowerCase();
+ const raw=[n.type,n.category,n.title,n.subject,n.message,n.details,n.status,n.request_status,n.request_type].filter(Boolean).join(" ").toLowerCase();
  if(owner){
-  if(/membership.?payment|vip.?membership|premium.?membership/.test(raw))return {href:"/primary-admin.html#globalMembershipPayments",action:"Review Membership Payment"};
+  const notificationType=String(n.type||"").toUpperCase();
+  if(notificationType==="PREMIUM"||/membership.?payment|vip.?membership|premium.?membership|awaiting_owner_details/.test(raw))return {href:"/primary-admin.html#globalMembershipPayments",action:"Review Membership Payment"};
   if(/audience.?verif/.test(raw))return {href:"/marketplace-admin.html#audienceQueue",action:"Review Followers"};
   if(/creator.?verif|verification/.test(raw))return {href:"/primary-admin.html#rewardSection",action:"Review Proof"};
   if(/support|ticket/.test(raw))return {href:"/primary-admin.html#ownerSupportTicketsSection",action:"Review Ticket"};
