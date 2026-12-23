@@ -870,17 +870,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
       await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"GLOBAL_MEMBERSHIP_PRICE_UPDATED","MEMBERSHIP_PLAN_PRICE",saved.id,JSON.stringify({country,currency,plan,amount_minor:amount,enabled:!!enabled})).run();
       return json({success:true,price:saved});
      }
-     if(action==="method"){
-      const country=String(b.country_code||"").trim().toUpperCase(),currency=String(b.currency_code||"").trim().toUpperCase(),code=String(b.method_code||"").trim().toUpperCase(),name=String(b.display_name||"").trim().slice(0,100),provider=String(b.provider_name||"").trim().slice(0,100),instructions=String(b.instructions_public||"").trim().slice(0,2000),enabled=b.enabled===true?1:0;
-      if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency)||!/^[A-Z0-9_]{2,40}$/.test(code)||name.length<2)return json({error:"Enter valid country, currency, method code and display name."},400);
-      const supported=await db.prepare("SELECT 1 AS ok FROM payment_country_currencies WHERE country_code=? AND currency_code=? AND enabled=1").bind(country,currency).first();
-      if(!supported)return json({error:"This currency is not enabled for the selected country."},409);
-      const id=crypto.randomUUID();
-      await db.prepare("INSERT INTO membership_payment_methods(id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,'MANUAL',?,?) ON CONFLICT(country_code,method_code,currency_code) DO UPDATE SET display_name=excluded.display_name,provider_name=excluded.provider_name,instructions_public=excluded.instructions_public,enabled=excluded.enabled,gateway_mode='MANUAL',updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(id,country,code,name,provider,currency,instructions,enabled,user.id,user.id).run();
-      const saved=await db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode FROM membership_payment_methods WHERE country_code=? AND method_code=? AND currency_code=?").bind(country,code,currency).first();
-      await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"GLOBAL_MEMBERSHIP_METHOD_UPDATED","MEMBERSHIP_PAYMENT_METHOD",saved.id,JSON.stringify({country,currency,method:code,enabled:!!enabled})).run();
-      return json({success:true,method:saved});
-     }
+     if(action==="method")return json({error:"Country-specific membership payment methods are disabled. The Primary Super Admin assigns payment instructions per request."},410);
      return json({error:"Choose a supported global membership setting action."},400);
     }
     return json({error:"Method not allowed."},405);
