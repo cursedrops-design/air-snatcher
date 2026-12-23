@@ -108,8 +108,8 @@ async function markAllNotificationsRead(){
 async function refreshNotifications(force=false){
  if(notificationRefreshBusy)return;
  if(owner&&force){ownerInboxFailures=0;ownerInboxRetryAt=0}
- if(owner&&Date.now()<ownerInboxRetryAt&&!force){list.textContent="Owner request inbox is retrying shortly after a temporary API error.";return}
- if(!user){list.textContent="Sign in to view notifications.";return}
+ if(owner&&Date.now()<ownerInboxRetryAt&&!force){if(!panel.hidden)list.textContent="Owner request inbox is retrying shortly after a temporary API error.";return}
+ if(!user){if(!panel.hidden)list.textContent="Sign in to view notifications.";return}
  notificationRefreshBusy=true;
  if(!panel.hidden)list.textContent="Loading notifications…";
  try{
@@ -127,22 +127,26 @@ async function refreshNotifications(force=false){
    unread=Number(d.unread_count||0);
   }
   countNode.textContent=String(unread);
-  list.innerHTML="";
-  if(!rows.length){list.textContent="No notifications yet."}
-  else rows.forEach(n=>{
-   const article=document.createElement("article"),strong=document.createElement("b"),p=document.createElement("p"),small=document.createElement("small"),action=document.createElement("a");
-   const route=notificationRoute(n),isRead=!!n.read_at;
-   article.className="as-global-notice"+(isRead?" is-read":" is-unread");
-   article.tabIndex=0;article.setAttribute("role","button");
-   article.setAttribute("aria-label",(n.title||"Notification")+". "+route.action);
-   strong.textContent=n.title||"Update";p.textContent=n.message||"";
-   small.textContent=n.created_at?new Date(n.created_at).toLocaleString():"";
-   action.className="as-global-notice-action";action.href=route.href;action.textContent=route.action+" →";action.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();openNotification(n,article)});
-   if(!isRead){const dot=document.createElement("span");dot.className="as-global-unread";dot.setAttribute("aria-label","Unread");article.append(dot)}
-   article.append(strong,p,small,action);article.addEventListener("click",()=>openNotification(n,article));
-   article.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();openNotification(n,article)}});
-   list.append(article);
-  });
+  // Polling updates the badge in the background; rebuild notification cards only
+  // when the dropdown is open so a hidden menu is never re-rendered needlessly.
+  if(!panel.hidden){
+   list.innerHTML="";
+   if(!rows.length){list.textContent="No notifications yet."}
+   else rows.forEach(n=>{
+    const article=document.createElement("article"),strong=document.createElement("b"),p=document.createElement("p"),small=document.createElement("small"),action=document.createElement("a");
+    const route=notificationRoute(n),isRead=!!n.read_at;
+    article.className="as-global-notice"+(isRead?" is-read":" is-unread");
+    article.tabIndex=0;article.setAttribute("role","button");
+    article.setAttribute("aria-label",(n.title||"Notification")+". "+route.action);
+    strong.textContent=n.title||"Update";p.textContent=n.message||"";
+    small.textContent=n.created_at?new Date(n.created_at).toLocaleString():"";
+    action.className="as-global-notice-action";action.href=route.href;action.textContent=route.action+" →";action.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();openNotification(n,article)});
+    if(!isRead){const dot=document.createElement("span");dot.className="as-global-unread";dot.setAttribute("aria-label","Unread");article.append(dot)}
+    article.append(strong,p,small,action);article.addEventListener("click",()=>openNotification(n,article));
+    article.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();openNotification(n,article)}});
+    list.append(article);
+   });
+  }
   window.AIR_SNATCHER_USER_STATE={...(window.AIR_SNATCHER_USER_STATE||{}),notifications:rows,unread_count:unread};window.dispatchEvent(new CustomEvent("air-snatcher:notifications-updated",{detail:{notifications:rows,unread_count:unread}}));
  }catch(error){
   list.textContent="Notifications are temporarily unavailable. Please refresh to try again.";
