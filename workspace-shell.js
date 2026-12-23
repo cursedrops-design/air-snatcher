@@ -4,7 +4,7 @@ if(document.documentElement.dataset.asShell==="1")return;
 document.documentElement.dataset.asShell="1";
 const owner=!!document.querySelector(".owner-sidebar");
 const groups=owner?[
-["Overview & Announcements",[["Overview","/primary-admin.html#ownerOverview"],["Account & Settings","/primary-admin.html#ownerSecuritySection"],["Announcements","/primary-admin.html#ownerAnnouncementsSection"],["Audit log","/primary-admin.html#auditSection"]]],
+["Overview & Announcements",[["Overview","/primary-admin.html#ownerOverview"],["Announcements","/primary-admin.html#ownerAnnouncementsSection"],["Audit log","/primary-admin.html#auditSection"]]],
 ["Campaign & Earn Oversight",[["Campaign management","/primary-admin.html#ownerCampaignSection"],["Earn Center oversight","/earn-center-admin.html"],["Creator marketplace","/marketplace-admin.html"],["Campaign analytics","/primary-admin.html#ownerCampaignAnalyticsSection"]]],
 ["Access, Plans & Controls",[["User Theme & Seasons","/primary-admin.html#seasonalThemeSection"],["Team & permissions","/primary-admin.html#teamSection"],["Plans & pricing","/primary-admin.html#manualCoinControlCard"],["Usage controls · Social API ₹0 protection","/primary-admin.html#usageSection"],["Users & memberships","/primary-admin.html#userSection"],["Rewards management","/primary-admin.html#rewardSection"]]],
 ["Support & Requests",[["Request inbox","/primary-admin.html#requestInboxSection"],["Membership enquiries","/primary-admin.html#membershipEnquirySection"],["Support inbox","/primary-admin.html#ownerSupportTicketsSection"],["Privacy requests","/primary-admin.html#ownerPrivacyRequestsSection"]]]
