@@ -393,7 +393,15 @@ async function openCampaignChat(applicationId){
   const values=await openDialog({title:"Brand–Creator private chat",description:"Messages and attachments are automatically and permanently deleted after 30 days. One attachment up to 750 KB per message.",html,fields:[{name:"body",label:"Message",type:"textarea",placeholder:"Write a message…"},{name:"attachment",label:"Attach image, PDF or text file (max 750 KB)",type:"file",accept:"image/jpeg,image/png,image/webp,image/gif,application/pdf,text/plain"}],submitLabel:"Send message"});
   if(!values)return;
   const body=String(values.body||"").trim(),file=values.attachment;let attachment=null;
-  if(file&&file.size){if(file.size>750000)throw Error("Attachment must be 750 KB or smaller.");const bytes=new Uint8Array(await file.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));attachment={name:file.name,mime:file.type,data:btoa(binary)};}
+  if(file&&file.size){
+   let upload=file,uploadName=file.name;
+   if(file.type.startsWith("image/")&&file.type!=="image/gif"){
+    try{const bitmap=await createImageBitmap(file),scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);const compressed=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",0.78));bitmap.close?.();if(compressed&&compressed.size<upload.size){upload=compressed;uploadName=file.name.replace(/\\.[^.]+$/,"")+".webp";}}catch{}
+   }
+   if(upload.size>750000)throw Error("Attachment must be 750 KB or smaller after image compression.");
+   const bytes=new Uint8Array(await upload.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+   attachment={name:uploadName,mime:upload.type||file.type,data:btoa(binary)};
+  }
   if(!body&&!attachment)throw Error("Write a message or choose an attachment.");
   await api("/api/marketplace/applications/"+applicationId+"/chat",{method:"POST",body:JSON.stringify({body,attachment})});
  }
