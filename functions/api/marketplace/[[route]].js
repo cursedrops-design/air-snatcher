@@ -375,9 +375,12 @@ export async function onRequest({request,env}){
      await db.prepare("INSERT OR IGNORE INTO marketplace_payment_records(id,application_id,brand_id,creator_id,amount,currency,status,approved_at,due_at) VALUES(?,?,?,?,?,?,'AWAITING_CREATOR_DETAILS',datetime('now'),datetime('now','+48 hours'))").bind(pid,aid,accepted.owner_id,accepted.creator_id,Number(accepted.compensation_amount||0),accepted.currency||"USD").run();
      const payment=await db.prepare("SELECT id FROM marketplace_payment_records WHERE application_id=?").bind(aid).first();
      if(payment)await addPaymentEvent(db,payment.id,user.id,"APPLICATION_ACCEPTED_PAYMENT_CREATED",{payment_terms:"DIRECT_BRAND_TO_CREATOR",awaiting_creator_details:true});
-     await notifyMarketplaceUser(db,accepted.creator_id,"Brand accepted your campaign application","Your creator application was accepted. Open Marketplace → My applications to add your payment details and continue.");
-
     }
+    if(status==="ACCEPTED")await notifyMarketplaceUser(db,accepted.creator_id,"Brand accepted your campaign application","Your creator application was accepted. Open Marketplace → My applications to review the next steps for this campaign.");
+   }
+   if(status==="DECLINED"){
+    const declined=await db.prepare("SELECT creator_id FROM marketplace_applications WHERE id=?").bind(aid).first();
+    if(declined)await notifyMarketplaceUser(db,declined.creator_id,"Brand declined your campaign application",text(b.note,1000)||"The brand did not select your application for this campaign.");
    }
    return json({application:await db.prepare("SELECT * FROM marketplace_applications WHERE id=?").bind(aid).first()});
   }
