@@ -114,6 +114,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_membership_payment_reference_unique
   ON membership_payment_requests(country_code, payment_reference)
   WHERE payment_reference <> '';
 
+CREATE TABLE IF NOT EXISTS primary_admin_membership_notifications (
+  id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL REFERENCES membership_payment_requests(id),
+  notification_type TEXT NOT NULL CHECK(notification_type IN ('NEW_REQUEST','PROOF_SUBMITTED','USER_NOTE')),
+  title TEXT NOT NULL,
+  message TEXT NOT NULL DEFAULT '',
+  read_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_primary_admin_membership_notifications_created
+  ON primary_admin_membership_notifications(read_at, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS membership_payment_events (
   id TEXT PRIMARY KEY,
   request_id TEXT NOT NULL REFERENCES membership_payment_requests(id),
