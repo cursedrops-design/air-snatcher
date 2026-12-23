@@ -513,7 +513,7 @@ export async function onRequest({request,env}){
    if(!body&&!att)return json({error:"Write a message or attach a file."},400);
    const mid=id();
    await db.prepare("INSERT INTO marketplace_chat_messages(id,application_id,sender_id,body,attachment_name,attachment_mime,attachment_size,attachment_base64) VALUES(?,?,?,?,?,?,?,?)").bind(mid,aid,user.id,body,name,mime,size,data).run();
-   await notifyMarketplaceUser(db,user.id===app.creator_id?app.owner_id:app.creator_id,"New campaign chat message","You have a new private message in an accepted Brand–Creator campaign.");
+   await notifyMarketplaceUser(db,user.id===app.creator_id?app.owner_id:app.creator_id,"New campaign chat message","You have a new private message in an accepted Brand–Creator campaign.","MARKETPLACE_CHAT");
    return json({success:true,message:{id:mid,sender_id:user.id,body,attachment_name:name,attachment_mime:mime,attachment_size:size,created_at:new Date().toISOString()}},201);
   }
   return json({error:"Marketplace route not found."},404);
