@@ -1432,7 +1432,7 @@ if(route==="primary-admin/support-tickets"){
     return json({error:"Method not allowed."},405);
    }
    if(route==="primary-admin/expired-memberships"){
-    if(!ownerAccess)return json({error:"Permanent membership deletion is reserved for the Primary Super Admin."},403);
+    if(!configuredPrimaryOwner)return json({error:"Permanent membership deletion is restricted to the configured Primary Super Admin account."},403);
     await ensureUsageProtectionSchema(db);
     await ensureVipMembershipSchema(db);
     const expiredWhere="u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) AND COALESCE(e.plan_key,u.plan_key,u.plan_tier,'FREE')<>'FREE' AND (e.status='EXPIRED' OR (e.expires_at IS NOT NULL AND datetime(e.expires_at)<=datetime('now')) OR (e.expires_at IS NULL AND u.plan_expires_at IS NOT NULL AND datetime(u.plan_expires_at)<=datetime('now')))";
