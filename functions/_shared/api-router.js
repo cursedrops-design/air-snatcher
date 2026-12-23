@@ -744,12 +744,25 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
       if(!["PROOF_SUBMITTED","UNDER_REVIEW"].includes(current.status))return json({error:"Only submitted payment proofs can be approved or rejected."},409);
       const note=String(b.note||"").trim().slice(0,2000);
       const status=action==="APPROVE"?"APPROVED":"REJECTED";
-      await db.batch([
+      const statements=[
        db.prepare("UPDATE membership_payment_requests SET status=?,owner_review_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,approved_at=CASE WHEN ?='APPROVED' THEN CURRENT_TIMESTAMP ELSE approved_at END,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,note,user.id,status,id),
        db.prepare("INSERT INTO membership_payment_events(id,request_id,actor_id,actor_role,event_type,details_json) VALUES(?,?,?,'PRIMARY_SUPER_ADMIN',?,?)").bind(crypto.randomUUID(),id,user.id,status,JSON.stringify({note})),
        db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_"+status,"MEMBERSHIP_PAYMENT_REQUEST",id,JSON.stringify({note}))
-      ]);
-      return json({success:true,status});
+      ];
+      if(action==="APPROVE"){
+       // Approval must grant the paid entitlement atomically with the payment state.
+       await ensureUsageProtectionSchema(db);
+       const price=await db.prepare("SELECT billing_period FROM membership_plan_prices WHERE country_code=? AND currency_code=? AND plan_key=? AND enabled=1").bind(current.country_code||"",current.currency_code||"",current.plan_key).first();
+       const requestDetails=await db.prepare("SELECT country_code,currency_code,plan_key FROM membership_payment_requests WHERE id=?").bind(id).first();
+       const billing=await db.prepare("SELECT billing_period FROM membership_plan_prices WHERE country_code=? AND currency_code=? AND plan_key=?").bind(requestDetails.country_code,requestDetails.currency_code,requestDetails.plan_key).first();
+       const expiresAt=billing?.billing_period==="MONTHLY"?new Date(Date.now()+30*86400000).toISOString():billing?.billing_period==="YEARLY"?new Date(Date.now()+365*86400000).toISOString():null;
+       statements.push(
+        db.prepare("INSERT INTO user_entitlements(user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES(?,?,'ACTIVE',CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET plan_key=excluded.plan_key,status='ACTIVE',starts_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(current.user_id,requestDetails.plan_key,expiresAt),
+        db.prepare("UPDATE users SET plan_key=?,plan_tier=?,plan_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(requestDetails.plan_key,requestDetails.plan_key,expiresAt,current.user_id)
+       );
+      }
+      await db.batch(statements);
+      return json({success:true,status,entitlement_activated:action==="APPROVE"});
      }
      return json({error:"Unsupported payment request action."},400);
     }
