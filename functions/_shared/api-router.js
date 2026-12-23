@@ -663,6 +663,17 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     }
     return json({error:"Method not allowed."},405);
   }
+  if(route==="membership/global-catalog"&&request.method==="GET"){
+   const country=String(url.searchParams.get("country")||"").trim().toUpperCase();
+   if(!/^[A-Z]{2}$/.test(country))return json({error:"Choose a valid two-letter country code."},400);
+   const [countryRow,prices,methods]=await Promise.all([
+    db.prepare("SELECT country_code,country_name,default_currency FROM payment_countries WHERE country_code=? AND enabled=1").bind(country).first(),
+    db.prepare("SELECT p.id,p.country_code,p.currency_code,p.plan_key,p.amount_minor,p.billing_period FROM membership_plan_prices p JOIN payment_country_currencies c ON c.country_code=p.country_code AND c.currency_code=p.currency_code AND c.enabled=1 WHERE p.country_code=? AND p.enabled=1 ORDER BY p.currency_code,p.plan_key").bind(country).all(),
+    db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,gateway_mode FROM membership_payment_methods WHERE country_code=? AND enabled=1 AND gateway_mode='MANUAL' ORDER BY display_name").bind(country).all()
+   ]);
+   if(!countryRow)return json({error:"Membership payments are not configured for this country yet."},404);
+   return json({country:countryRow,prices:prices.results||[],methods:methods.results||[],payment_available:(prices.results||[]).length>0&&(methods.results||[]).length>0});
+  }
   if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){
    const ownerRole=String(user.role||"").trim().toUpperCase()==="PRIMARY_SUPER_ADMIN";
    const ownerRecord=await db.prepare("SELECT user_id,status FROM primary_admins WHERE status='ACTIVE' AND (user_id=? OR (lower(email)=? AND ?=1)) LIMIT 1").bind(user.id,String(identity.email||"").trim().toLowerCase(),identity.emailVerified?1:0).first();
@@ -677,6 +688,44 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    }
    const staffAccess=ownerAccess?null:assignedRole;
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
+   if(route==="primary-admin/global-membership-catalog"){
+    if(!ownerAccess)return json({error:"Global membership settings are reserved for the Primary Super Admin."},403);
+    if(request.method==="GET"){
+     const [countries,prices,methods]=await Promise.all([
+      db.prepare("SELECT c.country_code,c.country_name,c.default_currency,c.enabled,cc.currency_code,cc.is_default,cc.enabled AS currency_enabled FROM payment_countries c LEFT JOIN payment_country_currencies cc ON cc.country_code=c.country_code ORDER BY c.country_name,cc.is_default DESC,cc.currency_code").all(),
+      db.prepare("SELECT id,country_code,currency_code,plan_key,amount_minor,billing_period,enabled,updated_at FROM membership_plan_prices ORDER BY country_code,currency_code,plan_key").all(),
+      db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode,updated_at FROM membership_payment_methods ORDER BY country_code,display_name").all()
+     ]);
+     return json({countries:countries.results||[],prices:prices.results||[],methods:methods.results||[]});
+    }
+    if(request.method==="PUT"){
+     const b=await request.json().catch(()=>null),action=String(b?.action||"").toLowerCase();
+     if(action==="price"){
+      const country=String(b.country_code||"").trim().toUpperCase(),currency=String(b.currency_code||"").trim().toUpperCase(),plan=String(b.plan_key||"").trim().toUpperCase(),period=String(b.billing_period||"").trim().toUpperCase(),amount=Number(b.amount_minor),enabled=b.enabled===true?1:0;
+      if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency)||!/^[A-Z0-9_]{2,40}$/.test(plan)||!Number.isSafeInteger(amount)||amount<1||!["MONTHLY","YEARLY","CUSTOM"].includes(period))return json({error:"Enter a valid country, currency, plan, positive minor-unit amount and billing period."},400);
+      const supported=await db.prepare("SELECT 1 AS ok FROM payment_country_currencies WHERE country_code=? AND currency_code=? AND enabled=1").bind(country,currency).first();
+      if(!supported)return json({error:"This currency is not enabled for the selected country."},409);
+      const id=crypto.randomUUID();
+      await db.prepare("INSERT INTO membership_plan_prices(id,country_code,currency_code,plan_key,amount_minor,billing_period,enabled,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(country_code,currency_code,plan_key) DO UPDATE SET amount_minor=excluded.amount_minor,billing_period=excluded.billing_period,enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(id,country,currency,plan,amount,period,enabled,user.id,user.id).run();
+      const saved=await db.prepare("SELECT id,country_code,currency_code,plan_key,amount_minor,billing_period,enabled FROM membership_plan_prices WHERE country_code=? AND currency_code=? AND plan_key=?").bind(country,currency,plan).first();
+      await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"GLOBAL_MEMBERSHIP_PRICE_UPDATED","MEMBERSHIP_PLAN_PRICE",saved.id,JSON.stringify({country,currency,plan,amount_minor:amount,enabled:!!enabled})).run();
+      return json({success:true,price:saved});
+     }
+     if(action==="method"){
+      const country=String(b.country_code||"").trim().toUpperCase(),currency=String(b.currency_code||"").trim().toUpperCase(),code=String(b.method_code||"").trim().toUpperCase(),name=String(b.display_name||"").trim().slice(0,100),provider=String(b.provider_name||"").trim().slice(0,100),instructions=String(b.instructions_public||"").trim().slice(0,2000),enabled=b.enabled===true?1:0;
+      if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency)||!/^[A-Z0-9_]{2,40}$/.test(code)||name.length<2)return json({error:"Enter valid country, currency, method code and display name."},400);
+      const supported=await db.prepare("SELECT 1 AS ok FROM payment_country_currencies WHERE country_code=? AND currency_code=? AND enabled=1").bind(country,currency).first();
+      if(!supported)return json({error:"This currency is not enabled for the selected country."},409);
+      const id=crypto.randomUUID();
+      await db.prepare("INSERT INTO membership_payment_methods(id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,'MANUAL',?,?) ON CONFLICT(country_code,method_code,currency_code) DO UPDATE SET display_name=excluded.display_name,provider_name=excluded.provider_name,instructions_public=excluded.instructions_public,enabled=excluded.enabled,gateway_mode='MANUAL',updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(id,country,code,name,provider,currency,instructions,enabled,user.id,user.id).run();
+      const saved=await db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode FROM membership_payment_methods WHERE country_code=? AND method_code=? AND currency_code=?").bind(country,code,currency).first();
+      await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"GLOBAL_MEMBERSHIP_METHOD_UPDATED","MEMBERSHIP_PAYMENT_METHOD",saved.id,JSON.stringify({country,currency,method:code,enabled:!!enabled})).run();
+      return json({success:true,method:saved});
+     }
+     return json({error:"Choose a supported global membership setting action."},400);
+    }
+    return json({error:"Method not allowed."},405);
+   }
    if(route==="admin/manual-coins"||route==="primary-admin/manual-coins"){
     if(!ownerAccess)return json({error:"Manual coin adjustments are reserved for the authenticated Primary Super Admin."},403);
     if(request.method!=="POST")return json({error:"Method not allowed."},405);
