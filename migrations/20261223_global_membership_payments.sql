@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS membership_payment_requests (
   beneficiary_snapshot_encrypted TEXT NOT NULL DEFAULT '',
   payment_reference TEXT NOT NULL DEFAULT '',
   receipt_object_key TEXT NOT NULL DEFAULT '',
+  receipt_data TEXT NOT NULL DEFAULT '',
   receipt_mime TEXT NOT NULL DEFAULT '',
   receipt_size INTEGER NOT NULL DEFAULT 0,
   user_note TEXT NOT NULL DEFAULT '',
