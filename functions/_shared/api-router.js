@@ -742,12 +742,22 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    }
    const staffAccess=ownerAccess?null:assignedRole;
    const staffPermissions=staffAccess?.status==="ACTIVE"?JSON.parse(staffAccess.permissions_json||"[]"):[];
+   if(route==="primary-admin/membership-payment-receipt"){
+    if(!ownerAccess)return json({error:"Receipt access is reserved for the Primary Super Admin."},403);
+    if(request.method!=="GET")return json({error:"Method not allowed."},405);
+    const id=String(url.searchParams.get("id")||"").trim();
+    if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:"Choose a valid payment request."},400);
+    const receipt=await db.prepare("SELECT id,receipt_data,receipt_mime,receipt_size,payment_reference,user_id FROM membership_payment_requests WHERE id=?").bind(id).first();
+    if(!receipt||!receipt.receipt_data)return json({error:"Receipt proof is not available."},404);
+    if(!["image/jpeg","image/png","image/webp"].includes(receipt.receipt_mime))return json({error:"Unsupported receipt format."},415);
+    return json({receipt:{request_id:receipt.id,data:receipt.receipt_data,mime:receipt.receipt_mime,size:receipt.receipt_size,payment_reference:receipt.payment_reference,user_id:receipt.user_id}});
+   }
    if(route==="primary-admin/global-membership-requests"){
     if(!ownerAccess)return json({error:"Membership payment requests are reserved for the Primary Super Admin."},403);
     if(request.method==="GET"){
      const status=String(url.searchParams.get("status")||"").trim().toUpperCase();
      const where=status&&["AWAITING_OWNER_DETAILS","AWAITING_USER_PAYMENT","PROOF_SUBMITTED","UNDER_REVIEW","APPROVED","REJECTED","CANCELLED","REFUND_PENDING","REFUNDED","DISPUTED","EXPIRED"].includes(status)?" WHERE r.status=?":"";
-     const rows=await db.prepare("SELECT r.id,r.user_id,u.email AS user_email,u.display_name,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.status,r.owner_instructions_snapshot,r.payment_reference,r.user_note,r.owner_review_note,r.created_at,r.updated_at,m.display_name AS payment_method,m.provider_name FROM membership_payment_requests r JOIN users u ON u.id=r.user_id JOIN payment_countries c ON c.country_code=r.country_code JOIN membership_payment_methods m ON m.id=r.payment_method_id"+where+" ORDER BY r.created_at DESC LIMIT 250").bind(...(where?[status]:[])).all();
+     const rows=await db.prepare("SELECT r.id,r.user_id,u.email AS user_email,u.display_name,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.status,r.owner_instructions_snapshot,r.payment_reference,r.receipt_mime,r.receipt_size,r.user_note,r.owner_review_note,r.created_at,r.updated_at,m.display_name AS payment_method,m.provider_name FROM membership_payment_requests r JOIN users u ON u.id=r.user_id JOIN payment_countries c ON c.country_code=r.country_code JOIN membership_payment_methods m ON m.id=r.payment_method_id"+where+" ORDER BY r.created_at DESC LIMIT 250").bind(...(where?[status]:[])).all();
      const notifications=await db.prepare("SELECT id,request_id,notification_type,title,message,created_at FROM primary_admin_membership_notifications WHERE read_at IS NULL ORDER BY created_at DESC LIMIT 100").all();
      return json({requests:rows.results||[],notifications:notifications.results||[],unread_notifications:(notifications.results||[]).length});
     }
