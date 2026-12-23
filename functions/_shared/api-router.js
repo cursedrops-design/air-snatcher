@@ -752,7 +752,6 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
       if(action==="APPROVE"){
        // Approval must grant the paid entitlement atomically with the payment state.
        await ensureUsageProtectionSchema(db);
-       const price=await db.prepare("SELECT billing_period FROM membership_plan_prices WHERE country_code=? AND currency_code=? AND plan_key=? AND enabled=1").bind(current.country_code||"",current.currency_code||"",current.plan_key).first();
        const requestDetails=await db.prepare("SELECT country_code,currency_code,plan_key FROM membership_payment_requests WHERE id=?").bind(id).first();
        const billing=await db.prepare("SELECT billing_period FROM membership_plan_prices WHERE country_code=? AND currency_code=? AND plan_key=?").bind(requestDetails.country_code,requestDetails.currency_code,requestDetails.plan_key).first();
        const expiresAt=billing?.billing_period==="MONTHLY"?new Date(Date.now()+30*86400000).toISOString():billing?.billing_period==="YEARLY"?new Date(Date.now()+365*86400000).toISOString():null;
