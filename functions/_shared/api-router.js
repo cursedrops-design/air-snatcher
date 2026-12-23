@@ -681,7 +681,8 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     await db.batch([
      db.prepare("INSERT INTO membership_payment_requests(id,user_id,country_code,currency_code,plan_key,plan_name_snapshot,amount_minor,payment_method_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'AWAITING_OWNER_DETAILS',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id,user.id,country,currency,plan,plan,price.amount_minor,method.id),
      db.prepare("INSERT INTO membership_payment_events(id,request_id,actor_id,actor_role,event_type,details_json) VALUES(?,?,?,'USER','REQUEST_CREATED',?)").bind(crypto.randomUUID(),id,user.id,JSON.stringify({country,currency,plan,amount_minor:price.amount_minor,payment_method:method.id})),
-     db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_REQUESTED","MEMBERSHIP_PAYMENT_REQUEST",id,JSON.stringify({country,currency,plan}))
+     db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_REQUESTED","MEMBERSHIP_PAYMENT_REQUEST",id,JSON.stringify({country,currency,plan})),
+     db.prepare("INSERT INTO primary_admin_membership_notifications(id,request_id,notification_type,title,message) VALUES(?,?,'NEW_REQUEST',?,?)").bind(crypto.randomUUID(),id,"New membership payment request","A user submitted a "+plan+" membership request for "+country+" ("+currency+").")
     ]);
     return json({success:true,request:{id,status:"AWAITING_OWNER_DETAILS",country_code:country,country_name:countryRow.country_name,currency_code:currency,plan_key:plan,amount_minor:price.amount_minor,payment_method:method.display_name}},201);
    }
@@ -722,7 +723,8 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      const status=String(url.searchParams.get("status")||"").trim().toUpperCase();
      const where=status&&["AWAITING_OWNER_DETAILS","AWAITING_USER_PAYMENT","PROOF_SUBMITTED","UNDER_REVIEW","APPROVED","REJECTED","CANCELLED","REFUND_PENDING","REFUNDED","DISPUTED","EXPIRED"].includes(status)?" WHERE r.status=?":"";
      const rows=await db.prepare("SELECT r.id,r.user_id,u.email AS user_email,u.display_name,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.status,r.owner_instructions_snapshot,r.payment_reference,r.user_note,r.owner_review_note,r.created_at,r.updated_at,m.display_name AS payment_method,m.provider_name FROM membership_payment_requests r JOIN users u ON u.id=r.user_id JOIN payment_countries c ON c.country_code=r.country_code JOIN membership_payment_methods m ON m.id=r.payment_method_id"+where+" ORDER BY r.created_at DESC LIMIT 250").bind(...(where?[status]:[])).all();
-     return json({requests:rows.results||[]});
+     const notifications=await db.prepare("SELECT id,request_id,notification_type,title,message,created_at FROM primary_admin_membership_notifications WHERE read_at IS NULL ORDER BY created_at DESC LIMIT 100").all();
+     return json({requests:rows.results||[],notifications:notifications.results||[],unread_notifications:(notifications.results||[]).length});
     }
     if(request.method==="PATCH"){
      const b=await request.json().catch(()=>null),id=String(b?.id||"").trim(),action=String(b?.action||"").trim().toUpperCase();
