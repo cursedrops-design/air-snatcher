@@ -528,6 +528,8 @@ async function loadGlobalMembershipCatalog(){
  const notice=$("globalPriceNotice");try{
   globalMembershipCatalog=await api("primary-admin/global-membership-catalog");
   renderGlobalBasePrices();
+  const firstBase=(globalMembershipCatalog.global_base_prices||[]).find(x=>x.plan_key===$("globalBasePlan").value)||(globalMembershipCatalog.global_base_prices||[])[0];
+  if(firstBase){$("globalBasePlan").value=firstBase.plan_key;$("globalBaseAmount").value=(Number(firstBase.amount_minor)/100).toFixed(2);$("globalBasePeriod").value=firstBase.billing_period;}
   const unique=[...new Map((globalMembershipCatalog.countries||[]).map(x=>[x.country_code,x])).values()];
   const options=unique.map(c=>'<option value="'+escapeHTML(c.country_code)+'">'+escapeHTML(c.country_name)+' ('+escapeHTML(c.default_currency)+')</option>').join("");
   $("globalPriceCountry").innerHTML=options;$("globalMethodCountry").innerHTML=options;
