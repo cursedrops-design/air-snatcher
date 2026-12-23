@@ -453,13 +453,21 @@ export async function onRequest({request,env}){
     await addPaymentEvent(db,pid,user.id,"PAYMENT_DISPUTED",{reason});await refreshPaymentCompliance(db);return json({success:true,status:"DISPUTED"});
    }
   }
+  const chatFileRoute=route.match(/^applications\/([a-f0-9-]+)\/chat\/([a-f0-9-]+)\/file$/i);
+  if(chatFileRoute&&request.method==="GET"){
+   const aid=chatFileRoute[1],mid=chatFileRoute[2],app=await db.prepare("SELECT a.creator_id,a.status,c.owner_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+   if(!app||![app.creator_id,app.owner_id].includes(user.id)||!["ACCEPTED","SHORTLISTED","COMPLETED"].includes(app.status))return json({error:"Chat attachment unavailable."},404);
+   const file=await db.prepare("SELECT attachment_name,attachment_mime,attachment_size,attachment_base64 FROM marketplace_chat_messages WHERE id=? AND application_id=? AND created_at>=datetime('now','-30 days')").bind(mid,aid).first();
+   if(!file||!file.attachment_base64)return json({error:"Attachment not found or expired."},404);
+   return json({attachment:file});
+  }
   const chatRoute=route.match(/^applications\/([a-f0-9-]+)\/chat$/i);
   if(chatRoute&&(request.method==="GET"||request.method==="POST")){
    const aid=chatRoute[1],app=await db.prepare("SELECT a.creator_id,a.status,c.owner_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
    if(!app||![app.creator_id,app.owner_id].includes(user.id)||!["ACCEPTED","SHORTLISTED","COMPLETED"].includes(app.status))return json({error:"Campaign chat is available only to the accepted brand and creator."},404);
    await purgeExpiredMarketplaceChats(db);
    if(request.method==="GET"){
-    const rows=await db.prepare("SELECT id,sender_id,body,attachment_name,attachment_mime,attachment_size,attachment_base64,created_at FROM marketplace_chat_messages WHERE application_id=? AND created_at>=datetime('now','-30 days') ORDER BY created_at ASC LIMIT 100").bind(aid).all();
+    const rows=await db.prepare("SELECT id,sender_id,body,attachment_name,attachment_mime,attachment_size,created_at FROM marketplace_chat_messages WHERE application_id=? AND created_at>=datetime('now','-30 days') ORDER BY created_at ASC LIMIT 100").bind(aid).all();
     return json({messages:rows.results||[],retention_days:30,max_attachment_bytes:750000});
    }
    const b=await request.json().catch(()=>({})),body=text(b.body,5000),att=b.attachment&&typeof b.attachment==="object"?b.attachment:null;
@@ -474,7 +482,7 @@ export async function onRequest({request,env}){
    if(!body&&!att)return json({error:"Write a message or attach a file."},400);
    const mid=id();
    await db.prepare("INSERT INTO marketplace_chat_messages(id,application_id,sender_id,body,attachment_name,attachment_mime,attachment_size,attachment_base64) VALUES(?,?,?,?,?,?,?,?)").bind(mid,aid,user.id,body,name,mime,size,data).run();
-   return json({success:true,message:{id:mid,sender_id:user.id,body,attachment_name:name,attachment_mime:mime,attachment_size:size,attachment_base64:data,created_at:new Date().toISOString()}},201);
+   return json({success:true,message:{id:mid,sender_id:user.id,body,attachment_name:name,attachment_mime:mime,attachment_size:size,created_at:new Date().toISOString()}},201);
   }
   return json({error:"Marketplace route not found."},404);
  }catch(e){const status=Number.isInteger(e.status)?e.status:500;const message=status===503?e.message:"Marketplace request failed.";return json({error:message||"Marketplace request failed."},status)}
