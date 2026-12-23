@@ -511,6 +511,7 @@ export async function onRequest({request,env}){
     if(size<1||size>750000)return json({error:"Each attachment must be 750 KB or smaller."},400);
    }
    if(!body&&!att)return json({error:"Write a message or attach a file."},400);
+   if(size>0){const usage=await db.prepare("SELECT COALESCE(SUM(attachment_size),0) AS bytes FROM marketplace_chat_messages WHERE application_id=? AND created_at>=datetime('now','-30 days')").bind(aid).first();if(Number(usage?.bytes||0)+size>10*1024*1024)return json({error:"This campaign chat has reached its 10 MB attachment allowance for the 30-day period."},413);}
    const mid=id();
    await db.prepare("INSERT INTO marketplace_chat_messages(id,application_id,sender_id,body,attachment_name,attachment_mime,attachment_size,attachment_base64) VALUES(?,?,?,?,?,?,?,?)").bind(mid,aid,user.id,body,name,mime,size,data).run();
    await notifyMarketplaceUser(db,user.id===app.creator_id?app.owner_id:app.creator_id,"New campaign chat message","You have a new private message in an accepted Brand–Creator campaign.","MARKETPLACE_CHAT");
