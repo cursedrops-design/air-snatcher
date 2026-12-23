@@ -393,7 +393,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  return json({schedules:schedules.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
  
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","primary-admin/global-membership-catalog","primary-admin/global-membership-requests","primary-admin/membership-payment-receipt","membership/global-catalog","membership/payment-requests","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/expired-memberships","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","primary-admin/global-membership-catalog","primary-admin/global-membership-requests","primary-admin/membership-payment-receipt","membership/global-catalog","membership/payment-requests","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -1429,6 +1429,33 @@ if(route==="primary-admin/support-tickets"){
        db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,status==="APPROVED"?"ACCOUNT_CLOSURE_APPROVED":"ACCOUNT_CLOSURE_DECLINED","USER_ACCOUNT",target.user_id,JSON.stringify({request_id:id,review_note:note,previous_account_status:target.account_status,account_status:status==="APPROVED"?"SUSPENDED":target.account_status})),
        db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),target.user_id,"ACCOUNT_CLOSURE_REVIEWED","USER_ACCOUNT",target.user_id,JSON.stringify({request_id:id,status,account_status:status==="APPROVED"?"SUSPENDED":target.account_status}))
       ]);return json({success:true,request_id:id,status,account_status:status==="APPROVED"?"SUSPENDED":target.account_status})}
+    return json({error:"Method not allowed."},405);
+   }
+   if(route==="primary-admin/expired-memberships"){
+    if(!ownerAccess)return json({error:"Permanent membership deletion is reserved for the Primary Super Admin."},403);
+    await ensureUsageProtectionSchema(db);
+    await ensureVipMembershipSchema(db);
+    const expiredWhere="u.role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id) AND COALESCE(e.plan_key,u.plan_key,u.plan_tier,'FREE')<>'FREE' AND (e.status='EXPIRED' OR (e.expires_at IS NOT NULL AND datetime(e.expires_at)<=datetime('now')) OR (e.expires_at IS NULL AND u.plan_expires_at IS NOT NULL AND datetime(u.plan_expires_at)<=datetime('now')))";
+    if(request.method==="GET"){
+     const rows=await db.prepare("SELECT u.id AS user_id,u.email,u.display_name,COALESCE(e.plan_key,u.plan_key,u.plan_tier,'FREE') AS plan_key,COALESCE(p.display_name,e.plan_key,u.plan_key,u.plan_tier,'Paid plan') AS plan_name,COALESCE(e.status,'EXPIRED') AS entitlement_status,COALESCE(e.expires_at,u.plan_expires_at) AS expires_at FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id LEFT JOIN plan_catalog p ON p.plan_key=COALESCE(e.plan_key,u.plan_key,u.plan_tier) WHERE "+expiredWhere+" ORDER BY datetime(COALESCE(e.expires_at,u.plan_expires_at)) ASC,u.email COLLATE NOCASE ASC LIMIT 500").all();
+     return json({memberships:rows.results||[],total:(rows.results||[]).length,limit:500});
+    }
+    if(request.method==="DELETE"){
+     const body=await request.json().catch(()=>null);
+     const ids=[...new Set((Array.isArray(body?.user_ids)?body.user_ids:(body?.user_id?[body.user_id]:[])).map(x=>String(x||'').trim()).filter(x=>x&&x.length<=128))];
+     if(!ids.length||ids.length>100)return json({error:"Select between 1 and 100 expired memberships per deletion."},400);
+     const marks=ids.map(()=>"?").join(",");
+     const selected=await db.prepare("SELECT u.id FROM users u LEFT JOIN user_entitlements e ON e.user_id=u.id WHERE u.id IN ("+marks+") AND "+expiredWhere).bind(...ids).all();
+     const valid=(selected.results||[]).map(x=>x.id);
+     if(valid.length!==ids.length)return json({error:"One or more selected memberships are no longer expired or are not eligible. Refresh the list; nothing was deleted."},409);
+     const validMarks=valid.map(()=>"?").join(",");
+     const statements=[
+      db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',plan_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id IN ("+validMarks+") AND role='USER'").bind(...valid),
+      db.prepare("DELETE FROM user_entitlements WHERE user_id IN ("+validMarks+") AND EXISTS (SELECT 1 FROM users u WHERE u.id=user_entitlements.user_id AND (user_entitlements.status='EXPIRED' OR (user_entitlements.expires_at IS NOT NULL AND datetime(user_entitlements.expires_at)<=datetime('now')) OR (user_entitlements.expires_at IS NULL AND u.plan_expires_at IS NOT NULL AND datetime(u.plan_expires_at)<=datetime('now'))))").bind(...valid)
+     ];
+     const result=await db.batch(statements);
+     return json({success:true,deleted_count:Number(result?.[1]?.meta?.changes||0)});
+    }
     return json({error:"Method not allowed."},405);
    }
    if(route==="primary-admin/users"&&request.method==="GET"){
