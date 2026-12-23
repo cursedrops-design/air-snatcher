@@ -731,6 +731,12 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:"Choose a valid payment request."},400);
      const current=await db.prepare("SELECT id,user_id,status FROM membership_payment_requests WHERE id=?").bind(id).first();
      if(!current)return json({error:"Payment request not found."},404);
+     if(action==="MARK_NOTIFICATION_READ"){
+      const notificationId=String(b.notification_id||"").trim();
+      if(!/^[a-f0-9-]{36}$/i.test(notificationId))return json({error:"Choose a valid notification."},400);
+      const result=await db.prepare("UPDATE primary_admin_membership_notifications SET read_at=CURRENT_TIMESTAMP WHERE id=?").bind(notificationId).run();
+      return json({success:true,marked_read:Number(result.meta?.changes||0)>0});
+     }
      if(action==="PROVIDE_DETAILS"){
       const instructions=String(b.instructions||"").trim();
       if(instructions.length<5||instructions.length>4000)return json({error:"Enter payment instructions between 5 and 4,000 characters."},400);
