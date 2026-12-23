@@ -152,7 +152,7 @@ async function mockedWorkspace(browser,role){
   await visit(p,"/earn-center-admin.html");await p.waitForFunction(()=>document.querySelector("h1")?.textContent?.includes("Earn Center Oversight"),null,{timeout:30000});
   check(await p.locator("#notifications").isVisible()&&await p.locator("#campaignCount").isVisible(),"Primary Owner Earn Center page renders global notification inbox and campaign metrics");
   check(await p.locator("#markAllRead").isVisible(),"Primary Owner can access the global notification read control");
-  await visit(p,"/marketplace-admin.html");await p.waitForFunction(()=>document.querySelector("h1")?.textContent?.includes("Campaign oversight"),null,{timeout:30000});
+  await visit(p,"/marketplace-admin.html");await p.waitForFunction(()=>document.querySelector("main.owner-content>header h1")?.textContent?.includes("Creator marketplace")&&document.querySelector("#campaignOversight h2")?.textContent?.includes("Campaign oversight"),null,{timeout:30000});
   await p.waitForFunction(()=>document.querySelector("#systemHealth")?.textContent?.includes("Payout encryption: READY"),null,{timeout:20000});
   check(await p.locator("#systemHealth").isVisible()&&await p.locator("#audienceQueue").isVisible()&&await p.locator("#paymentQueue").isVisible(),"Primary Owner marketplace workspace renders D1/encryption readiness, follower review and payment dispute queues");
   check(await p.locator("#brandQueue").isVisible()&&await p.locator('[data-brand-review="qa-brand-user123"][data-brand-status="APPROVED"]').count()===1,"Primary Super Admin marketplace workspace renders the pending brand approval queue");
