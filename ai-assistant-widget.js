@@ -186,7 +186,7 @@ export function mountAiCreator(api){
    try{
     if(!voiceBlob&&contentIntent(content)){
      try{
-      const ai=await api("/api/ai-assistant/chat",{method:"POST",body:JSON.stringify({messages:[{role:"user",content}],page_context:pageContext()})});
+      const ai=await api("/api/ai-assistant/chat",{method:"POST",body:JSON.stringify({messages:history.slice(-10),page_context:pageContext()})});
       const reply=String(ai.reply||"").trim();
       if(!reply)throw Error("The AI provider returned an empty response.");
       if(isProviderFailure(reply))throw Error(reply);

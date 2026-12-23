@@ -21,6 +21,11 @@ jobs:
           node-version: 22
       - name: Check Pages API syntax
         run: node --check "functions/api/[[route]].js"
+      - name: Check marketplace API, scheduler and Brand–Creator workflows
+        run: |
+          node --check 'functions/api/marketplace/[[route]].js'
+          node --check 'functions/api/social-auth/[[route]].js'
+          node scripts/check-marketplace.mjs
       - name: Test Primary Admin per-user plan controls
         run: node scripts/check-primary-admin-controls.mjs
       - name: Check inline workspace scripts
