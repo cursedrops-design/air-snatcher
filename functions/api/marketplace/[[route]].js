@@ -39,6 +39,9 @@ async function ensureSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_creator_payouts (application_id TEXT PRIMARY KEY REFERENCES marketplace_applications(id) ON DELETE CASCADE,creator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,country_code TEXT NOT NULL,method TEXT NOT NULL,payout_ciphertext TEXT NOT NULL,payout_iv TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_payment_records (id TEXT PRIMARY KEY,application_id TEXT NOT NULL UNIQUE REFERENCES marketplace_applications(id) ON DELETE CASCADE,brand_id TEXT NOT NULL REFERENCES users(id),creator_id TEXT NOT NULL REFERENCES users(id),amount REAL NOT NULL,currency TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'AWAITING_PAYMENT',approved_at TEXT NOT NULL,due_at TEXT NOT NULL,paid_marked_at TEXT,transaction_reference TEXT NOT NULL DEFAULT '',creator_confirmed_at TEXT,disputed_at TEXT,dispute_reason TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_payment_events (id TEXT PRIMARY KEY,payment_id TEXT NOT NULL REFERENCES marketplace_payment_records(id) ON DELETE CASCADE,actor_id TEXT NOT NULL REFERENCES users(id),event_type TEXT NOT NULL,details_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_chat_messages (id TEXT PRIMARY KEY,application_id TEXT NOT NULL REFERENCES marketplace_applications(id) ON DELETE CASCADE,sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,body TEXT NOT NULL DEFAULT '',attachment_name TEXT NOT NULL DEFAULT '',attachment_mime TEXT NOT NULL DEFAULT '',attachment_size INTEGER NOT NULL DEFAULT 0,attachment_base64 TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_chat_expiry ON marketplace_chat_messages(created_at)").run();
+ await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_chat_application ON marketplace_chat_messages(application_id,created_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_brand_compliance (brand_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,status TEXT NOT NULL DEFAULT 'CLEAR',reason TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_campaign_terms (campaign_id TEXT PRIMARY KEY REFERENCES marketplace_campaigns(id) ON DELETE CASCADE,brand_id TEXT NOT NULL REFERENCES users(id),terms_version TEXT NOT NULL,accepted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_brand_profiles (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,business_name TEXT NOT NULL,website_url TEXT NOT NULL,country_code TEXT NOT NULL,business_type TEXT NOT NULL,contact_name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED','SUSPENDED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -91,6 +94,7 @@ async function refreshPaymentCompliance(db){
  await db.prepare("UPDATE marketplace_brand_compliance SET status='CLEAR',reason='',updated_at=CURRENT_TIMESTAMP WHERE status<>'CLEAR' AND NOT EXISTS(SELECT 1 FROM marketplace_payment_records p WHERE p.brand_id=marketplace_brand_compliance.brand_id AND p.status IN ('OVERDUE','DISPUTED'))").run();
 }
 const addPaymentEvent=(db,pid,actor,event,details={})=>db.prepare("INSERT INTO marketplace_payment_events(id,payment_id,actor_id,event_type,details_json) VALUES(?,?,?,?,?)").bind(id(),pid,actor,event,JSON.stringify(details)).run();
+async function purgeExpiredMarketplaceChats(db){await db.prepare("DELETE FROM marketplace_chat_messages WHERE created_at<=datetime('now','-30 days')").run();}
 
 export async function onRequest({request,env}){
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":new URL(request.url).origin,"Access-Control-Allow-Methods":"GET,POST,PATCH,OPTIONS","Access-Control-Allow-Headers":"Authorization,Content-Type"}});
@@ -105,6 +109,7 @@ export async function onRequest({request,env}){
    if(!owner)return json({error:"Primary Super Admin access is required."},403);
    await ensureSchema(db);
    await refreshPaymentCompliance(db);
+   await purgeExpiredMarketplaceChats(db);
    if(route==="admin/health"&&request.method==="GET"){
     try{
      const probe={probe:"AIR-SNATCHER-PAYOUT-KEY-CHECK",created_at:new Date().toISOString()};
@@ -180,6 +185,7 @@ export async function onRequest({request,env}){
   }
   await ensureSchema(db);
   await refreshPaymentCompliance(db);
+  await purgeExpiredMarketplaceChats(db);
   const ownerRow=await db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(who.id).first();const ownerPreview=!!ownerRow&&request.method==="GET"&&["campaigns","mine"].includes(route);const user=await standardUser(db,who,ownerPreview);
   const planDefaults={FREE:{campaigns:5,creator_slots:2,applications_monthly:2},PREMIUM:{campaigns:3,creator_slots:10,applications_monthly:15},PREMIUM_PLUS:{campaigns:10,creator_slots:25,applications_monthly:0},ULTIMATE_PREMIUM:{campaigns:25,creator_slots:50,applications_monthly:0},ULTRA_ULTIMATE_PREMIUM:{campaigns:50,creator_slots:100,applications_monthly:0},PREMIUM_PLUS_PLUS:{campaigns:10000,creator_slots:10000,applications_monthly:0}};
   const entitlement=await db.prepare("SELECT plan_key,status,expires_at FROM user_entitlements WHERE user_id=?").bind(user.id).first();
@@ -342,6 +348,15 @@ export async function onRequest({request,env}){
    
    const changed=await db.prepare("UPDATE marketplace_applications SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM marketplace_campaigns c WHERE c.id=marketplace_applications.campaign_id AND c.owner_id=? AND (?<>'ACCEPTED' OR (c.status='OPEN' AND (marketplace_applications.status='ACCEPTED' OR (SELECT COUNT(*) FROM marketplace_applications x WHERE x.campaign_id=c.id AND x.status IN ('ACCEPTED','COMPLETED') AND x.id<>marketplace_applications.id)<c.slots))))").bind(status,text(b.note,1000),aid,user.id,status).run();
    if(!(changed.meta?.changes>0))return json({error:"Campaign is not open or all creator slots are filled. No application status was changed."},409);
+   if(status==="ACCEPTED"){
+    const accepted=await db.prepare("SELECT a.creator_id,c.owner_id,c.compensation_type,c.compensation_amount,c.currency FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+    if(String(accepted?.compensation_type||"").toUpperCase()==="PAID"){
+     const pid=id();
+     await db.prepare("INSERT OR IGNORE INTO marketplace_payment_records(id,application_id,brand_id,creator_id,amount,currency,status,approved_at,due_at) VALUES(?,?,?,?,?,?,'AWAITING_CREATOR_DETAILS',datetime('now'),datetime('now','+48 hours'))").bind(pid,aid,accepted.owner_id,accepted.creator_id,Number(accepted.compensation_amount||0),accepted.currency||"USD").run();
+     const payment=await db.prepare("SELECT id FROM marketplace_payment_records WHERE application_id=?").bind(aid).first();
+     if(payment)await addPaymentEvent(db,payment.id,user.id,"APPLICATION_ACCEPTED_PAYMENT_CREATED",{payment_terms:"DIRECT_BRAND_TO_CREATOR",awaiting_creator_details:true});
+    }
+   }
    return json({application:await db.prepare("SELECT * FROM marketplace_applications WHERE id=?").bind(aid).first()});
   }
   const submissionCreate=route.match(/^applications\/([a-f0-9-]+)\/submissions$/i);
@@ -385,7 +400,7 @@ export async function onRequest({request,env}){
   if(payoutMatch&&request.method==="POST"){
    const aid=payoutMatch[1],app=await db.prepare("SELECT id,creator_id,status FROM marketplace_applications WHERE id=?").bind(aid).first();if(!app||app.creator_id!==user.id)return json({error:"Application not found."},404);
    if(!["ACCEPTED","SHORTLISTED"].includes(app.status))return json({error:"Payout details can only be added after acceptance."},409);
-   const payoutLocked=await db.prepare("SELECT 1 AS ok FROM marketplace_submissions WHERE application_id=? AND status='APPROVED' UNION SELECT 1 AS ok FROM marketplace_payment_records WHERE application_id=? LIMIT 1").bind(aid,aid).first();if(payoutLocked)return json({error:"Payout details are locked after proof approval to protect the payment destination."},409);
+   const payoutLocked=await db.prepare("SELECT 1 AS ok FROM marketplace_submissions WHERE application_id=? AND status='APPROVED' UNION SELECT 1 AS ok FROM marketplace_payment_records WHERE application_id=? AND status IN ('PAID_MARKED','SETTLED') LIMIT 1").bind(aid,aid).first();if(payoutLocked)return json({error:"Payout details are locked after proof approval to protect the payment destination."},409);
    const b=await request.json().catch(()=>({})),country=text(b.country_code,2).toUpperCase(),method=text(b.method,20).toUpperCase(),details=b.details&&typeof b.details==="object"?b.details:{};
    if(!/^[A-Z]{2}$/.test(country)||!["UPI","BANK","PAYPAL","WISE","IBAN_SWIFT","GLOBAL_HANDLE"].includes(method))return json({error:"Choose a valid country and payout method."},400);
    const clean={};for(const [k,v] of Object.entries(details)){if(typeof v==="string"&&v.trim().length<=256)clean[k]=v.trim();}
@@ -401,14 +416,17 @@ export async function onRequest({request,env}){
    if(method==="IBAN_SWIFT"&&(!clean.iban||!clean.swift))return json({error:"Enter IBAN and SWIFT/BIC."},400);
    if(method==="GLOBAL_HANDLE"&&!clean.handle)return json({error:"Enter your payout handle."},400);
    const encrypted=await encryptPayout(env,{country_code:country,method,details:clean});
-   await db.prepare("INSERT INTO marketplace_creator_payouts(application_id,creator_id,country_code,method,payout_ciphertext,payout_iv) VALUES(?,?,?,?,?,?) ON CONFLICT(application_id) DO UPDATE SET country_code=excluded.country_code,method=excluded.method,payout_ciphertext=excluded.payout_ciphertext,payout_iv=excluded.payout_iv,updated_at=CURRENT_TIMESTAMP").bind(aid,user.id,country,method,encrypted.ciphertext,encrypted.iv).run();return json({success:true,encrypted:true});
+   await db.prepare("INSERT INTO marketplace_creator_payouts(application_id,creator_id,country_code,method,payout_ciphertext,payout_iv) VALUES(?,?,?,?,?,?) ON CONFLICT(application_id) DO UPDATE SET country_code=excluded.country_code,method=excluded.method,payout_ciphertext=excluded.payout_ciphertext,payout_iv=excluded.payout_iv,updated_at=CURRENT_TIMESTAMP").bind(aid,user.id,country,method,encrypted.ciphertext,encrypted.iv).run();
+   const pendingPayment=await db.prepare("SELECT id FROM marketplace_payment_records WHERE application_id=? AND status='AWAITING_CREATOR_DETAILS'").bind(aid).first();
+   if(pendingPayment){await db.prepare("UPDATE marketplace_payment_records SET status='AWAITING_PAYMENT',approved_at=datetime('now'),due_at=datetime('now','+48 hours'),updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='AWAITING_CREATOR_DETAILS'").bind(pendingPayment.id).run();await addPaymentEvent(db,pendingPayment.id,user.id,"CREATOR_PAYOUT_DETAILS_SAVED",{payment_sla_hours:48});}
+   return json({success:true,encrypted:true});
   }
   const payoutGet=route.match(/^applications\/([a-f0-9-]+)\/payout$/i);
   if(payoutGet&&request.method==="GET"){
-   const aid=payoutGet[1],app=await db.prepare("SELECT a.creator_id,c.owner_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();if(!app||![app.creator_id,app.owner_id].includes(user.id))return json({error:"Payout details unavailable."},404);
+   const aid=payoutGet[1],app=await db.prepare("SELECT a.creator_id,a.status,c.owner_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();if(!app||![app.creator_id,app.owner_id].includes(user.id))return json({error:"Payout details unavailable."},404);
+   if(user.id===app.owner_id&&!['ACCEPTED','SHORTLISTED','COMPLETED'].includes(app.status))return json({configured:false,locked:true});
    const row=await db.prepare("SELECT * FROM marketplace_creator_payouts WHERE application_id=?").bind(aid).first();if(!row)return json({configured:false});
    if(user.id===app.creator_id)return json({configured:true,country_code:row.country_code,method:row.method,masked:true});
-   const approved=await db.prepare("SELECT 1 AS ok FROM marketplace_submissions WHERE application_id=? AND status='APPROVED' LIMIT 1").bind(aid).first();if(!approved)return json({configured:true,locked:true});
    return json({configured:true,payout:await decryptPayout(env,row)});
   }
   const paymentGet=route.match(/^applications\/([a-f0-9-]+)\/payment$/i);
@@ -434,6 +452,29 @@ export async function onRequest({request,env}){
     const changed=await db.prepare("UPDATE marketplace_payment_records SET status='DISPUTED',disputed_at=CURRENT_TIMESTAMP,dispute_reason=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('SETTLED','DISPUTED')").bind(reason,pid).run();if(!(changed.meta?.changes>0))return json({error:"Payment is already settled or disputed."},409);
     await addPaymentEvent(db,pid,user.id,"PAYMENT_DISPUTED",{reason});await refreshPaymentCompliance(db);return json({success:true,status:"DISPUTED"});
    }
+  }
+  const chatRoute=route.match(/^applications\/([a-f0-9-]+)\/chat$/i);
+  if(chatRoute&&(request.method==="GET"||request.method==="POST")){
+   const aid=chatRoute[1],app=await db.prepare("SELECT a.creator_id,a.status,c.owner_id FROM marketplace_applications a JOIN marketplace_campaigns c ON c.id=a.campaign_id WHERE a.id=?").bind(aid).first();
+   if(!app||![app.creator_id,app.owner_id].includes(user.id)||!["ACCEPTED","SHORTLISTED","COMPLETED"].includes(app.status))return json({error:"Campaign chat is available only to the accepted brand and creator."},404);
+   await purgeExpiredMarketplaceChats(db);
+   if(request.method==="GET"){
+    const rows=await db.prepare("SELECT id,sender_id,body,attachment_name,attachment_mime,attachment_size,attachment_base64,created_at FROM marketplace_chat_messages WHERE application_id=? AND created_at>=datetime('now','-30 days') ORDER BY created_at ASC LIMIT 100").bind(aid).all();
+    return json({messages:rows.results||[],retention_days:30,max_attachment_bytes:750000});
+   }
+   const b=await request.json().catch(()=>({})),body=text(b.body,5000),att=b.attachment&&typeof b.attachment==="object"?b.attachment:null;
+   let name="",mime="",size=0,data="";
+   if(att){
+    name=text(att.name,100);mime=text(att.mime,80).toLowerCase();data=String(att.data||"");
+    const allowed=new Set(["image/jpeg","image/png","image/webp","image/gif","application/pdf","text/plain"]);
+    if(!name||!allowed.has(mime)||!data||data.length>1000000||!/^[A-Za-z0-9+/]+={0,2}$/.test(data))return json({error:"Attach one image, PDF or text file up to 750 KB."},400);
+    try{size=atob(data).length}catch{return json({error:"Attachment encoding is invalid."},400)}
+    if(size<1||size>750000)return json({error:"Each attachment must be 750 KB or smaller."},400);
+   }
+   if(!body&&!att)return json({error:"Write a message or attach a file."},400);
+   const mid=id();
+   await db.prepare("INSERT INTO marketplace_chat_messages(id,application_id,sender_id,body,attachment_name,attachment_mime,attachment_size,attachment_base64) VALUES(?,?,?,?,?,?,?,?)").bind(mid,aid,user.id,body,name,mime,size,data).run();
+   return json({success:true,message:{id:mid,sender_id:user.id,body,attachment_name:name,attachment_mime:mime,attachment_size:size,attachment_base64:data,created_at:new Date().toISOString()}},201);
   }
   return json({error:"Marketplace route not found."},404);
  }catch(e){const status=Number.isInteger(e.status)?e.status:500;const message=status===503?e.message:"Marketplace request failed.";return json({error:message||"Marketplace request failed."},status)}
