@@ -45,6 +45,7 @@ async function refreshWallet(){if(owner||!walletNode)return;if(!user){walletNode
 function notificationRoute(n){
  const raw=[n.type,n.category,n.title,n.subject,n.message,n.details].filter(Boolean).join(" ").toLowerCase();
  if(owner){
+  if(/membership.?payment|vip.?membership|premium.?membership/.test(raw))return {href:"/primary-admin.html#globalMembershipPayments",action:"Review Membership Payment"};
   if(/audience.?verif/.test(raw))return {href:"/marketplace-admin.html#audienceQueue",action:"Review Followers"};
   if(/creator.?verif|verification/.test(raw))return {href:"/primary-admin.html#rewardSection",action:"Review Proof"};
   if(/support|ticket/.test(raw))return {href:"/primary-admin.html#ownerSupportTicketsSection",action:"Review Ticket"};
