@@ -398,7 +398,7 @@ function syncOwnerWorkspacePage(){
   if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");
  });
 }
-window.addEventListener("hashchange",syncOwnerWorkspacePage);
+window.addEventListener("hashchange",()=>{syncOwnerWorkspacePage();if(location.hash==="#globalMembershipPayments")requestAnimationFrame(()=>document.getElementById("globalMembershipPayments")?.scrollIntoView({behavior:"smooth",block:"start"}));});
 window.addEventListener("popstate",syncOwnerWorkspacePage);
 syncOwnerWorkspacePage();
 
