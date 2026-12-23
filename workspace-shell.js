@@ -6,8 +6,8 @@ const owner=!!document.querySelector(".owner-sidebar");
 const groups=owner?[
 ["Overview & Announcements",[["Overview","/primary-admin.html#ownerOverview"],["Announcements","/primary-admin.html#ownerAnnouncementsSection"],["Audit log","/primary-admin.html#auditSection"]]],
 ["Campaign & Earn Oversight",[["Campaign management","/primary-admin.html#ownerCampaignSection"],["Earn Center oversight","/earn-center-admin.html"],["Creator marketplace","/marketplace-admin.html"],["Campaign analytics","/primary-admin.html#ownerCampaignAnalyticsSection"]]],
-["Access, Plans & Controls",[["User Theme & Seasons","/primary-admin.html#seasonalThemeSection"],["Team & permissions","/primary-admin.html#teamSection"],["Plans","/primary-admin.html#planSection"],["Usage controls","/social-api-usage.html"],["Social API · ₹0 protection","/social-api-usage.html"]]],
-["Support & Requests",[["Request inbox","/primary-admin.html#requestInboxSection"],["Support inbox","/primary-admin.html#ownerSupportTicketsSection"]]]
+["Access, Plans & Controls",[["User Theme & Seasons","/primary-admin.html#seasonalThemeSection"],["Team & permissions","/primary-admin.html#teamSection"],["Plans & pricing","/primary-admin.html#manualCoinControlCard"],["Usage controls","/primary-admin.html#usageSection"],["Social API · ₹0 protection","/social-api-usage.html"],["Users & memberships","/primary-admin.html#userSection"],["Rewards management","/primary-admin.html#rewardSection"]]],
+["Support & Requests",[["Request inbox","/primary-admin.html#requestInboxSection"],["Membership enquiries","/primary-admin.html#membershipEnquirySection"],["Support inbox","/primary-admin.html#ownerSupportTicketsSection"],["Privacy requests","/primary-admin.html#ownerPrivacyRequestsSection"]]]
 ]:[
 ["Dashboard & Rewards",[["Overview","/dashboard.html#overview"],["Creator rewards","/rewards.html"],["Wallet & coins","/rewards.html#tab-wallet"],["Creator feedback","/creator-feedback.html"],["VIP Plans","/dashboard.html#plans"]]],
 ["Campaigns & Marketplace",[["Campaigns","/dashboard.html#campaigns"],["Earn Center","/earn-center.html"],["Creator marketplace","/marketplace.html"]]],
