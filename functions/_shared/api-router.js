@@ -844,7 +844,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      const [countries,prices,methods,globalBasePrices]=await Promise.all([
       db.prepare("SELECT c.country_code,c.country_name,c.default_currency,c.enabled,cc.currency_code,cc.is_default,cc.enabled AS currency_enabled FROM payment_countries c LEFT JOIN payment_country_currencies cc ON cc.country_code=c.country_code ORDER BY c.country_name,cc.is_default DESC,cc.currency_code").all(),
       db.prepare("SELECT id,country_code,currency_code,plan_key,amount_minor,billing_period,enabled,updated_at FROM membership_plan_prices ORDER BY country_code,currency_code,plan_key").all(),
-      db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode,updated_at FROM membership_payment_methods ORDER BY country_code,display_name").all(),
+      db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode,updated_at FROM membership_payment_methods WHERE 1=0").all(),
       db.prepare("SELECT plan_key,amount_minor,currency_code,billing_period,updated_at FROM membership_global_base_prices ORDER BY plan_key").all()
      ]);
      return json({countries:countries.results||[],prices:prices.results||[],methods:methods.results||[],global_base_prices:globalBasePrices.results||[]});
