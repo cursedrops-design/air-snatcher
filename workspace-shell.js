@@ -17,7 +17,7 @@ const groups=owner?[
 ];
 const aliases={dashboard:"overview",advancedAnalytics:"analytics",campaignAnalytics:"analytics",campaignReportPanel:"reports",scheduledPublishingPanel:"schedule",publishingHistory:"history",socialPublishingHistoryPanel:"history",multiAccountPublishPanel:"publishing",campaignContentPlannerPanel:"publishing"};
 const route=()=>{const p=location.pathname.toLowerCase(),h=(location.hash||"").slice(1);if(p.includes("connect-accounts"))return"connect";if(p.includes("marketplace"))return"marketplace";if(p.includes("earn-center"))return"earn";if(p.endsWith("rewards.html"))return h==="tab-wallet"?"wallet":"creator";if(p.includes("creator-feedback"))return"feedback";return aliases[h]||h||"overview"};
-const titles={overview:"Overview",settings:"Account & Settings",campaigns:"Campaign Management",contentPlanner:"Publishing Studio",publishing:"Publishing Studio",schedule:"Publishing Schedule",history:"Publishing History",analytics:"Analytics",reports:"Reports",account:"Account Settings",supportCentre:"Support / Help Centre",plans:"VIP Plans",connect:"Social Accounts",marketplace:"Creator Marketplace",earn:"Earn Center",creator:"Creator Hub",wallet:"Wallet & Rewards",feedback:"Creator Feedback"};
+const titles={globalMembershipPayments:"Global Membership Payments",membershipEnquirySection:"Membership Enquiries",overview:"Overview",settings:"Account & Settings",campaigns:"Campaign Management",contentPlanner:"Publishing Studio",publishing:"Publishing Studio",schedule:"Publishing Schedule",history:"Publishing History",analytics:"Analytics",reports:"Reports",account:"Account Settings",supportCentre:"Support / Help Centre",plans:"VIP Plans",connect:"Social Accounts",marketplace:"Creator Marketplace",earn:"Earn Center",creator:"Creator Hub",wallet:"Wallet & Rewards",feedback:"Creator Feedback"};
 const activeHref=href=>{const u=new URL(href,location.href),p=location.pathname.toLowerCase().replace(/\.html$/,""),targetPath=u.pathname.toLowerCase().replace(/\.html$/,""),h=(location.hash||"").slice(1);if(targetPath!==p)return false;if(!u.hash)return !h;return (aliases[u.hash.slice(1)]||u.hash.slice(1))===(aliases[h]||h)};
 const rail=document.createElement("aside");rail.className="as-compact-rail "+(owner?"as-owner":"as-user");rail.setAttribute("aria-label","Workspace navigation");rail.innerHTML='<a class="as-rail-brand" href="'+(owner?"/primary-admin.html":"/dashboard.html#overview")+'" aria-label="AIR SNATCHER"><img src="/as-logo.webp" alt="AIR SNATCHER"><span class="as-rail-brand-copy"><strong>AIR SNATCHER</strong><small>'+(owner?"OWNER CONTROL":"CREATOR WORKSPACE")+'</small></span></a><nav class="as-rail-nav"></nav><button class="as-rail-expand" type="button" aria-expanded="true">Collapse</button>';
 const nav=rail.querySelector("nav"),icons=["M3 10.5 12 3l9 7.5M5.5 9v11h13V9M9 20v-6h6v6","M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z","M4 20l2-6L17 3l4 4-11 11-6 2M14 6l4 4","M4 4h16v16H4zM8 8h8M8 12h8M8 16h5","M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"],flyouts=[];
@@ -84,7 +84,11 @@ async function openNotification(n,article){
   }else location.assign(target);
  }else{
   const target=new URL(route.href,location.href);
-  if(target.origin===location.origin&&target.pathname===location.pathname&&target.hash){
+  if(owner&&target.pathname===location.pathname&&target.hash==="#globalMembershipPayments"){
+   if(location.hash!=="#globalMembershipPayments")history.pushState(null,"",target.pathname+target.hash);
+   window.dispatchEvent(new HashChangeEvent("hashchange"));
+   requestAnimationFrame(()=>document.getElementById("globalMembershipPayments")?.scrollIntoView({behavior:"smooth",block:"start"}));
+  }else if(target.origin===location.origin&&target.pathname===location.pathname&&target.hash){
    location.hash=target.hash;
   }else location.assign(target.href);
  }
