@@ -1172,7 +1172,7 @@ async function submitVipCheckout(){
  const button=$("vipModalSelect"),notice=$("vipSelectNotice");button.disabled=true;button.textContent="Submitting…";notice.classList.remove("hidden","text-rose-700");
  try{
   const result=await api("/api/membership/payment-requests",{method:"POST",body:JSON.stringify({country_code:country,currency_code:price.currency_code,plan_key:key,note})});
-  notice.textContent="Request submitted. The Primary Owner will provide verified payment instructions in your membership history.";vipModal.classList.add("hidden");await loadVipMembershipStatus();
+  notice.textContent="Request submitted. Check Notifications for confirmation. Payment instructions will appear here after the Primary Owner sends them.";vipModal.classList.add("hidden");await Promise.allSettled([loadVipMembershipStatus(),loadUserNotifications()]);
  }catch(e){notice.textContent=e.message;notice.classList.add("text-rose-700")}
  finally{button.disabled=false;button.textContent="Submit Membership Request"}
 }
