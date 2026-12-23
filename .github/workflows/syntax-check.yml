@@ -135,6 +135,8 @@ jobs:
         run: node scripts/test-gemini-ai-assistant.mjs
       - name: Test clean AI post generation, sanitization and copy-paste flow
         run: node scripts/check-ai-post-cleanup.mjs
+      - name: Validate global membership payment migration and country currency seeds
+        run: python3 scripts/check-global-membership-migration.py
       - name: Test Primary Admin coin, plan and payment settings workflows
         run: node scripts/check-primary-admin-controls.mjs
       - name: Install Chromium for browser QA
