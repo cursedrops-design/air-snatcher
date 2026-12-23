@@ -1450,11 +1450,11 @@ if(route==="primary-admin/support-tickets"){
      if(valid.length!==ids.length)return json({error:"One or more selected memberships are no longer expired or are not eligible. Refresh the list; nothing was deleted."},409);
      const validMarks=valid.map(()=>"?").join(",");
      const statements=[
-      db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',plan_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id IN ("+validMarks+") AND role='USER'").bind(...valid),
-      db.prepare("DELETE FROM user_entitlements WHERE user_id IN ("+validMarks+") AND EXISTS (SELECT 1 FROM users u WHERE u.id=user_entitlements.user_id AND (user_entitlements.status='EXPIRED' OR (user_entitlements.expires_at IS NOT NULL AND datetime(user_entitlements.expires_at)<=datetime('now')) OR (user_entitlements.expires_at IS NULL AND u.plan_expires_at IS NOT NULL AND datetime(u.plan_expires_at)<=datetime('now'))))").bind(...valid)
+      db.prepare("DELETE FROM user_entitlements WHERE user_id IN ("+validMarks+") AND EXISTS (SELECT 1 FROM users u WHERE u.id=user_entitlements.user_id AND (user_entitlements.status='EXPIRED' OR (user_entitlements.expires_at IS NOT NULL AND datetime(user_entitlements.expires_at)<=datetime('now')) OR (user_entitlements.expires_at IS NULL AND u.plan_expires_at IS NOT NULL AND datetime(u.plan_expires_at)<=datetime('now'))))").bind(...valid),
+      db.prepare("UPDATE users SET plan_key='FREE',plan_tier='FREE',plan_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id IN ("+validMarks+") AND role='USER'").bind(...valid)
      ];
-     const result=await db.batch(statements);
-     return json({success:true,deleted_count:Number(result?.[1]?.meta?.changes||0)});
+     await db.batch(statements);
+     return json({success:true,deleted_count:valid.length});
     }
     return json({error:"Method not allowed."},405);
    }
