@@ -372,7 +372,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  return json({schedules:schedules.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
  
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","primary-admin/global-membership-catalog","primary-admin/global-membership-requests","membership/global-catalog","membership/payment-requests","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","primary-admin/global-membership-catalog","primary-admin/global-membership-requests","primary-admin/membership-payment-receipt","membership/global-catalog","membership/payment-requests","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -763,15 +763,15 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     }
     if(request.method==="PATCH"){
      const b=await request.json().catch(()=>null),id=String(b?.id||"").trim(),action=String(b?.action||"").trim().toUpperCase();
-     if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:"Choose a valid payment request."},400);
-     const current=await db.prepare("SELECT id,user_id,status FROM membership_payment_requests WHERE id=?").bind(id).first();
-     if(!current)return json({error:"Payment request not found."},404);
      if(action==="MARK_NOTIFICATION_READ"){
-      const notificationId=String(b.notification_id||"").trim();
+      const notificationId=String(b?.notification_id||"").trim();
       if(!/^[a-f0-9-]{36}$/i.test(notificationId))return json({error:"Choose a valid notification."},400);
       const result=await db.prepare("UPDATE primary_admin_membership_notifications SET read_at=CURRENT_TIMESTAMP WHERE id=?").bind(notificationId).run();
       return json({success:true,marked_read:Number(result.meta?.changes||0)>0});
      }
+     if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:"Choose a valid payment request."},400);
+     const current=await db.prepare("SELECT id,user_id,status FROM membership_payment_requests WHERE id=?").bind(id).first();
+     if(!current)return json({error:"Payment request not found."},404);
      if(action==="PROVIDE_DETAILS"){
       const instructions=String(b.instructions||"").trim();
       if(instructions.length<5||instructions.length>4000)return json({error:"Enter payment instructions between 5 and 4,000 characters."},400);
