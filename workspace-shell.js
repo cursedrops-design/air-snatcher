@@ -149,7 +149,7 @@ async function refreshNotifications(force=false){
   }
   window.AIR_SNATCHER_USER_STATE={...(window.AIR_SNATCHER_USER_STATE||{}),notifications:rows,unread_count:unread};window.dispatchEvent(new CustomEvent("air-snatcher:notifications-updated",{detail:{notifications:rows,unread_count:unread}}));
  }catch(error){
-  list.textContent="Notifications are temporarily unavailable. Please refresh to try again.";
+  if(!panel.hidden)list.textContent="Notifications are temporarily unavailable. Please refresh to try again.";
   countNode.textContent="0";
   if(owner){
    ownerInboxFailures++;
