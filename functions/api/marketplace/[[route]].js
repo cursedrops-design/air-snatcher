@@ -278,7 +278,7 @@ export async function onRequest({request,env}){
    }
    const rows=await db.prepare("SELECT id,brand_name,website_url,description,status,review_note,is_primary,created_at,updated_at FROM marketplace_owned_brands WHERE owner_id=? ORDER BY is_primary DESC,created_at ASC").bind(user.id).all();return json({owned_brands:rows.results||[]});
   }
-  if(route==="owned-brands"&&request.method==="PATCH"){
+  if(route.startsWith("owned-brands/")&&request.method==="PATCH"){
    const match=String(new URL(request.url).pathname).match(/\/api\/marketplace\/owned-brands\/([A-Za-z0-9_-]+)$/);
    const brandId=match?.[1],b=await request.json().catch(()=>({})),brand=text(b.brand_name,120),website=text(b.website_url,500),description=text(b.description,1000);
    if(!brandId)return json({error:"Company brand ID is required."},400);
