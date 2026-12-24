@@ -12,6 +12,14 @@ Repository: https://github.com/cursedrops-design/air-snatcher
 
 A repository checkmark is not a claim that a live feature is fully working. Production sign-off requires successful GitHub Actions, a successful Cloudflare Pages deployment, healthy D1/Firebase configuration and real browser testing.
 
+## Latest audit verification
+
+- [x] GitHub validation workflow passed on commit `12fe145`.
+- [x] Full production syntax/feature workflow passed on commit `1d47e57`, including AI provider failover tests, membership price/FX tests, public SEO/sitemap checks, desktop/mobile Playwright QA and the deployed Pages/Firebase/D1 smoke test.
+- [x] Cloudflare Pages reported a successful deployment for latest commit `12fe145` to preview URL: https://167713c6.air-snatcher.pages.dev/
+- [ ] Manual browser Console/Network inspection of the latest preview and a real AI request with production secrets/flags.
+- [ ] External Search Console indexing and measured Lighthouse/Core Web Vitals review.
+
 ## Product features developed
 
 ### 1. Accounts, identity and access
