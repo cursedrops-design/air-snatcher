@@ -23,6 +23,7 @@ async function decryptOwnerPaymentInstructions(env,packed){
 
 let membershipCurrencyRateRefreshAt=0;
 async function ensureMembershipCurrencyRateSchema(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS membership_currency_rate_sync (id INTEGER PRIMARY KEY CHECK(id=1),refreshed_at TEXT NOT NULL)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS membership_currency_rates (country_code TEXT NOT NULL,currency_code TEXT NOT NULL,rate_micros INTEGER NOT NULL CHECK(rate_micros>0),updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,rate_source TEXT NOT NULL DEFAULT 'MANUAL',fetched_at TEXT,PRIMARY KEY(country_code,currency_code),FOREIGN KEY(country_code,currency_code) REFERENCES payment_country_currencies(country_code,currency_code))").run();
  const columns=await db.prepare("PRAGMA table_info(membership_currency_rates)").all();
  const names=new Set((columns.results||[]).map(row=>row.name));
@@ -33,7 +34,7 @@ async function refreshMembershipCurrencyRates(db,force=false){
  await ensureMembershipCurrencyRateSchema(db);
  const now=Date.now();
  if(!force&&now-membershipCurrencyRateRefreshAt<60000)return {updated:0,skipped:"request-cache"};
- const latest=await db.prepare("SELECT MAX(fetched_at) AS fetched_at FROM membership_currency_rates WHERE rate_source='AUTO'").first();
+ const latest=await db.prepare("SELECT refreshed_at AS fetched_at FROM membership_currency_rate_sync WHERE id=1").first();
  const last=latest?.fetched_at?Date.parse(latest.fetched_at):0;
  if(!force&&Number.isFinite(last)&&last>0&&now-last<24*60*60*1000){membershipCurrencyRateRefreshAt=now;return {updated:0,skipped:"fresh"};}
  const response=await fetch("https://open.er-api.com/v6/latest/USD",{headers:{"Accept":"application/json"},signal:AbortSignal.timeout(8000)});
@@ -51,6 +52,7 @@ async function refreshMembershipCurrencyRates(db,force=false){
   statements.push(db.prepare("INSERT INTO membership_currency_rates(country_code,currency_code,rate_micros,updated_by,rate_source,fetched_at) VALUES(?,?,?,NULL,'AUTO',?) ON CONFLICT(country_code,currency_code) DO UPDATE SET rate_micros=excluded.rate_micros,rate_source='AUTO',fetched_at=excluded.fetched_at,updated_at=CURRENT_TIMESTAMP WHERE membership_currency_rates.rate_source='AUTO'").bind(row.country_code,code,Math.round(rate*1000000),fetchedAt));
  }
  for(let offset=0;offset<statements.length;offset+=50)await db.batch(statements.slice(offset,offset+50));
+ await db.prepare("INSERT INTO membership_currency_rate_sync(id,refreshed_at) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET refreshed_at=excluded.refreshed_at").bind(new Date(now).toISOString()).run();
  membershipCurrencyRateRefreshAt=now;
  return {updated:statements.length,fetched_at:fetchedAt};
 }
