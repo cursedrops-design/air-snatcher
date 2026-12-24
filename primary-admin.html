@@ -572,12 +572,19 @@ function renderGlobalBasePrices(){
 $("globalCurrencyRateForm")?.addEventListener("submit",async e=>{
  e.preventDefault();const country=$("globalPriceCountry").value,currency=$("globalPriceCurrency").value,rate=Number($("globalCurrencyRate").value),notice=$("globalCurrencyRateNotice");
  if(!country||!currency||!Number.isFinite(rate)||rate<=0){notice.textContent="Select a country and currency and enter a valid rate.";return;}
- try{const d=await api("primary-admin/global-membership-catalog",{method:"PUT",body:JSON.stringify({action:"currency_rate",country_code:country,currency_code:currency,rate_micros:Math.round(rate*1000000)})});if(!d.success)throw Error("Rate not confirmed.");notice.textContent="Conversion rate saved for "+country+" · "+currency+".";}
+ try{const d=await api("primary-admin/global-membership-catalog",{method:"PUT",body:JSON.stringify({action:"currency_rate",country_code:country,currency_code:currency,rate_micros:Math.round(rate*1000000)})});if(!d.success)throw Error("Rate not confirmed.");await loadGlobalMembershipCatalog();$("globalPriceCountry").value=country;globalCurrencyOptions(country,"globalPriceCurrency");if([...$("globalPriceCurrency").options].some(option=>option.value===currency))$("globalPriceCurrency").value=currency;loadSelectedCurrencyRate();loadSelectedCountryPrice();notice.textContent="Saved and reloaded rate: "+country+" · "+currency+" · "+rate+" local units per USD.";}
  catch(error){notice.textContent=error.message;}
 });
 function globalCurrencyOptions(country,selectId){
- const rows=(globalMembershipCatalog.countries||[]).filter(x=>x.country_code===country),currencies=[...new Set(rows.map(x=>x.currency_code).filter(Boolean))];
+ const rows=(globalMembershipCatalog.countries||[]).filter(x=>String(x.country_code||"").toUpperCase()===String(country||"").toUpperCase()),currencies=[...new Set(rows.map(x=>x.currency_code).filter(Boolean))];
  const select=$(selectId);if(select)select.innerHTML=currencies.map(c=>'<option value="'+escapeHTML(c)+'">'+escapeHTML(c)+'</option>').join("");
+}
+function loadSelectedCurrencyRate(){
+ const country=$("globalPriceCountry")?.value,currency=$("globalPriceCurrency")?.value,input=$("globalCurrencyRate");
+ if(!input)return;
+ const saved=(globalMembershipCatalog.currency_rates||[]).find(row=>String(row.country_code||"").toUpperCase()===String(country||"").toUpperCase()&&String(row.currency_code||"").toUpperCase()===String(currency||"").toUpperCase());
+ input.value=saved?(Number(saved.rate_micros)/1000000).toString():"";
+ $("globalCurrencyRateNotice").textContent=saved?"Saved rate: "+country+" · "+currency+" · "+(Number(saved.rate_micros)/1000000)+" local units per USD.":"No rate saved for "+country+" · "+currency+".";
 }
 function loadSelectedCountryPrice(){
  const country=$("globalPriceCountry")?.value,currency=$("globalPriceCurrency")?.value,plan=$("globalPricePlan")?.value,period=$("globalPricePeriod")?.value;
@@ -587,8 +594,8 @@ function loadSelectedCountryPrice(){
  $("globalPriceEnabled").checked=!!saved?.enabled;
  $("globalPriceNotice").textContent=saved?"Loaded saved "+period.toLowerCase()+" price: "+Number(saved.amount_minor)+" minor units ("+currency+").":"No saved local override for "+country+" · "+currency+" · "+plan+" · "+period+". Enter an amount to create one.";
 }
-$("globalPriceCountry")?.addEventListener("change",()=>{globalCurrencyOptions($("globalPriceCountry").value,"globalPriceCurrency");loadSelectedCountryPrice()});
-$("globalPriceCurrency")?.addEventListener("change",loadSelectedCountryPrice);
+$("globalPriceCountry")?.addEventListener("change",()=>{globalCurrencyOptions($("globalPriceCountry").value,"globalPriceCurrency");loadSelectedCurrencyRate();loadSelectedCountryPrice()});
+$("globalPriceCurrency")?.addEventListener("change",()=>{loadSelectedCurrencyRate();loadSelectedCountryPrice()});
 $("globalPricePlan")?.addEventListener("change",loadSelectedCountryPrice);
 $("globalPricePeriod")?.addEventListener("change",loadSelectedCountryPrice);
 async function loadGlobalMembershipCatalog(){
@@ -597,12 +604,15 @@ async function loadGlobalMembershipCatalog(){
   renderGlobalBasePrices();
   const firstBase=(globalMembershipCatalog.global_base_prices||[]).find(x=>x.plan_key===$("globalBasePlan").value)||(globalMembershipCatalog.global_base_prices||[])[0];
   if(firstBase){$("globalBasePlan").value=firstBase.plan_key;$("globalBaseAmount").value=(Number(firstBase.amount_minor)/100).toFixed(2);$("globalBasePeriod").value=firstBase.billing_period;}
+  const previousCountry=$("globalPriceCountry").value,previousCurrency=$("globalPriceCurrency").value;
   const unique=[...new Map((globalMembershipCatalog.countries||[]).map(x=>[x.country_code,x])).values()];
   const options=unique.map(c=>'<option value="'+escapeHTML(c.country_code)+'">'+escapeHTML(c.country_name)+' ('+escapeHTML(c.default_currency)+')</option>').join("");
   $("globalPriceCountry").innerHTML=options;
-  $("globalPriceCountry").value=unique.some(x=>x.country_code==="IN")?"IN":unique[0]?.country_code||"";
+  $("globalPriceCountry").value=unique.some(x=>x.country_code===previousCountry)?previousCountry:unique.some(x=>x.country_code==="IN")?"IN":unique[0]?.country_code||"";
   globalCurrencyOptions($("globalPriceCountry").value,"globalPriceCurrency");
-  if(notice)notice.textContent="Loaded "+unique.length+" countries and "+(globalMembershipCatalog.prices||[]).length+" configured prices.";
+  if([...$("globalPriceCurrency").options].some(option=>option.value===previousCurrency))$("globalPriceCurrency").value=previousCurrency;
+  if(notice)notice.textContent="Loaded "+unique.length+" countries, "+(globalMembershipCatalog.prices||[]).length+" configured prices and "+(globalMembershipCatalog.currency_rates||[]).length+" country currency rates.";
+  loadSelectedCurrencyRate();
   loadSelectedCountryPrice();
  }catch(e){if(notice)notice.textContent="Could not load global payment settings: "+e.message}
 }
@@ -618,8 +628,9 @@ $("globalBasePriceForm")?.addEventListener("submit",async e=>{
  catch(error){notice.textContent=error.message}
  finally{button.disabled=false}
 });
-function fillMembershipPricing(button){
+async function fillMembershipPricing(button){
    const notice=$("globalMembershipRequestNotice");
+   globalMembershipCatalog=await api("primary-admin/global-membership-catalog");
    const request=globalMembershipRequests.find(row=>String(row.id)===String(button.dataset.globalPrefillPrice));
    if(!request){notice.textContent="This membership request is no longer in the current list. Refresh and try again.";return;}
    const country=$("globalPriceCountry"),currency=$("globalPriceCurrency"),plan=$("globalPricePlan"),amount=$("globalPriceAmount"),period=$("globalPricePeriod"),enabled=$("globalPriceEnabled");
@@ -660,11 +671,11 @@ function fillMembershipPricing(button){
    $("globalMembershipPriceForm").scrollIntoView({behavior:"smooth",block:"center"});
 }
 
-$("globalMembershipRequestList")?.addEventListener("click",event=>{
+$("globalMembershipRequestList")?.addEventListener("click",async event=>{
  const button=event.target.closest("[data-global-prefill-price]");
  if(!button)return;
  event.preventDefault();event.stopPropagation();
- try{fillMembershipPricing(button);}catch(error){$("globalMembershipRequestNotice").textContent="Could not fill pricing: "+error.message;}
+ try{await fillMembershipPricing(button);}catch(error){$("globalMembershipRequestNotice").textContent="Could not fill pricing: "+error.message;}
 },true);
 async function loadGlobalMembershipRequests(){
  const notice=$("globalMembershipRequestNotice"),list=$("globalMembershipRequestList");if(!list)return;
