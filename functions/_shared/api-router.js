@@ -755,7 +755,8 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    const country=String(url.searchParams.get("country")||"").trim().toUpperCase();
    if(!country){
     const countries=await db.prepare("SELECT country_code,country_name,default_currency FROM payment_countries WHERE enabled=1 ORDER BY country_name").all();
-    return json({countries:countries.results||[]});
+    const base=await db.prepare("SELECT plan_key,amount_minor FROM membership_global_base_prices WHERE billing_period='MONTHLY'").all();
+    return json({countries:countries.results||[],global_base_prices:base.results||[]});
    }
    if(!/^[A-Z]{2}$/.test(country))return json({error:"Choose a valid two-letter country code."},400);
    const [countryRow,prices]=await Promise.all([
