@@ -1088,16 +1088,17 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      let body={};try{body=await request.json()}catch{return json({error:"Invalid request body."},400)}
      if(body.all===true){
       if(!Array.isArray(body.items)||body.items.length>400)return json({error:"Send the visible notification IDs to mark as read."},400);
-      const allowedTypes=["ACCOUNT_CLOSURE","SUPPORT_TICKET","VIP_MEMBERSHIP","MEMBERSHIP_ENQUIRY","MEMBERSHIP_PAYMENT_REQUEST","CREATOR_VERIFICATION","AUDIENCE_VERIFICATION","CREATOR_FEEDBACK","EARN_PROOF"];
+      const allowedTypes=["ACCOUNT_CLOSURE","SUPPORT_TICKET","VIP_MEMBERSHIP","MEMBERSHIP_ENQUIRY","MEMBERSHIP_PAYMENT_REQUEST","CREATOR_VERIFICATION","AUDIENCE_VERIFICATION","CREATOR_FEEDBACK","EARN_PROOF","MARKETPLACE_BRAND"];
       const statements=[];
       for(const item of body.items){const id=String(item?.id||"").trim(),type=String(item?.type||"").trim().toUpperCase();if(!id||id.length>128||!allowedTypes.includes(type))return json({error:"A notification ID or type is invalid."},400);statements.push(db.prepare("INSERT INTO primary_admin_request_reads (user_id,request_type,request_id) VALUES (?,?,?) ON CONFLICT(user_id,request_type,request_id) DO UPDATE SET read_at=CURRENT_TIMESTAMP").bind(user.id,type,id));}
       if(statements.length)await db.batch(statements);
       return json({success:true,marked_read:statements.length});
      }
      const id=String(body.id||"").trim(),type=String(body.type||"").trim().toUpperCase();
-     if(!id||id.length>128||!["ACCOUNT_CLOSURE","SUPPORT_TICKET","VIP_MEMBERSHIP","MEMBERSHIP_ENQUIRY","MEMBERSHIP_PAYMENT_REQUEST","CREATOR_VERIFICATION","AUDIENCE_VERIFICATION","CREATOR_FEEDBACK","EARN_PROOF"].includes(type))return json({error:"Choose a valid request notification."},400);
+     if(!id||id.length>128||!["ACCOUNT_CLOSURE","SUPPORT_TICKET","VIP_MEMBERSHIP","MEMBERSHIP_ENQUIRY","MEMBERSHIP_PAYMENT_REQUEST","CREATOR_VERIFICATION","AUDIENCE_VERIFICATION","CREATOR_FEEDBACK","EARN_PROOF","MARKETPLACE_BRAND"].includes(type))return json({error:"Choose a valid request notification."},400);
      await db.prepare("INSERT INTO primary_admin_request_reads (user_id,request_type,request_id) VALUES (?,?,?) ON CONFLICT(user_id,request_type,request_id) DO UPDATE SET read_at=CURRENT_TIMESTAMP").bind(user.id,type,id).run();
      if(type==="MEMBERSHIP_PAYMENT_REQUEST")await db.prepare("UPDATE primary_admin_membership_notifications SET read_at=CURRENT_TIMESTAMP WHERE request_id=? AND read_at IS NULL").bind(id).run();
+     if(type==="MARKETPLACE_BRAND")await db.prepare("UPDATE marketplace_admin_notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND admin_user_id=? AND read_at IS NULL").bind(id,user.id).run();
      return json({success:true,read:true});
     }
     if(request.method!=="GET")return json({error:"Method not allowed."},405);
@@ -1107,6 +1108,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     // Same D1 table used by /api/marketplace/audience-verification.
     // Create it here too, so the Owner inbox works even before the marketplace page is opened.
     await db.prepare("CREATE TABLE IF NOT EXISTS creator_audience_verifications (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,profile_url TEXT NOT NULL,claimed_count INTEGER NOT NULL DEFAULT 0,verified_count INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'PENDING',review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_admin_notifications (id TEXT PRIMARY KEY,admin_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,brand_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT)").run();
     const items=[];
     const collect=async(type,title,href,sql)=>{try{const result=await db.prepare(sql).all();for(const row of result.results||[])items.push({type,title,href,...row});}catch(error){/* Optional feature tables are created by their owning modules. */}};
     await Promise.all([
@@ -1118,12 +1120,13 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      collect("CREATOR_VERIFICATION","Creator verification","/primary-admin.html#rewardSection","SELECT r.id,r.user_id,u.email,u.display_name,r.created_at,'Creator profile verification' AS subject,r.proof_url AS details,r.status FROM creator_verification_requests r JOIN users u ON u.id=r.user_id WHERE r.status='PENDING' ORDER BY r.created_at DESC LIMIT 100"),
      (async()=>{const result=await db.prepare("SELECT v.user_id AS id,v.user_id,u.email,u.display_name,v.updated_at AS created_at,'Follower verification · claimed '||v.claimed_count AS subject,v.profile_url AS details,v.status FROM creator_audience_verifications v JOIN users u ON u.id=v.user_id WHERE v.status='PENDING' AND u.role='USER' ORDER BY v.updated_at DESC LIMIT 100").all();for(const row of result.results||[])items.push({type:"AUDIENCE_VERIFICATION",title:"Follower verification request",href:"/marketplace-admin.html#audienceQueue",...row});})(),
      collect("CREATOR_FEEDBACK","Creator proof review","/creator-feedback.html#ownerPanel","SELECT f.id,f.user_id,u.email,u.display_name,f.created_at,f.kind AS subject,COALESCE(NULLIF(f.target_url,''),f.proof_url)||' · '||f.feedback AS details,f.status FROM creator_feedback_submissions f JOIN users u ON u.id=f.user_id WHERE f.status='PENDING' ORDER BY f.created_at DESC LIMIT 100"),
-     collect("EARN_PROOF","Earn Center proof submission","/earn-center-admin.html","SELECT a.id,a.creator_id AS user_id,u.email,u.display_name,a.submitted_at AS created_at,c.title AS subject,a.proof_url||' · '||a.proof_note AS details,a.status FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=a.creator_id WHERE a.status='SUBMITTED' ORDER BY a.submitted_at DESC LIMIT 100")
+     collect("EARN_PROOF","Earn Center proof submission","/earn-center-admin.html","SELECT a.id,a.creator_id AS user_id,u.email,u.display_name,a.submitted_at AS created_at,c.title AS subject,a.proof_url||' · '||a.proof_note AS details,a.status FROM earn_applications a JOIN earn_campaigns c ON c.id=a.campaign_id JOIN users u ON u.id=a.creator_id WHERE a.status='SUBMITTED' ORDER BY a.submitted_at DESC LIMIT 100"),
+     (async()=>{const result=await db.prepare("SELECT n.id,n.brand_user_id AS user_id,u.email,u.display_name,n.created_at,n.title AS subject,n.message AS details,n.read_at,'PENDING' AS status FROM marketplace_admin_notifications n LEFT JOIN users u ON u.id=n.brand_user_id WHERE n.admin_user_id=? ORDER BY n.created_at DESC LIMIT 100").bind(user.id).all();for(const row of result.results||[]){const raw=(row.subject+" "+row.details).toLowerCase(),href=raw.includes("campaign")?"/marketplace-admin.html#authorizationReview":raw.includes("owned brand")?"/marketplace-admin.html#ownedBrandReview":"/marketplace-admin.html#brandReview";items.push({type:"MARKETPLACE_BRAND",title:row.subject,href,...row});}})()
     ]);
     items.sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")));
     const reads=await db.prepare("SELECT request_type,request_id,read_at FROM primary_admin_request_reads WHERE user_id=?").bind(user.id).all();
     const readMap=new Map((reads.results||[]).map(row=>[row.request_type+"|"+row.request_id,row.read_at]));
-    for(const item of items){const readAt=readMap.get(String(item.type)+"|"+String(item.id))||null;item.read_at=item.type==="MEMBERSHIP_PAYMENT_REQUEST"&&item.status==="PROOF_SUBMITTED"&&(!readAt||String(readAt)<String(item.request_updated_at))?null:readAt;}
+    for(const item of items){const readAt=readMap.get(String(item.type)+"|"+String(item.id))||null;if(item.type==="MARKETPLACE_BRAND")item.read_at=item.read_at||readAt;else item.read_at=item.type==="MEMBERSHIP_PAYMENT_REQUEST"&&item.status==="PROOF_SUBMITTED"&&(!readAt||String(readAt)<String(item.request_updated_at))?null:readAt;}
     return json({items:items.slice(0,400),pending_count:items.length,unread_count:items.filter(item=>!item.read_at).length,generated_at:new Date().toISOString(),can_review:!!ownerAccess});
    }
    if(route==="primary-admin/seasonal-theme"){
