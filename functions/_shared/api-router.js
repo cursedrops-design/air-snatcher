@@ -1377,7 +1377,7 @@ if(route==="primary-admin/support-tickets"){
      }
      const plan=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(existing.plan_key).first();
      if(!plan||Number(plan.active)!==1)return json({error:"This VIP plan is inactive. Activate it in Plan limits first."},409);
-     const durationDays=(existing.plan_key==="PREMIUM"||existing.plan_key==="PREMIUM_PLUS")?30:365,expiresAt=new Date(Date.now()+durationDays*86400000).toISOString();
+     const durationDays=(existing.plan_key==="PRIME"||existing.plan_key==="PREMIUM"||existing.plan_key==="PREMIUM_PLUS")?30:365,expiresAt=new Date(Date.now()+durationDays*86400000).toISOString();
      const limits=JSON.parse(plan.limits_json||"{}"),multiplier=Number(limits.coin_multiplier||({PREMIUM:1.5,PREMIUM_PLUS:2,ULTIMATE_PREMIUM:2.5,ULTRA_ULTIMATE_PREMIUM:3,PREMIUM_PLUS_PLUS:5}[existing.plan_key]||1));
      await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
      await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
@@ -1529,7 +1529,7 @@ if(route==="primary-admin/support-tickets"){
    }
    if(route==="primary-admin/entitlement"&&request.method==="PUT"){
     const body=await request.json().catch(()=>null),userId=String(body?.user_id||""),planKey=String(body?.plan_key||""),status=String(body?.status||"ACTIVE"),expiresRaw=body?.expires_at,grantType=String(body?.grant_type||"PAYMENT_VERIFIED"),grantReason=String(body?.reason||"").trim().slice(0,500);
-    const allowed=["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
+    const allowed=["FREE","PRIME","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
     if(!body||!userId||!allowed.includes(planKey)||!["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(status)||!["PAYMENT_VERIFIED","COMPLIMENTARY"].includes(grantType))return json({error:"Invalid user plan assignment."},400);
     const target=await db.prepare("SELECT id FROM users WHERE id=? AND role='USER' AND NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=users.id) AND NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=users.id)").bind(userId).first();
     if(!target)return json({error:"User account not found."},404);
@@ -1569,7 +1569,7 @@ if(route==="primary-admin/support-tickets"){
    if(route==="primary-admin/user-plan-limits"&&(request.method==="GET"||request.method==="PUT")){
     await ensureVipMembershipSchema(db);
     await db.prepare("CREATE TABLE IF NOT EXISTS user_plan_limit_overrides (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,plan_key TEXT NOT NULL,limits_json TEXT NOT NULL DEFAULT '{}',active INTEGER NOT NULL DEFAULT 1,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,plan_key))").run();
-    const allowed=["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
+    const allowed=["FREE","PRIME","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
     if(request.method==="GET"){
      const userId=String(new URL(request.url).searchParams.get("user_id")||"").trim(),planKey=String(new URL(request.url).searchParams.get("plan_key")||"");
      if(!userId||!allowed.includes(planKey))return json({error:"Choose a valid User ID and plan."},400);
@@ -1606,7 +1606,7 @@ if(route==="primary-admin/support-tickets"){
    if(route==="primary-admin/plan"&&request.method==="PUT"){
     await ensureVipMembershipSchema(db);
     const body=await request.json().catch(()=>null),key=String(body?.plan_key||""),name=String(body?.display_name||"").trim();
-    const allowed=["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
+    const allowed=["FREE","PRIME","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
     if(!body||!allowed.includes(key)||name.length<2||name.length>60)return json({error:"Invalid plan details."},400);
     const limits=body.limits;
     const previous=await db.prepare("SELECT display_name,limits_json,active FROM plan_catalog WHERE plan_key=?").bind(key).first();
