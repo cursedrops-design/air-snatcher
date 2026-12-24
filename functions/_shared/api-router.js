@@ -65,6 +65,20 @@ async function ensureMembershipBillingSchema(db){
  membershipBillingSchemaReady=true;
 }
 let vipMembershipSchemaReady=false;
+async function syncPaidMembershipPricing(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS membership_pricing_versions (version TEXT PRIMARY KEY)").run();
+ const version="six-paid-tiers-v1";
+ if(await db.prepare("SELECT version FROM membership_pricing_versions WHERE version=?").bind(version).first())return;
+ const tiers=[["PRIME","Prime",6900],["PREMIUM","Premium",120000],["PREMIUM_PLUS","Premium Plus",800000],["ULTIMATE_PREMIUM","Ultimate Premium",2500000],["ULTRA_ULTIMATE_PREMIUM","Ultra Ultimate Premium",4500000],["PREMIUM_PLUS_PLUS","Premium Plus Plus",7083300]];
+ const statements=[];
+ for(const [key,name,cents] of tiers){
+  statements.push(db.prepare("INSERT INTO membership_global_base_prices(plan_key,amount_minor,currency_code,billing_period,updated_by,updated_at) VALUES(?,?,'USD','MONTHLY','pricing-migration',CURRENT_TIMESTAMP) ON CONFLICT(plan_key) DO UPDATE SET amount_minor=excluded.amount_minor,currency_code='USD',billing_period='MONTHLY',updated_at=CURRENT_TIMESTAMP").bind(key,cents));
+  statements.push(db.prepare("UPDATE plan_catalog SET display_name=?,active=1,updated_at=CURRENT_TIMESTAMP WHERE plan_key=?").bind(name,key));
+ }
+ statements.push(db.prepare("UPDATE plan_catalog SET active=0,updated_at=CURRENT_TIMESTAMP WHERE plan_key='FREE'"));
+ statements.push(db.prepare("INSERT OR IGNORE INTO membership_pricing_versions(version) VALUES(?)").bind(version));
+ await db.batch(statements);
+}
 async function ensureVipMembershipSchema(db){
  if(vipMembershipSchemaReady)return;
  try{await db.prepare("ALTER TABLE users ADD COLUMN plan_tier TEXT NOT NULL DEFAULT 'FREE'").run()}catch(e){if(!/duplicate column/i.test(e.message||""))throw e;}
@@ -166,7 +180,7 @@ async function ensureUsageProtectionSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS usage_policies (facility_key TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, window_seconds INTEGER NOT NULL DEFAULT 86400, max_units INTEGER NOT NULL DEFAULT 0, auto_pause INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS facility_usage (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, facility_key TEXT NOT NULL, window_start TEXT NOT NULL, used_units INTEGER NOT NULL DEFAULT 0, limit_units INTEGER NOT NULL DEFAULT 0, access_state TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (access_state IN ('ACTIVE','PAUSED')), pause_reason TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id,facility_key,window_start))").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_facility_usage_state ON facility_usage(user_id,access_state)").run();
- const plans=[["FREE","Free"],["PRIME","Prime"],["PREMIUM","Premium"],["PREMIUM_PLUS","Premium Plus"],["ULTIMATE_PREMIUM","Ultimate Premium"],["ULTRA_ULTIMATE_PREMIUM","Ultra Ultimate Premium"],["PREMIUM_PLUS_PLUS","Premium++"]];
+ const plans=[["FREE","Free"],["PRIME","Prime"],["PREMIUM","Premium"],["PREMIUM_PLUS","Premium Plus"],["ULTIMATE_PREMIUM","Ultimate Premium"],["ULTRA_ULTIMATE_PREMIUM","Ultra Ultimate Premium"],["PREMIUM_PLUS_PLUS","Premium Plus Plus"]];
  for(const [key,name] of plans)await db.prepare("INSERT OR IGNORE INTO plan_catalog (plan_key,display_name,limits_json,active) VALUES (?,?, '{}',1)").bind(key,name).run();
  usageProtectionSchemaReady=true;
 }
@@ -756,6 +770,10 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     return json({requests});
    }
    return json({error:"Method not allowed."},405);
+  }
+  if(route==="membership/global-catalog"||route==="membership/payment-requests"||route==="primary-admin/global-membership-catalog"){
+   await ensureVipMembershipSchema(db);
+   await syncPaidMembershipPricing(db);
   }
   if(route==="membership/global-catalog"&&request.method==="GET"){
    const country=String(url.searchParams.get("country")||"").trim().toUpperCase();
