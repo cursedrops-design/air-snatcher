@@ -20,3 +20,48 @@
 
 /assets/*
   Cache-Control: public, max-age=604800, stale-while-revalidate=604800
+
+/login.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/dashboard.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/primary-admin.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/admin.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/marketplace.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/marketplace-admin.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/campaign.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/earn-center.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/earn-center-admin.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/rewards.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/rewards-admin.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/connect-accounts.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/creator-onboarding.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/creator-feedback.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+
+/social-api-usage.html
+  X-Robots-Tag: noindex, nofollow, noarchive
