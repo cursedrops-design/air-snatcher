@@ -11,12 +11,19 @@ const publicPages = [
 const sitemap = fs.readFileSync("sitemap.xml", "utf8");
 const sitemapIndex = fs.readFileSync("sitemap-index.xml", "utf8");
 const robots = fs.readFileSync("robots.txt", "utf8");
+const headers = fs.readFileSync("_headers", "utf8");
 
 assert.match(sitemap, /<urlset\b[^>]*xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"/, "Sitemap must use the sitemap URL-set root.");
 assert.match(sitemapIndex, /<sitemapindex\b[^>]*xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"/, "Sitemap index must use the sitemap-index root.");
 assert.doesNotMatch(sitemapIndex, /<url>/, "Sitemap index must not contain URL-set entries.");
 assert.match(sitemapIndex, new RegExp("<loc>" + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/sitemap\\.xml</loc>"), "Sitemap index must reference the public sitemap.");
-assert.match(robots, new RegExp("Sitemap: " + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/sitemap-index\\.xml"), "robots.txt must advertise the sitemap index.");
+assert.match(robots, new RegExp("Sitemap: " + base.replace(/[.*+?^${}()|[\]\\]/g, "\\assert.match(robots, new RegExp("Sitemap: " + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/sitemap-index\\.xml"), "robots.txt must advertise the sitemap index.");") + "/sitemap-index\\.xml"), "robots.txt must advertise the sitemap index.");
+for (const page of ["login.html", "dashboard.html", "primary-admin.html", "admin.html", "marketplace.html", "marketplace-admin.html", "campaign.html", "earn-center.html", "earn-center-admin.html", "rewards.html", "rewards-admin.html", "connect-accounts.html", "creator-onboarding.html", "creator-feedback.html", "social-api-usage.html"]) {
+  assert.match(headers, new RegExp("\\/" + page.replace(/[.*+?^\${}()|[\]\\]/g, "\\\\assert.match(robots, new RegExp("Sitemap: " + base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/sitemap-index\\.xml"), "robots.txt must advertise the sitemap index.");") + "\\s+X-Robots-Tag: noindex, nofollow, noarchive"), page + " must be excluded from search indexes.");
+}
+assert.match(headers, /\/\*\.js[\s\S]*?Cache-Control: public, max-age=300/, "Root JavaScript assets must have a short revalidation cache.");
+assert.match(headers, /\/\*\.css[\s\S]*?Cache-Control: public, max-age=3600/, "Stylesheets must use browser caching.");
+
 
 const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1].trim());
 assert.equal(new Set(locations).size, locations.length, "Sitemap URLs must not be duplicated.");
