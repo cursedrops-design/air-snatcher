@@ -35,7 +35,7 @@ async function refreshMembershipCurrencyRates(db,force=false){
  if(!force&&now-membershipCurrencyRateRefreshAt<60000)return {updated:0,skipped:"request-cache"};
  const latest=await db.prepare("SELECT MAX(fetched_at) AS fetched_at FROM membership_currency_rates WHERE rate_source='AUTO'").first();
  const last=latest?.fetched_at?Date.parse(latest.fetched_at):0;
- if(!force&&Number.isFinite(last)&&last>0&&now-last<6*60*60*1000){membershipCurrencyRateRefreshAt=now;return {updated:0,skipped:"fresh"};}
+ if(!force&&Number.isFinite(last)&&last>0&&now-last<24*60*60*1000){membershipCurrencyRateRefreshAt=now;return {updated:0,skipped:"fresh"};}
  const response=await fetch("https://open.er-api.com/v6/latest/USD",{headers:{"Accept":"application/json"},signal:AbortSignal.timeout(8000)});
  if(!response.ok)throw new Error("Free exchange-rate provider is temporarily unavailable.");
  const payload=await response.json();
