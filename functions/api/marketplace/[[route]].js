@@ -248,6 +248,10 @@ export async function onRequest({request,env}){
    return json({success:true,brand_profile:saved,admin_notifications_created:Number(notificationResult.meta?.changes||0)},201);
   }
   if(route==="owned-brands"&&request.method==="GET"){
+   if(brandProfile?.status==="APPROVED"){
+    const primary=await db.prepare("SELECT id FROM marketplace_owned_brands WHERE owner_id=? AND is_primary=1 LIMIT 1").bind(user.id).first();
+    if(!primary)await db.prepare("INSERT INTO marketplace_owned_brands(id,owner_id,brand_name,website_url,description,status,is_primary) VALUES(?,?,?,?,?,'APPROVED',1)").bind(id(),user.id,brandProfile.business_name,brandProfile.website_url,brandProfile.description||"").run();
+   }
    const rows=await db.prepare("SELECT id,brand_name,website_url,description,status,review_note,is_primary,created_at,updated_at FROM marketplace_owned_brands WHERE owner_id=? ORDER BY is_primary DESC,created_at ASC").bind(user.id).all();return json({owned_brands:rows.results||[]});
   }
   if(route==="owned-brands"&&request.method==="POST"){
