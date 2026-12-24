@@ -137,6 +137,8 @@ jobs:
         run: node scripts/check-ai-post-cleanup.mjs
       - name: Validate global membership payment migration and country currency seeds
         run: python3 scripts/check-global-membership-migration.py
+      - name: Test automatic country FX refresh and manual override protection
+        run: node scripts/test-membership-fx.mjs
       - name: Test Primary Admin coin, plan and payment settings workflows
         run: node scripts/check-primary-admin-controls.mjs
       - name: Install Chromium for browser QA
