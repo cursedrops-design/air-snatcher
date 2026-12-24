@@ -941,7 +941,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
       db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode,updated_at FROM membership_payment_methods WHERE 1=0").all(),
       db.prepare("SELECT plan_key,amount_minor,currency_code,billing_period,updated_at FROM membership_global_base_prices ORDER BY plan_key").all()
      ]);
-     const rates=await db.prepare("SELECT country_code,currency_code,rate_micros,rate_source,fetched_at FROM membership_currency_rates").all();
+     const rates=await db.prepare("SELECT country_code,currency_code,CASE WHEN rate_source='MANUAL' THEN rate_micros ELSE NULL END AS rate_micros,rate_source,fetched_at FROM membership_currency_rates").all();
      return json({countries:countries.results||[],prices:prices.results||[],methods:methods.results||[],global_base_prices:globalBasePrices.results||[],currency_rates:rates.results||[]});
     }
     if(request.method==="PUT"){
@@ -952,7 +952,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
       const previous=await db.prepare("SELECT rate_micros,updated_by FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).first();
       await db.prepare("DELETE FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).run();
       let refreshed;try{refreshed=await refreshMembershipCurrencyRates(db,true);}catch(error){if(previous)await db.prepare("INSERT INTO membership_currency_rates(country_code,currency_code,rate_micros,updated_by,rate_source,fetched_at) VALUES(?,?,?,?,'MANUAL',NULL)").bind(country,currency,previous.rate_micros,previous.updated_by).run();throw error;}
-      const saved=await db.prepare("SELECT rate_micros,rate_source,fetched_at FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).first();
+      const saved=await db.prepare("SELECT rate_source,fetched_at FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).first();
       if(!saved){
        if(previous)await db.prepare("INSERT INTO membership_currency_rates(country_code,currency_code,rate_micros,updated_by,rate_source,fetched_at) VALUES(?,?,?,?,'MANUAL',NULL)").bind(country,currency,previous.rate_micros,previous.updated_by).run();
        return json({error:"No automatic exchange rate is available for this currency. Your previous manual rate has been restored."},409);
