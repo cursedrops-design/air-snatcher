@@ -133,7 +133,7 @@ export async function onRequest({request,env}){
     const unread=await db.prepare("SELECT COUNT(*) AS total FROM marketplace_admin_notifications WHERE admin_user_id=? AND read_at IS NULL").bind(who.id).first();
     return json({notifications:rows.results||[],unread_count:Number(unread?.total||0)});
    }
-   const brandNoticeRead=route.match(/^admin\\/brand-notifications\\/([A-Za-z0-9_-]+)\\/read$/);
+   const brandNoticeRead=route.match(/^admin\/brand-notifications\/([A-Za-z0-9_-]+)\/read$/);
    if(brandNoticeRead&&request.method==="POST"){
     const result=await db.prepare("UPDATE marketplace_admin_notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND admin_user_id=? AND read_at IS NULL").bind(brandNoticeRead[1],who.id).run();
     return json({success:true,marked_read:Number(result.meta?.changes||0)});
