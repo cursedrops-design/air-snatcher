@@ -79,6 +79,7 @@ async function ensureVipMembershipSchema(db){
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_payment_attempts_user ON membership_payment_attempts(user_id,created_at DESC)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_membership_requests_status_created ON membership_requests(status,created_at DESC)").run();
  const defaults={
+  PRIME:{campaigns:1,creator_slots:2,applications_monthly:2,coin_multiplier:1,tasks:2,connected_social_accounts:2},
   FREE:{campaigns:5,creator_slots:2,applications_monthly:2,coin_multiplier:1,tasks:2,connected_social_accounts:2},
   PREMIUM:{campaigns:3,creator_slots:10,applications_monthly:15,coin_multiplier:1.5,tasks:10,connected_social_accounts:5},
   PREMIUM_PLUS:{campaigns:10,creator_slots:25,applications_monthly:0,coin_multiplier:2,tasks:25,connected_social_accounts:10},
@@ -165,7 +166,7 @@ async function ensureUsageProtectionSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS usage_policies (facility_key TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, window_seconds INTEGER NOT NULL DEFAULT 86400, max_units INTEGER NOT NULL DEFAULT 0, auto_pause INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS facility_usage (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, facility_key TEXT NOT NULL, window_start TEXT NOT NULL, used_units INTEGER NOT NULL DEFAULT 0, limit_units INTEGER NOT NULL DEFAULT 0, access_state TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (access_state IN ('ACTIVE','PAUSED')), pause_reason TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id,facility_key,window_start))").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_facility_usage_state ON facility_usage(user_id,access_state)").run();
- const plans=[["FREE","Free"],["PREMIUM","Premium"],["PREMIUM_PLUS","Premium+"],["ULTIMATE_PREMIUM","Ultimate Premium"],["ULTRA_ULTIMATE_PREMIUM","Ultra Ultimate Premium"],["PREMIUM_PLUS_PLUS","Premium++"]];
+ const plans=[["FREE","Free"],["PRIME","Prime"],["PREMIUM","Premium"],["PREMIUM_PLUS","Premium Plus"],["ULTIMATE_PREMIUM","Ultimate Premium"],["ULTRA_ULTIMATE_PREMIUM","Ultra Ultimate Premium"],["PREMIUM_PLUS_PLUS","Premium++"]];
  for(const [key,name] of plans)await db.prepare("INSERT OR IGNORE INTO plan_catalog (plan_key,display_name,limits_json,active) VALUES (?,?, '{}',1)").bind(key,name).run();
  usageProtectionSchemaReady=true;
 }
@@ -709,10 +710,11 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      ]);
      return json({success:true,status:"PROOF_SUBMITTED"});
     }
-    const country=String(b?.country_code||"").trim().toUpperCase(),currency=String(b?.currency_code||"").trim().toUpperCase(),plan=String(b?.plan_key||"").trim().toUpperCase();
+    const country=String(b?.country_code||"").trim().toUpperCase(),currency=String(b?.currency_code||"").trim().toUpperCase(),plan=String(b?.plan_key||"").trim().toUpperCase(),period=String(b?.billing_period||"MONTHLY").toUpperCase();
+    if(!["PRIME","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)||!["MONTHLY","YEARLY"].includes(period))return json({error:"Choose a valid paid plan and billing period."},400);
     if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency)||!/^[A-Z0-9_]{2,40}$/.test(plan))return json({error:"Choose a valid country, currency and plan."},400);
     const [price,countryRow]=await Promise.all([
-     db.prepare("SELECT id,amount_minor,billing_period,plan_key FROM membership_plan_prices WHERE country_code=? AND currency_code=? AND plan_key=? AND enabled=1").bind(country,currency,plan).first(),
+     db.prepare("SELECT id,amount_minor,billing_period,plan_key FROM membership_plan_prices WHERE country_code=? AND currency_code=? AND plan_key=? AND enabled=1 AND billing_period='MONTHLY'").bind(country,currency,plan).first(),
      db.prepare("SELECT country_name FROM payment_countries WHERE country_code=? AND enabled=1").bind(country).first()
     ]);
     if(!price||!countryRow)return json({error:"This plan is not currently available for the selected country and currency."},409);
@@ -722,21 +724,22 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     if(!method)return json({error:"Owner-controlled payment request could not be prepared. Please retry."},503);
     const existing=await db.prepare("SELECT id,status FROM membership_payment_requests WHERE user_id=? AND status IN ('AWAITING_OWNER_DETAILS','AWAITING_USER_PAYMENT','PROOF_SUBMITTED','UNDER_REVIEW') ORDER BY created_at DESC LIMIT 1").bind(user.id).first();
     if(existing)return json({error:"You already have an active membership payment request.",request:existing},409);
+    const amountMinor=period==="YEARLY"?Math.round(price.amount_minor*108/10):price.amount_minor;
     const id=crypto.randomUUID(),announcementId=crypto.randomUUID(),notificationId=crypto.randomUUID();
     await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
     await db.batch([
-     db.prepare("INSERT INTO membership_payment_requests(id,user_id,country_code,currency_code,plan_key,plan_name_snapshot,amount_minor,payment_method_id,user_note,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'AWAITING_OWNER_DETAILS',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)") .bind(id,user.id,country,currency,plan,plan,price.amount_minor,method.id,String(b?.note||"").trim().slice(0,1000)),
-     db.prepare("INSERT INTO membership_payment_events(id,request_id,actor_id,actor_role,event_type,details_json) VALUES(?,?,?,'USER','REQUEST_CREATED',?)").bind(crypto.randomUUID(),id,user.id,JSON.stringify({country,currency,plan,amount_minor:price.amount_minor,payment_flow:"OWNER_DIRECTED_BANK"})),
+     db.prepare("INSERT INTO membership_payment_requests(id,user_id,country_code,currency_code,plan_key,plan_name_snapshot,amount_minor,payment_method_id,user_note,billing_period,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'AWAITING_OWNER_DETAILS',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)") .bind(id,user.id,country,currency,plan,plan,amountMinor,method.id,String(b?.note||"").trim().slice(0,1000),period),
+     db.prepare("INSERT INTO membership_payment_events(id,request_id,actor_id,actor_role,event_type,details_json) VALUES(?,?,?,'USER','REQUEST_CREATED',?)").bind(crypto.randomUUID(),id,user.id,JSON.stringify({country,currency,plan,amount_minor:amountMinor,billing_period:period,payment_flow:"OWNER_DIRECTED_BANK"})),
      db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_REQUESTED","MEMBERSHIP_PAYMENT_REQUEST",id,JSON.stringify({country,currency,plan})),
      db.prepare("INSERT INTO primary_admin_membership_notifications(id,request_id,notification_type,title,message) VALUES(?,?,'NEW_REQUEST',?,?)").bind(crypto.randomUUID(),id,"New membership payment request","A user submitted a "+plan+" membership request for "+country+" ("+currency+")."),
      db.prepare("INSERT INTO platform_announcements(id,title,message,category,created_by,recipient_count) VALUES(?,?,?,'MEMBERSHIP',?,1)").bind(announcementId,"Membership payment request received","Your "+plan+" membership payment request has been submitted. Status: Waiting for Primary Owner payment instructions. Do not transfer money until the payment instructions appear in your dashboard.",user.id),
      db.prepare("INSERT INTO platform_notifications(id,user_id,announcement_id,title,message,category) VALUES(?,?,?,?,?,'MEMBERSHIP')").bind(notificationId,user.id,announcementId,"Membership payment request received","Your "+plan+" membership payment request has been submitted. The Primary Owner will send payment instructions after reviewing it. Do not pay until the instructions appear in your dashboard.")
     ]);
-    return json({success:true,request:{id,status:"AWAITING_OWNER_DETAILS",country_code:country,country_name:countryRow.country_name,currency_code:currency,plan_key:plan,amount_minor:price.amount_minor}},201);
+    return json({success:true,request:{id,status:"AWAITING_OWNER_DETAILS",country_code:country,country_name:countryRow.country_name,currency_code:currency,plan_key:plan,amount_minor:amountMinor,billing_period:period}},201);
    }
    if(request.method==="GET"){
-    const rows=await db.prepare("SELECT r.id,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.status,r.owner_instructions_snapshot,r.beneficiary_snapshot_encrypted,r.payment_reference,r.receipt_mime,r.receipt_size,r.user_note,r.owner_review_note,r.created_at,r.updated_at FROM membership_payment_requests r LEFT JOIN payment_countries c ON c.country_code=r.country_code WHERE r.user_id=? ORDER BY r.created_at DESC LIMIT 50").bind(user.id).all();
+    const rows=await db.prepare("SELECT r.id,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.billing_period,r.status,r.owner_instructions_snapshot,r.beneficiary_snapshot_encrypted,r.payment_reference,r.receipt_mime,r.receipt_size,r.user_note,r.owner_review_note,r.created_at,r.updated_at FROM membership_payment_requests r LEFT JOIN payment_countries c ON c.country_code=r.country_code WHERE r.user_id=? ORDER BY r.created_at DESC LIMIT 50").bind(user.id).all();
      const requests=await Promise.all((rows.results||[]).map(async row=>{let instructions="",instructionError="";try{instructions=row.beneficiary_snapshot_encrypted?await decryptOwnerPaymentInstructions(env,row.beneficiary_snapshot_encrypted):(row.owner_instructions_snapshot||"");}catch(error){instructionError="Payment instructions are saved but could not be unlocked. Please contact AIR SNATCHER support; do not pay until the details are visible.";}return {...row,owner_payment_instructions:instructions,owner_payment_instructions_error:instructionError};}));
     return json({requests});
    }
@@ -785,7 +788,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     if(request.method==="GET"){
      const status=String(url.searchParams.get("status")||"").trim().toUpperCase();
      const where=status&&["AWAITING_OWNER_DETAILS","AWAITING_USER_PAYMENT","PROOF_SUBMITTED","UNDER_REVIEW","APPROVED","REJECTED","CANCELLED","REFUND_PENDING","REFUNDED","DISPUTED","EXPIRED"].includes(status)?" WHERE r.status=?":"";
-     const rows=await db.prepare("SELECT r.id,r.user_id,u.email AS user_email,u.display_name,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.status,r.owner_instructions_snapshot,r.beneficiary_snapshot_encrypted,r.payment_reference,r.receipt_mime,r.receipt_size,r.user_note,r.owner_review_note,r.created_at,r.updated_at FROM membership_payment_requests r JOIN users u ON u.id=r.user_id JOIN payment_countries c ON c.country_code=r.country_code"+where+" ORDER BY r.created_at DESC LIMIT 250").bind(...(where?[status]:[])).all();
+     const rows=await db.prepare("SELECT r.id,r.user_id,u.email AS user_email,u.display_name,r.country_code,c.country_name,r.currency_code,r.plan_key,r.plan_name_snapshot,r.amount_minor,r.billing_period,r.status,r.owner_instructions_snapshot,r.beneficiary_snapshot_encrypted,r.payment_reference,r.receipt_mime,r.receipt_size,r.user_note,r.owner_review_note,r.created_at,r.updated_at FROM membership_payment_requests r JOIN users u ON u.id=r.user_id JOIN payment_countries c ON c.country_code=r.country_code"+where+" ORDER BY r.created_at DESC LIMIT 250").bind(...(where?[status]:[])).all();
      const requests=await Promise.all((rows.results||[]).map(async row=>({...row,owner_payment_instructions:row.beneficiary_snapshot_encrypted?await decryptOwnerPaymentInstructions(env,row.beneficiary_snapshot_encrypted):(row.owner_instructions_snapshot||"")})));
      const notifications=await db.prepare("SELECT id,request_id,notification_type,title,message,created_at FROM primary_admin_membership_notifications WHERE read_at IS NULL ORDER BY created_at DESC LIMIT 100").all();
      return json({requests,notifications:notifications.results||[],unread_notifications:(notifications.results||[]).length});
@@ -832,8 +835,8 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
        // Approval must grant the paid entitlement atomically with the payment state.
        await ensureUsageProtectionSchema(db);
        await ensureVipMembershipSchema(db);
-       const requestDetails=await db.prepare("SELECT country_code,currency_code,plan_key FROM membership_payment_requests WHERE id=?").bind(id).first();
-       const billing=await db.prepare("SELECT billing_period FROM membership_plan_prices WHERE country_code=? AND currency_code=? AND plan_key=?").bind(requestDetails.country_code,requestDetails.currency_code,requestDetails.plan_key).first();
+       const requestDetails=await db.prepare("SELECT country_code,currency_code,plan_key,billing_period FROM membership_payment_requests WHERE id=?").bind(id).first();
+       const billing=requestDetails;
        const expiresAt=billing?.billing_period==="MONTHLY"?new Date(Date.now()+30*86400000).toISOString():billing?.billing_period==="YEARLY"?new Date(Date.now()+365*86400000).toISOString():null;
        statements.push(
         db.prepare("INSERT INTO user_entitlements(user_id,plan_key,status,starts_at,expires_at,updated_at) VALUES(?,?,'ACTIVE',CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET plan_key=excluded.plan_key,status='ACTIVE',starts_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(current.user_id,requestDetails.plan_key,expiresAt),
@@ -862,7 +865,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      const b=await request.json().catch(()=>null),action=String(b?.action||"").toLowerCase();
      if(action==="global_base_price"){
       const plan=String(b.plan_key||"").trim().toUpperCase(),amount=Number(b.amount_minor),period=String(b.billing_period||"").trim().toUpperCase();
-      if(!["PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)||!Number.isSafeInteger(amount)||amount<1||!["MONTHLY","YEARLY"].includes(period))return json({error:"Enter a valid paid plan, positive USD-cent amount and billing period."},400);
+      if(!["PRIME","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)||!Number.isSafeInteger(amount)||amount<1||period!=="MONTHLY")return json({error:"Enter a valid paid plan, positive USD-cent amount and billing period."},400);
       await db.prepare("INSERT INTO membership_global_base_prices(plan_key,amount_minor,currency_code,billing_period,updated_by,updated_at) VALUES(?,?,'USD',?,?,CURRENT_TIMESTAMP) ON CONFLICT(plan_key) DO UPDATE SET amount_minor=excluded.amount_minor,currency_code='USD',billing_period=excluded.billing_period,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(plan,amount,period,user.id).run();
       const saved=await db.prepare("SELECT plan_key,amount_minor,currency_code,billing_period,updated_at FROM membership_global_base_prices WHERE plan_key=?").bind(plan).first();
       await db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"GLOBAL_MEMBERSHIP_BASE_PRICE_UPDATED","MEMBERSHIP_GLOBAL_BASE_PRICE",plan,JSON.stringify({plan,amount_minor:amount,currency:"USD",billing_period:period})).run();
@@ -870,7 +873,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      }
      if(action==="price"){
       const country=String(b.country_code||"").trim().toUpperCase(),currency=String(b.currency_code||"").trim().toUpperCase(),plan=String(b.plan_key||"").trim().toUpperCase(),period=String(b.billing_period||"").trim().toUpperCase(),amount=Number(b.amount_minor),enabled=b.enabled===true?1:0;
-      if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency)||!/^[A-Z0-9_]{2,40}$/.test(plan)||!Number.isSafeInteger(amount)||amount<1||!["MONTHLY","YEARLY","CUSTOM"].includes(period))return json({error:"Enter a valid country, currency, plan, positive minor-unit amount and billing period."},400);
+      if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency)||!/^[A-Z0-9_]{2,40}$/.test(plan)||!Number.isSafeInteger(amount)||amount<1||!["PRIME","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)||period!=="MONTHLY")return json({error:"Enter a valid country, currency, plan, positive minor-unit amount and billing period."},400);
       const supported=await db.prepare("SELECT 1 AS ok FROM payment_country_currencies WHERE country_code=? AND currency_code=? AND enabled=1").bind(country,currency).first();
       if(!supported)return json({error:"This currency is not enabled for the selected country."},409);
       const id=crypto.randomUUID();
@@ -1469,7 +1472,7 @@ if(route==="primary-admin/support-tickets"){
     if(!validDate(from)||!validDate(to)||(from&&to&&from>to))return json({error:"Choose a valid account creation date range."},400);
     const where=["u.role='USER'","NOT EXISTS (SELECT 1 FROM staff_role_assignments sr WHERE sr.user_id=u.id)","NOT EXISTS (SELECT 1 FROM primary_admins pa WHERE pa.user_id=u.id)"],values=[];
     if(search){where.push("(u.email LIKE ? OR u.display_name LIKE ? OR u.id LIKE ?)");const term="%"+search+"%";values.push(term,term,term);}
-    if(["FREE","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)){where.push("COALESCE(e.plan_key,u.plan_key,'FREE')=?");values.push(plan);}
+    if(["FREE","PRIME","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)){where.push("COALESCE(e.plan_key,u.plan_key,'FREE')=?");values.push(plan);}
     if(["ACTIVE","PENDING","SUSPENDED","EXPIRED"].includes(entitlement)){where.push("COALESCE(e.status,'ACTIVE')=?");values.push(entitlement);}
     if(["ACTIVE","SUSPENDED"].includes(account)){where.push("u.status=?");values.push(account);}
     if(from){where.push("date(u.created_at)>=date(?)");values.push(from);}
@@ -1578,7 +1581,7 @@ if(route==="primary-admin/support-tickets"){
    }
    if(route==="primary-admin/plans"&&request.method==="GET"){
     await ensureVipMembershipSchema(db);
-    const plans=await db.prepare("SELECT plan_key,display_name,limits_json,active,updated_at FROM plan_catalog ORDER BY CASE plan_key WHEN 'FREE' THEN 1 WHEN 'PREMIUM' THEN 2 WHEN 'PREMIUM_PLUS' THEN 3 WHEN 'ULTIMATE_PREMIUM' THEN 4 WHEN 'ULTRA_ULTIMATE_PREMIUM' THEN 5 ELSE 6 END").all();
+    const plans=await db.prepare("SELECT plan_key,display_name,limits_json,active,updated_at FROM plan_catalog ORDER BY CASE plan_key WHEN 'PRIME' THEN 1 WHEN 'PREMIUM' THEN 2 WHEN 'PREMIUM_PLUS' THEN 3 WHEN 'ULTIMATE_PREMIUM' THEN 4 WHEN 'ULTRA_ULTIMATE_PREMIUM' THEN 5 WHEN 'PREMIUM_PLUS_PLUS' THEN 6 ELSE 99 END").all();
     return json({plans:plans.results||[]});
    }
    if(route==="primary-admin/plan"&&request.method==="PUT"){
