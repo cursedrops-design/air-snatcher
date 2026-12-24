@@ -1866,3 +1866,10 @@ body.user-luxury-silver .as-workspace-utility{background:#1f2937!important;borde
 .as-global-notifications .as-global-notice>small{color:#64748b!important;font-size:11px!important;line-height:1.45!important}
 .as-global-notifications .as-global-notice>.as-global-notice-action{color:#176345!important;font-size:12px!important;font-weight:800!important;text-decoration:underline!important}
 .as-global-notifications .as-global-notice>.as-global-unread{position:absolute!important;top:14px!important;right:5px!important;display:block!important;width:8px!important;height:8px!important;border-radius:50%!important;background:#16a34a!important}
+
+/* Owner navigation: compact main menu, with grouped destinations on click */
+.as-owner .as-owner-menu-label{font-size:10px;font-weight:700;letter-spacing:.14em;color:#c6dfd4;padding:8px 12px 2px;align-self:stretch}
+.as-owner.collapsed .as-owner-menu-label{display:none}
+.as-owner .as-rail-flyout a{display:flex;align-items:center}
+.as-owner .as-rail-flyout{max-height:calc(100vh - 16px);overflow-y:auto}
+@media(max-width:700px){.as-owner .as-owner-menu-label{display:none}}
