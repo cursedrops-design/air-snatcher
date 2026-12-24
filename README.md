@@ -1,5 +1,7 @@
 # Air Snatcher website
 
+See [Development Status & Product Rules](DEVELOPMENT-STATUS.md) for the feature checklist, current verification boundaries and permanent product rules.
+
 Static public website files for Cloudflare Pages.
 
 ## Files
