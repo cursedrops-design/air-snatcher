@@ -105,14 +105,25 @@ export async function onRequest({request,env}){
     const b=await request.json().catch(()=>null),recordId=text(b?.id,80),status=text(b?.status,20).toUpperCase(),note=text(b?.note,500);
     if(!recordId||!["VERIFIED","REJECTED"].includes(status))return json({error:"Choose a valid request and review decision."},400);
     const row=await db.prepare("SELECT * FROM social_bio_verifications WHERE id=? AND status='PENDING'").bind(recordId).first();if(!row)return json({error:"Pending profile verification was not found."},404);
+    const title=status==="VERIFIED"?"Social profile verified":"Social profile verification rejected";
+    const message=status==="VERIFIED"
+     ? "Your "+row.platform+" profile has been verified by the Primary Owner. You can now use it in supported Air Snatcher features."
+     : "Your "+row.platform+" profile verification was rejected by the Primary Owner."+(note?" Reason: "+note:" Open Social Accounts to review the profile and submit it again if appropriate.");
+    const announcementId="social-verification-"+recordId;
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+    const writes=[];
     if(status==="VERIFIED"){
-     const path=new URL(row.profile_url).pathname.split("/").filter(Boolean),handle=row.platform==="facebook"?(path[0]||"Facebook Page"):row.platform==="instagram"?(path[0]||"Instagram creator"):(path[path.length-1]||"Reddit user");
-     await db.batch([
-      db.prepare("INSERT INTO reward_social_accounts(id,user_id,platform,handle,profile_url,status) VALUES (?,?,?,?,?,'VERIFIED') ON CONFLICT(user_id,platform,profile_url) DO UPDATE SET handle=excluded.handle,status='VERIFIED',updated_at=CURRENT_TIMESTAMP").bind(id(),row.user_id,row.platform,handle,row.profile_url),
-      db.prepare("UPDATE social_bio_verifications SET status='VERIFIED',review_note=?,reviewed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(note,who.id,recordId)
-     ]);
-    }else await db.prepare("UPDATE social_bio_verifications SET status='REJECTED',review_note=?,reviewed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(note,who.id,recordId).run();
-    return json({success:true,status});
+     const path=new URL(row.profile_url).pathname.split("/").filter(Boolean),handle=row.platform==="facebook"?(path[0]||"Facebook Page"):row.platform==="instagram"?(path[0]||"Instagram creator"):(path[path.length-1]||"Social creator");
+     writes.push(db.prepare("INSERT OR REPLACE INTO reward_social_accounts(id,user_id,platform,handle,profile_url,status,created_at,updated_at) VALUES (?,?,?,?,?,'VERIFIED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").bind(id(),row.user_id,row.platform,handle,row.profile_url));
+    }
+    writes.push(
+     db.prepare("UPDATE social_bio_verifications SET status=?,review_note=?,reviewed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'").bind(status,note,who.id,recordId),
+     db.prepare("INSERT OR IGNORE INTO platform_announcements(id,title,message,category,created_by,recipient_count,created_at) VALUES (?,?,?,'SOCIAL',?,1,CURRENT_TIMESTAMP)").bind(announcementId,title,message,who.id),
+     db.prepare("INSERT OR IGNORE INTO platform_notifications(id,user_id,announcement_id,title,message,category,created_at) VALUES (?,?,?,?,?,'SOCIAL',CURRENT_TIMESTAMP)").bind(id(),row.user_id,announcementId,title,message)
+    );
+    await db.batch(writes);
+    return json({success:true,status,notification_created:true});
    }
    return json({error:"Owner verification route not found."},404);
   }
