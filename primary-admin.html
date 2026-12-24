@@ -619,10 +619,14 @@ async function loadGlobalMembershipRequests(){
    notice.textContent="Auto-filled from "+(request.user_email||"the selected user's request")+": "+countryCode+" · "+currencyCode+" · "+planKey+". Review the amount and save. Checkout is not newly enabled automatically.";
   });
   $("globalMembershipNotifications").querySelectorAll("[data-global-notification-read]").forEach(b=>b.onclick=async()=>{try{await api("primary-admin/global-membership-requests",{method:"PATCH",body:JSON.stringify({action:"MARK_NOTIFICATION_READ",notification_id:b.dataset.globalNotificationRead})});await loadGlobalMembershipRequests()}catch(e){notice.textContent=e.message}});
-  list.querySelectorAll("[data-global-use-saved]").forEach(b=>b.onclick=()=>{
+  list.querySelectorAll("[data-global-use-saved]").forEach(b=>b.onclick=async()=>{
     const id=b.dataset.globalUseSaved,ta=list.querySelector('[data-global-instructions="'+id+'"]'),form=$("vipPaymentSettingsForm");
     const local=b.parentElement.querySelector("[data-global-fill-notice]");
     if(!ta||!form){if(local)local.textContent="Request or payment settings form not found.";return;}
+    if(local)local.textContent="Loading saved receiving details…";
+    b.disabled=true;
+    try{await loadVipPaymentSettings();}catch(e){if(local)local.textContent="Could not load saved details: "+e.message;return;}finally{b.disabled=false;}
+
     const value=name=>String(form.elements[name]?.value||"").trim();
     const fields=[["Account holder",value("account_holder_name")],["Bank",value("bank_name")],["Account number",value("account_number")],["IFSC",value("ifsc_code")],["SWIFT",value("swift_code")],["UPI ID",value("upi_id")],["UPI QR image",value("upi_qr_url")]];
     const lines=fields.filter(([,v])=>v).map(([label,v])=>label+": "+v);
@@ -798,7 +802,7 @@ function limitLabel(value,fallback){if(Number.isInteger(value))return value===0?
 async function loadVipPaymentSettings(){
  const form=$("vipPaymentSettingsForm");if(!form)return;
  try{const d=await api("primary-admin/payment-settings");if(!d.settings||typeof d.settings!=="object")throw Error("The server response did not include saved payment settings.");const p=d.settings;for(const key of ["upi_id","upi_qr_url","account_holder_name","bank_name","account_number","ifsc_code","swift_code"])form.elements[key].value=p[key]||"";$("vipPaymentSettingsNotice").textContent="Saved receiving details loaded from the database."}
- catch(e){$("vipPaymentSettingsNotice").textContent="Could not load payment receiving details: "+e.message}
+ catch(e){$("vipPaymentSettingsNotice").textContent="Could not load payment receiving details: "+e.message;throw e;}
 }
 $("vipPaymentSettingsForm")?.addEventListener("submit",async e=>{
  e.preventDefault();const form=e.currentTarget,button=form.querySelector('button[type="submit"]');button.disabled=true;$("vipPaymentSettingsNotice").textContent="Saving…";
