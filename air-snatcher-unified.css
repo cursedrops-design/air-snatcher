@@ -1927,3 +1927,28 @@ body.user-luxury-silver .as-workspace-utility{background:#1f2937!important;borde
   position:relative!important;
   z-index:10!important;
 }
+
+
+/* Global fixed workspace controls: keep notifications and AI entry point visible while scrolling. */
+body:has(.as-compact-rail)>header.as-workspace-utility{
+  position:fixed!important;top:12px!important;left:248px!important;
+  width:calc(100vw - 260px)!important;max-width:none!important;
+  margin:0!important;box-sizing:border-box!important;z-index:10008!important;
+}
+body:has(.as-compact-rail.collapsed)>header.as-workspace-utility{
+  left:68px!important;width:calc(100vw - 80px)!important;
+}
+.as-workspace-utility-spacer{display:block;width:100%;min-height:1px;pointer-events:none}
+.as-workspace-utility>.as-global-notifications{
+  position:absolute!important;top:calc(100% + 8px)!important;right:12px!important;
+  left:auto!important;z-index:10009!important;max-height:min(70vh,560px)!important;
+}
+@media(max-width:760px){
+  body:has(.as-compact-rail)>header.as-workspace-utility,
+  body:has(.as-compact-rail.collapsed)>header.as-workspace-utility{
+    left:60px!important;width:calc(100vw - 72px)!important;top:8px!important;
+  }
+  body:has(.as-compact-rail)>header.as-workspace-utility>.as-global-notifications{
+    left:0!important;right:0!important;width:100%!important;max-width:none!important;
+  }
+}
