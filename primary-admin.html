@@ -623,22 +623,38 @@ function fillMembershipPricing(button){
    const request=globalMembershipRequests.find(row=>String(row.id)===String(button.dataset.globalPrefillPrice));
    if(!request){notice.textContent="This membership request is no longer in the current list. Refresh and try again.";return;}
    const country=$("globalPriceCountry"),currency=$("globalPriceCurrency"),plan=$("globalPricePlan"),amount=$("globalPriceAmount"),period=$("globalPricePeriod"),enabled=$("globalPriceEnabled");
-   const countryCode=String(request.country_code||"").toUpperCase(),planKey=String(request.plan_key||"").toUpperCase(),currencyCode=String(request.currency_code||"").toUpperCase();
+   const countryCode=String(request.country_code||"").toUpperCase(),planKey=String(request.plan_key||"").toUpperCase(),requestCurrency=String(request.currency_code||"").toUpperCase();
    if(!countryCode||!planKey){notice.textContent="This request is missing its country or plan details; pricing was not changed.";return;}
    if(![...country.options].some(option=>option.value===countryCode)){notice.textContent="Country "+countryCode+" is not in the current pricing catalogue. Refresh the catalogue before configuring this request.";return;}
-   country.value=countryCode;globalCurrencyOptions(countryCode,"globalPriceCurrency");
-   if(![...currency.options].some(option=>option.value===currencyCode)){notice.textContent="Currency "+currencyCode+" is not configured for "+countryCode+".";return;}
-   currency.value=currencyCode;
+   country.value=countryCode;
+   globalCurrencyOptions(countryCode,"globalPriceCurrency");
+   const countryRows=(globalMembershipCatalog.countries||[]).filter(row=>String(row.country_code||"").toUpperCase()===countryCode);
+   const countryDefault=String(countryRows.find(row=>Number(row.is_default)===1)?.currency_code||countryRows[0]?.default_currency||"").toUpperCase();
+   const supportedCurrency=[...currency.options].some(option=>option.value===requestCurrency)?requestCurrency:countryDefault;
+   if(!supportedCurrency||![...currency.options].some(option=>option.value===supportedCurrency)){
+     notice.textContent="No enabled local currency is configured for "+countryCode+". Enable its default currency in the country currency catalogue first.";return;
+   }
+   currency.value=supportedCurrency;
    if(![...plan.options].some(option=>option.value===planKey)){notice.textContent="The requested membership plan is not supported by the pricing form.";return;}
    plan.value=planKey;
    const requestedPeriod=String(request.billing_period||"MONTHLY").toUpperCase();
-   const saved=(globalMembershipCatalog.prices||[]).find(price=>String(price.country_code).toUpperCase()===countryCode&&String(price.currency_code).toUpperCase()===currencyCode&&String(price.plan_key).toUpperCase()===planKey&&String(price.billing_period||"MONTHLY").toUpperCase()===requestedPeriod);
-   const requestAmount=Number(request.amount_minor||0),priceAmount=Number(saved?.amount_minor||0);
-   amount.value=String(requestAmount>0?requestAmount:priceAmount>0?priceAmount:"");
    if([...period.options].some(option=>option.value===requestedPeriod))period.value=requestedPeriod;
-   enabled.checked=!!saved?.enabled;
+   const saved=(globalMembershipCatalog.prices||[]).find(price=>String(price.country_code).toUpperCase()===countryCode&&String(price.currency_code).toUpperCase()===supportedCurrency&&String(price.plan_key).toUpperCase()===planKey&&String(price.billing_period||"MONTHLY").toUpperCase()===requestedPeriod);
+   const rate=(globalMembershipCatalog.currency_rates||[]).find(row=>String(row.country_code).toUpperCase()===countryCode&&String(row.currency_code).toUpperCase()===supportedCurrency);
+   const base=(globalMembershipCatalog.global_base_prices||[]).find(row=>String(row.plan_key).toUpperCase()===planKey);
+   let computedMinor=0;
+   if(!saved&&base&&supportedCurrency==="USD")computedMinor=Number(base.amount_minor||0);
+   else if(!saved&&base&&rate)computedMinor=Math.round(Number(base.amount_minor||0)*Number(rate.rate_micros||0)/1000000);
+   const requestAmount=Number(request.amount_minor||0);
+   const sameRequestCurrency=requestCurrency===supportedCurrency;
+   const priceAmount=Number(saved?.amount_minor||0);
+   const chosenAmount=priceAmount>0?priceAmount:computedMinor>0?computedMinor:sameRequestCurrency&&requestAmount>0?requestAmount:0;
+   amount.value=chosenAmount>0?String(chosenAmount):"";
+   enabled.checked=saved?!!saved.enabled:computedMinor>0;
    button.textContent="Auto-fill country pricing";
-   notice.textContent="Pricing fields filled from "+(request.user_email||"the selected user's request")+": "+countryCode+" · "+currencyCode+" · "+planKey+". Amount is in minor units. Review and save if needed.";
+   const source=priceAmount>0?"saved local override":computedMinor>0?(rate?"USD base price converted at "+(Number(rate.rate_micros)/1000000)+" "+supportedCurrency+" per USD":"global USD base price"):sameRequestCurrency?"request amount":"no configured price";
+   notice.textContent="Auto-filled "+countryCode+" · "+supportedCurrency+" · "+planKey+" · "+requestedPeriod+" using "+source+". Amount is in minor units. Review and save if needed.";
+   if(!chosenAmount)notice.textContent+=" Set a global USD base price or save a local amount before enabling checkout.";
    $("globalPriceNotice").textContent=notice.textContent;
    $("globalMembershipPriceForm").scrollIntoView({behavior:"smooth",block:"center"});
 }
