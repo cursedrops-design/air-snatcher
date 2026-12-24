@@ -23,6 +23,8 @@ jobs:
         run: node --check "functions/api/[[route]].js"
       - name: Test Primary Admin per-user plan controls
         run: node scripts/check-primary-admin-controls.mjs
+      - name: Lock Owner and User membership price display
+        run: node scripts/test-membership-price-display.mjs
       - name: Check inline workspace scripts
         shell: bash
         run: |
