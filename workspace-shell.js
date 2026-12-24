@@ -72,6 +72,7 @@ function notificationRoute(n){
   if(/earn.?proof|creator.?feedback/.test(raw))return {href:n.href||"/earn-center-admin.html",action:"Review Submission"};
   return {href:n.href||"/primary-admin.html#requestInboxSection",action:"Open Request"};
  }
+ if(/membership|vip plans|payment instructions/.test(raw))return {href:"/dashboard.html#plans",action:"View payment instructions"};
  if(/reward|coin|wallet/.test(raw))return {href:"/rewards.html#tab-wallet",action:"View Wallet"};
  if(/task|earn.?center|proof submission/.test(raw))return {href:"/earn-center.html",action:"View Task"};
  if(/campaign/.test(raw))return {href:"/dashboard.html#campaigns",action:"View Campaign"};
