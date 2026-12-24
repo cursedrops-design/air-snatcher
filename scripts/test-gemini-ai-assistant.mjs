@@ -71,7 +71,7 @@ try{
  ok(r.status===503&&!r.data.paused,"Gemini provider quota exhaustion does not activate an AIR SNATCHER global daily pause");
  const callsBefore=providerCalls;
  r=await call(baseEnv);
- ok(r.status===503&&providerCalls===callsBefore+1,"a later request can retry the provider instead of being blocked by an app-level daily cap");
+ ok(r.status===503&&providerCalls===callsBefore+2,"a later request retries both configured free Gemini models instead of being blocked by an app-level daily cap");
  ok(!source.includes("USER_DAILY_REQUEST_CAP")&&!source.includes("GLOBAL_DAILY_REQUEST_CAP")&&!source.includes("DAILY_NEURON_STOP"),"no per-user, global daily request, or global neuron stop cap remains in the AI route");
  console.log("AI Assistant free-provider tests passed: "+checks+" assertions.");
 }catch(e){console.error(e);process.exitCode=1}
