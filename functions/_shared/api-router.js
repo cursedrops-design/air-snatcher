@@ -824,7 +824,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    if(!/^[A-Z]{2}$/.test(country))return json({error:"Choose a valid two-letter country code."},400);
    const [countryRow,prices]=await Promise.all([
     db.prepare("SELECT country_code,country_name,default_currency FROM payment_countries WHERE country_code=? AND enabled=1").bind(country).first(),
-    db.prepare("SELECT p.id,p.country_code,p.currency_code,p.plan_key,p.amount_minor,p.billing_period FROM membership_plan_prices p JOIN payment_country_currencies c ON c.country_code=p.country_code AND c.currency_code=p.currency_code AND c.enabled=1 WHERE p.country_code=? AND p.enabled=1 AND p.billing_period='MONTHLY' ORDER BY p.currency_code,p.plan_key").bind(country).all()
+    db.prepare("SELECT p.id,p.country_code,p.currency_code,p.plan_key,p.amount_minor,p.billing_period FROM membership_plan_prices p JOIN payment_country_currencies c ON c.country_code=p.country_code AND c.currency_code=p.currency_code AND c.enabled=1 JOIN payment_countries pc ON pc.country_code=p.country_code AND pc.default_currency=p.currency_code WHERE p.country_code=? AND p.enabled=1 AND p.billing_period='MONTHLY' ORDER BY p.plan_key").bind(country).all()
    ]);
    if(!countryRow)return json({error:"Membership payments are not configured for this country yet."},404);
    const base=await db.prepare("SELECT plan_key,amount_minor FROM membership_global_base_prices WHERE billing_period='MONTHLY'").all();
