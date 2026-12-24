@@ -389,10 +389,13 @@ async function loadOwnedBrands(){
 function syncAuthorizationFields(){
  const form=$("createForm");if(!form)return;const own=form.elements.authorization_basis.value==="BRAND_SELF_PROMOTION";
  $("ownedBrandField")?.classList.toggle("hidden",!own);$("externalBrandField")?.classList.toggle("hidden",own);$("permissionUrlField")?.classList.toggle("hidden",own);
- const brand=form.elements.owned_brand_id,url=form.elements.authorization_url,external=form.elements.brand_name;
+ const brand=form.elements.owned_brand_id,url=form.elements.authorization_url,external=form.elements.brand_name,affiliate=form.elements.authorization_basis.value==="OFFICIAL_AFFILIATE",commission=form.elements.compensation_type.value==="COMMISSION";
  if(brand)brand.required=own;if(url)url.required=!own;if(external)external.required=!own;
+ const disclosure=form.elements.disclosure_type,proof=form.elements.proof_method;
+ if(disclosure&&(affiliate||commission))disclosure.value="AFFILIATE";
+ if(proof&&(affiliate||commission))proof.value="APPROVED_TRACKING";
 }
-$("createForm").elements.authorization_basis.addEventListener("change",syncAuthorizationFields);
+$("createForm").elements.authorization_basis.addEventListener("change",syncAuthorizationFields);$("createForm").elements.compensation_type.addEventListener("change",syncAuthorizationFields);
 $("ownedBrandForm").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,body=Object.fromEntries(new FormData(form).entries()),button=$("ownedBrandSubmit");button.disabled=true;button.textContent="Submitting…";try{const d=await api("/api/marketplace/owned-brands",{method:"POST",body:JSON.stringify(body)});if(!d.success||d.owned_brand?.status!=="PENDING")throw Error("Brand submission was not confirmed.");form.reset();note("Company brand submitted for owner review. You will receive an update after approval.");await loadOwnedBrands()}catch(err){note(err.message,true)}finally{button.disabled=false;button.textContent="Add brand for review"}};
 
 $("brandProfileForm").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,fd=new FormData(form),body=Object.fromEntries(fd.entries());body.country_code=String(body.country_code||"").trim().toUpperCase();const button=$("brandProfileSubmit");button.disabled=true;button.textContent="Submitting…";try{const d=await api("/api/marketplace/brand-profile",{method:"POST",body:JSON.stringify(body)});if(!d.success||d.brand_profile?.status!=="PENDING")throw Error("The server did not confirm your brand profile submission.");renderBrandProfile(d.brand_profile);note("Brand profile submitted. Campaign publishing unlocks after Primary Super Admin approval.");}catch(error){note(error.message,true)}finally{button.disabled=false;button.textContent="Submit brand profile for review"}};
