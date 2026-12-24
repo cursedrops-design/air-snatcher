@@ -34,6 +34,7 @@ async function refreshMembershipCurrencyRates(db,force=false){
  await ensureMembershipCurrencyRateSchema(db);
  const now=Date.now();
  if(!force&&now-membershipCurrencyRateRefreshAt<60000)return {updated:0,skipped:"request-cache"};
+ membershipCurrencyRateRefreshAt=now;
  const latest=await db.prepare("SELECT refreshed_at AS fetched_at FROM membership_currency_rate_sync WHERE id=1").first();
  const last=latest?.fetched_at?Date.parse(latest.fetched_at):0;
  if(!force&&Number.isFinite(last)&&last>0&&now-last<24*60*60*1000){membershipCurrencyRateRefreshAt=now;return {updated:0,skipped:"fresh"};}
