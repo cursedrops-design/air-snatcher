@@ -629,6 +629,12 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    await db.prepare("CREATE INDEX IF NOT EXISTS idx_platform_notifications_user_created ON platform_notifications(user_id,created_at DESC)").run();
    if(user.role!=="USER")return json({error:"Notifications are available in the standard User workspace only."},403);
    if(route==="notifications"&&request.method==="GET"){
+    // Recover decisions made before membership decision notifications were introduced.
+    // Stable announcement IDs and the unique user/announcement pair prevent duplicates.
+    await db.batch([
+     db.prepare("INSERT OR IGNORE INTO platform_announcements(id,title,message,category,created_by,recipient_count,created_at) SELECT 'membership-decision-'||id,CASE WHEN status='APPROVED' THEN 'Membership payment approved' ELSE 'Membership payment rejected' END,CASE WHEN status='APPROVED' THEN 'Your payment was approved and your membership is active. View VIP Plans for details.' ELSE 'Your membership payment was rejected. '||CASE WHEN COALESCE(owner_review_note,'')<>'' THEN 'Reason: '||owner_review_note ELSE 'Open VIP Plans for details.' END END,'MEMBERSHIP',reviewed_by,1,COALESCE(reviewed_at,updated_at,CURRENT_TIMESTAMP) FROM membership_payment_requests WHERE user_id=? AND status IN ('APPROVED','REJECTED') AND reviewed_by IS NOT NULL").bind(user.id),
+     db.prepare("INSERT OR IGNORE INTO platform_notifications(id,user_id,announcement_id,title,message,category,created_at) SELECT lower(hex(randomblob(16))),r.user_id,a.id,a.title,a.message,'MEMBERSHIP',a.created_at FROM membership_payment_requests r JOIN platform_announcements a ON a.id='membership-decision-'||r.id WHERE r.user_id=? AND r.status IN ('APPROVED','REJECTED') AND r.reviewed_by IS NOT NULL").bind(user.id)
+    ]);
     const [rows,unread]=await Promise.all([db.prepare("SELECT id,announcement_id,title,message,category,created_at,read_at FROM platform_notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all(),db.prepare("SELECT COUNT(*) AS total FROM platform_notifications WHERE user_id=? AND read_at IS NULL").bind(user.id).first()]);
     return json({notifications:rows.results||[],unread_count:Number(unread?.total||0)});
    }
@@ -841,6 +847,15 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
        db.prepare("INSERT INTO membership_payment_events(id,request_id,actor_id,actor_role,event_type,details_json) VALUES(?,?,?,'PRIMARY_SUPER_ADMIN',?,?)").bind(crypto.randomUUID(),id,user.id,status,JSON.stringify({note})),
        db.prepare("INSERT INTO activity_log(id,actor_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"MEMBERSHIP_PAYMENT_"+status,"MEMBERSHIP_PAYMENT_REQUEST",id,JSON.stringify({note}))
       ];
+      await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+      await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+      const announcementId="membership-decision-"+id;
+      const title=action==="APPROVE"?"Membership payment approved":"Membership payment rejected";
+      const message=action==="APPROVE"?"Your payment was approved and your membership is active. View VIP Plans for details.":"Your membership payment was rejected. "+(note?"Reason: "+note:"Open VIP Plans for details.");
+      statements.push(
+       db.prepare("INSERT OR IGNORE INTO platform_announcements(id,title,message,category,created_by,recipient_count) VALUES(?,?,?,'MEMBERSHIP',?,1)").bind(announcementId,title,message,user.id),
+       db.prepare("INSERT OR IGNORE INTO platform_notifications(id,user_id,announcement_id,title,message,category) VALUES(?,?,?,?,?,'MEMBERSHIP')").bind(crypto.randomUUID(),current.user_id,announcementId,title,message)
+      );
       if(action==="APPROVE"){
        // Approval must grant the paid entitlement atomically with the payment state.
        await ensureUsageProtectionSchema(db);
