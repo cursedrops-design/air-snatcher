@@ -129,6 +129,7 @@ export async function onRequest({request,env}){
     const saved=await db.prepare("SELECT currency,small_min,premium_min,active,updated_at FROM marketplace_reward_rules ORDER BY currency").all();return json({success:true,rules:saved.results||[]});
    }
    if(route==="admin/brand-notifications"&&request.method==="GET"){
+    await db.prepare("INSERT INTO marketplace_admin_notifications(id,admin_user_id,brand_user_id,title,message) SELECT lower(hex(randomblob(16))),pa.user_id,b.user_id,'Brand registration awaiting review',b.business_name||' has a pending brand profile awaiting Primary Super Admin review.' FROM primary_admins pa JOIN marketplace_brand_profiles b ON b.status='PENDING' WHERE pa.status='ACTIVE' AND pa.user_id=? AND NOT EXISTS(SELECT 1 FROM marketplace_admin_notifications n WHERE n.admin_user_id=pa.user_id AND n.brand_user_id=b.user_id)").bind(who.id).run();
     const rows=await db.prepare("SELECT n.id,n.brand_user_id,n.title,n.message,n.created_at,n.read_at,b.business_name,u.email AS brand_email FROM marketplace_admin_notifications n LEFT JOIN marketplace_brand_profiles b ON b.user_id=n.brand_user_id LEFT JOIN users u ON u.id=n.brand_user_id WHERE n.admin_user_id=? ORDER BY n.created_at DESC LIMIT 100").bind(who.id).all();
     const unread=await db.prepare("SELECT COUNT(*) AS total FROM marketplace_admin_notifications WHERE admin_user_id=? AND read_at IS NULL").bind(who.id).first();
     return json({notifications:rows.results||[],unread_count:Number(unread?.total||0)});
