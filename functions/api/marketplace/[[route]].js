@@ -234,8 +234,9 @@ export async function onRequest({request,env}){
    if(adminCampaign&&request.method==="PATCH"){
     const b=await request.json().catch(()=>({})),status=statuses.has(b.status)?b.status:"";
     if(!status)return json({error:"Choose a valid campaign status."},400);
-    const current=await db.prepare("SELECT authorization_review_status FROM marketplace_campaigns WHERE id=?").bind(adminCampaign[1]).first();if(!current)return json({error:"Marketplace campaign not found."},404);
+    const current=await db.prepare("SELECT owner_id,authorization_review_status FROM marketplace_campaigns WHERE id=?").bind(adminCampaign[1]).first();if(!current)return json({error:"Marketplace campaign not found."},404);
     if(status==="OPEN"&&current.authorization_review_status!=="APPROVED")return json({error:"Affiliate / third-party campaigns must pass the dedicated authorization review before they can be opened.",code:"AUTHORIZATION_REVIEW_REQUIRED"},403);
+    if(status==="OPEN"){const approved=await db.prepare("SELECT 1 AS ok FROM marketplace_brand_profiles WHERE user_id=? AND status='APPROVED'").bind(current.owner_id).first();if(!approved)return json({error:"A currently approved parent company profile is required to open this campaign."},403);const compliance=await db.prepare("SELECT status,reason FROM marketplace_brand_compliance WHERE brand_id=?").bind(current.owner_id).first();if(compliance&&compliance.status!=="CLEAR")return json({error:"Resolve the brand's overdue or disputed creator payment before reopening campaigns.",code:compliance.status,reason:compliance.reason},403);}
     const changed=await db.prepare("UPDATE marketplace_campaigns SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,adminCampaign[1]).run();
     if(!(changed.meta?.changes>0))return json({error:"Marketplace campaign not found."},404);
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(id(),who.id,"MARKETPLACE_CAMPAIGN_MODERATED","MARKETPLACE_CAMPAIGN",adminCampaign[1],JSON.stringify({status})).run();
