@@ -64,6 +64,7 @@ function notificationRoute(n){
  const raw=[n.type,n.category,n.title,n.subject,n.message,n.details,n.status,n.request_status,n.request_type].filter(Boolean).join(" ").toLowerCase();
  if(owner){
   const notificationType=String(n.type||"").toUpperCase();
+  if(notificationType==="MARKETPLACE_BRAND")return {href:n.href||"/marketplace-admin.html#brandReview",action:"Review Marketplace"};
   if(notificationType==="PREMIUM"||/membership.?payment|vip.?membership|premium.?membership|awaiting_owner_details/.test(raw))return {href:"/primary-admin.html"+(n.id?"?membership_request="+encodeURIComponent(n.request_id||n.id):"")+"#globalMembershipPayments",action:"Review Membership Payment"};
   if(/audience.?verif/.test(raw))return {href:"/marketplace-admin.html#audienceQueue",action:"Review Followers"};
   if(/creator.?verif|verification/.test(raw))return {href:"/primary-admin.html#rewardSection",action:"Review Proof"};
