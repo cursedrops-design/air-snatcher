@@ -32,6 +32,8 @@ export async function onRequest({request,env}){
   if(cached){try{return json({...JSON.parse(cached.response_json),cached:true})}catch{}}
   const recent=await env.AIR_SNATCHER_DB.prepare("SELECT COUNT(*) AS n FROM creator_discovery_usage WHERE owner_id=? AND created_at>?").bind(ownerId,now-3600).first();
   if(Number(recent?.n||0)>=10)return json({error:"Search safety limit reached: up to 10 uncached YouTube searches per hour. Reuse a recent search or try later."},429);
+  const daily=await env.AIR_SNATCHER_DB.prepare("SELECT COUNT(*) AS n FROM creator_discovery_usage WHERE owner_id=? AND created_at>?").bind(ownerId,now-86400).first();
+  if(Number(daily?.n||0)>=80)return json({error:"Daily discovery limit reached. YouTube channel search uses a substantial API quota; try again after the daily quota reset."},429);
   await env.AIR_SNATCHER_DB.prepare("INSERT INTO creator_discovery_usage(owner_id,created_at) VALUES(?,?)").bind(ownerId,now).run();
   const params=new URLSearchParams({part:"snippet",type:"channel",q,maxResults:"25",order:"relevance",key:env.YOUTUBE_DATA_API_KEY});
   if(region)params.set("regionCode",region);if(language)params.set("relevanceLanguage",language);
