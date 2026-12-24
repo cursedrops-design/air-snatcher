@@ -718,7 +718,11 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      db.prepare("SELECT country_name FROM payment_countries WHERE country_code=? AND enabled=1").bind(country).first()
     ]);
     let selectedPrice=price;
-    if(!selectedPrice&&currency==="USD")selectedPrice=await db.prepare("SELECT amount_minor,plan_key,billing_period FROM membership_global_base_prices WHERE plan_key=? AND billing_period='MONTHLY'").bind(plan).first();
+    if(!selectedPrice){
+     const base=await db.prepare("SELECT amount_minor FROM membership_global_base_prices WHERE plan_key=? AND billing_period='MONTHLY'").bind(plan).first();
+     const rate=await db.prepare("SELECT rate_micros FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).first();
+     if(base&&(rate||currency==="USD"))selectedPrice={amount_minor:rate?Math.round(base.amount_minor*rate.rate_micros/1000000):base.amount_minor};
+    }
     if(!selectedPrice||!countryRow)return json({error:"This plan is not currently available for the selected country and currency."},409);
     // Hidden internal method preserves the existing request schema; users never see or select it.
     await db.prepare("INSERT OR IGNORE INTO membership_payment_methods(id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode) VALUES(?,?, 'OWNER_DIRECTED_BANK','Owner-controlled payment','Assigned by Primary Super Admin',?,'',1,'MANUAL')").bind(crypto.randomUUID(),country,currency).run();
@@ -760,7 +764,8 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    ]);
    if(!countryRow)return json({error:"Membership payments are not configured for this country yet."},404);
    const base=await db.prepare("SELECT plan_key,amount_minor FROM membership_global_base_prices WHERE billing_period='MONTHLY'").all();
-   const local=prices.results||[],fallback=(base.results||[]).filter(p=>!local.some(x=>x.plan_key===p.plan_key)).map(p=>({...p,country_code:country,currency_code:"USD",billing_period:"MONTHLY"}));
+   const rate=await db.prepare("SELECT currency_code,rate_micros FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,countryRow.default_currency).first();
+   const local=prices.results||[],fallback=(base.results||[]).filter(p=>!local.some(x=>x.plan_key===p.plan_key)).map(p=>({...p,country_code:country,currency_code:rate?rate.currency_code:"USD",amount_minor:rate?Math.round(p.amount_minor*rate.rate_micros/1000000):p.amount_minor,billing_period:"MONTHLY"}));
    return json({country:countryRow,prices:[...local,...fallback],methods:[],payment_available:local.length+fallback.length>0,payment_flow:"OWNER_DIRECTED_BANK"});
   }
   if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){
@@ -863,10 +868,19 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
       db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode,updated_at FROM membership_payment_methods WHERE 1=0").all(),
       db.prepare("SELECT plan_key,amount_minor,currency_code,billing_period,updated_at FROM membership_global_base_prices ORDER BY plan_key").all()
      ]);
-     return json({countries:countries.results||[],prices:prices.results||[],methods:methods.results||[],global_base_prices:globalBasePrices.results||[]});
+     const rates=await db.prepare("SELECT country_code,currency_code,rate_micros FROM membership_currency_rates").all();
+     return json({countries:countries.results||[],prices:prices.results||[],methods:methods.results||[],global_base_prices:globalBasePrices.results||[],currency_rates:rates.results||[]});
     }
     if(request.method==="PUT"){
      const b=await request.json().catch(()=>null),action=String(b?.action||"").toLowerCase();
+     if(action==="currency_rate"){
+      const country=String(b.country_code||"").toUpperCase(),currency=String(b.currency_code||"").toUpperCase(),rate=Number(b.rate_micros);
+      if(!Number.isSafeInteger(rate)||rate<1||rate>1000000000000)return json({error:"Enter a valid local currency rate per USD."},400);
+      const supported=await db.prepare("SELECT 1 AS ok FROM payment_country_currencies WHERE country_code=? AND currency_code=? AND enabled=1").bind(country,currency).first();
+      if(!supported)return json({error:"Currency is not enabled for this country."},409);
+      await db.prepare("INSERT INTO membership_currency_rates(country_code,currency_code,rate_micros,updated_by) VALUES(?,?,?,?) ON CONFLICT(country_code,currency_code) DO UPDATE SET rate_micros=excluded.rate_micros,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(country,currency,rate,user.id).run();
+      return json({success:true});
+     }
      if(action==="global_base_price"){
       const plan=String(b.plan_key||"").trim().toUpperCase(),amount=Number(b.amount_minor),period=String(b.billing_period||"").trim().toUpperCase();
       if(!["PRIME","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"].includes(plan)||!Number.isSafeInteger(amount)||amount<1||period!=="MONTHLY")return json({error:"Enter a valid paid plan, positive USD-cent amount and billing period."},400);
