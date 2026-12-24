@@ -43,7 +43,7 @@ for (const [label, format] of [
 
 assert.match(owner, /amount\.value=chosenAmount>0\?\(chosenAmount\/100\)\.toFixed\(2\):""/, "Owner request auto-fill must convert stored minor units to major units.");
 assert.match(owner, /amount_minor:minor/, "Owner save must send integer minor units to the API.");
-assert.match(owner, /const major=Number\(\$\("globalPriceAmount"\)\.value\),minor=Math\.round\(major\*100\)/, "Owner form must convert entered major units into minor units exactly once.");
+assert.match(owner, /major=Number\(\$\("globalPriceAmount"\)\.value\),minor=Math\.round\(major\*100\)/, "Owner form must convert entered major units into minor units exactly once.");
 assert.match(owner, /Number\(saved\.amount_minor\)\/100\)\.toFixed\(2\)/, "Owner saved-price input must display major units.");
 assert.match(user, /function vipMoney\(minor,currency\)\{const code=String\(currency\|\|"USD"\)\.toUpperCase\(\),locale=code==="INR"\?"en-IN":"en-US"/, "User formatter must retain the INR-specific Indian locale.");
 assert.match(user, /vipMoney\(r\.amount_minor,r\.currency_code\)/, "User payment history must use the shared currency formatter.");
