@@ -76,6 +76,8 @@ async function syncPaidMembershipPricing(db){
   statements.push(db.prepare("UPDATE plan_catalog SET display_name=?,active=1,updated_at=CURRENT_TIMESTAMP WHERE plan_key=?").bind(name,key));
  }
  statements.push(db.prepare("UPDATE plan_catalog SET active=0,updated_at=CURRENT_TIMESTAMP WHERE plan_key='FREE'"));
+ // Retain historical country prices but disable stale overrides for the new lineup.
+ statements.push(db.prepare("UPDATE membership_plan_prices SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE enabled=1"));
  statements.push(db.prepare("INSERT OR IGNORE INTO membership_pricing_versions(version) VALUES(?)").bind(version));
  await db.batch(statements);
 }
