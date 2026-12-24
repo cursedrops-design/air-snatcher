@@ -591,8 +591,8 @@ function loadSelectedCurrencyRate(){
  const country=$("globalPriceCountry")?.value,currency=$("globalPriceCurrency")?.value,input=$("globalCurrencyRate");
  if(!input)return;
  const saved=(globalMembershipCatalog.currency_rates||[]).find(row=>String(row.country_code||"").toUpperCase()===String(country||"").toUpperCase()&&String(row.currency_code||"").toUpperCase()===String(currency||"").toUpperCase());
- input.value=saved?(Number(saved.rate_micros)/1000000).toString():"";
- $("globalCurrencyRateNotice").textContent=saved?"Saved rate: "+country+" · "+currency+" · "+(Number(saved.rate_micros)/1000000)+" local units per USD.":"No rate saved for "+country+" · "+currency+".";
+ input.value=saved&&saved.rate_source!=="AUTO"?(Number(saved.rate_micros)/1000000).toString():"";
+ $("globalCurrencyRateNotice").textContent=saved?(saved.rate_source==="AUTO"?"Automatic daily reference rate is active for "+country+" · "+currency+".":"Manual owner override is active for "+country+" · "+currency+"."):"No rate saved for "+country+" · "+currency+". Automatic refresh will be attempted when membership pricing loads.";
 }
 function loadSelectedCountryPrice(){
  const country=$("globalPriceCountry")?.value,currency=$("globalPriceCurrency")?.value,plan=$("globalPricePlan")?.value,period=$("globalPricePeriod")?.value;
