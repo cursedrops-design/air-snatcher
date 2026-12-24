@@ -46,7 +46,7 @@ function notificationRoute(n){
  const raw=[n.type,n.category,n.title,n.subject,n.message,n.details,n.status,n.request_status,n.request_type].filter(Boolean).join(" ").toLowerCase();
  if(owner){
   const notificationType=String(n.type||"").toUpperCase();
-  if(notificationType==="PREMIUM"||/membership.?payment|vip.?membership|premium.?membership|awaiting_owner_details/.test(raw))return {href:"/primary-admin.html#globalMembershipPayments",action:"Review Membership Payment"};
+  if(notificationType==="PREMIUM"||/membership.?payment|vip.?membership|premium.?membership|awaiting_owner_details/.test(raw))return {href:"/primary-admin.html"+(n.id?"?membership_request="+encodeURIComponent(n.request_id||n.id):"")+"#globalMembershipPayments",action:"Review Membership Payment"};
   if(/audience.?verif/.test(raw))return {href:"/marketplace-admin.html#audienceQueue",action:"Review Followers"};
   if(/creator.?verif|verification/.test(raw))return {href:"/primary-admin.html#rewardSection",action:"Review Proof"};
   if(/support|ticket/.test(raw))return {href:"/primary-admin.html#ownerSupportTicketsSection",action:"Review Ticket"};
@@ -85,9 +85,9 @@ async function openNotification(n,article){
  }else{
   const target=new URL(route.href,location.href);
   if(owner&&target.pathname===location.pathname&&target.hash==="#globalMembershipPayments"){
-   if(location.hash!=="#globalMembershipPayments")history.pushState(null,"",target.pathname+target.hash);
+   history.pushState(null,"",target.pathname+target.search+target.hash);
    window.dispatchEvent(new HashChangeEvent("hashchange"));
-   requestAnimationFrame(()=>document.getElementById("globalMembershipPayments")?.scrollIntoView({behavior:"smooth",block:"start"}));
+   if(target.searchParams.has("membership_request"))window.focusMembershipPayment?.(target.searchParams.get("membership_request"));\n   else requestAnimationFrame(()=>document.getElementById("globalMembershipPayments")?.scrollIntoView({behavior:"smooth",block:"start"}));
   }else if(target.origin===location.origin&&target.pathname===location.pathname&&target.hash){
    location.hash=target.hash;
   }else location.assign(target.href);
