@@ -105,7 +105,8 @@ async function openNotification(n,article){
   if(owner&&target.pathname===location.pathname&&target.hash==="#globalMembershipPayments"){
    history.pushState(null,"",target.pathname+target.search+target.hash);
    window.dispatchEvent(new HashChangeEvent("hashchange"));
-   if(target.searchParams.has("membership_request"))window.focusMembershipPayment?.(target.searchParams.get("membership_request"));\n   else requestAnimationFrame(()=>document.getElementById("globalMembershipPayments")?.scrollIntoView({behavior:"smooth",block:"start"}));
+   if(target.searchParams.has("membership_request"))window.focusMembershipPayment?.(target.searchParams.get("membership_request")); 
+   else requestAnimationFrame(()=>document.getElementById("globalMembershipPayments")?.scrollIntoView({behavior:"smooth",block:"start"}));
   }else if(target.origin===location.origin&&target.pathname===location.pathname&&target.hash){
    location.hash=target.hash;
   }else location.assign(target.href);
