@@ -1910,3 +1910,20 @@ body.user-luxury-silver .as-workspace-utility{background:#1f2937!important;borde
 .as-compact-rail.as-owner .as-rail-flyout:not(.open){display:none!important}
 .as-compact-rail.as-owner .as-rail-flyout.open{display:block!important}
 @media(max-width:700px){.as-compact-rail.as-owner:not(.collapsed){width:248px!important}.as-compact-rail.as-owner.collapsed{width:60px!important;--as-rail-width:60px!important}}
+
+
+/* Notifications dropdown layering fix: keep the existing visual design unchanged. */
+.as-workspace-utility{
+  position:relative!important;
+  z-index:10050!important;
+  overflow:visible!important;
+}
+.as-global-notifications{
+  position:absolute!important;
+  z-index:10060!important;
+}
+/* The owner campaign oversight banner must remain below the open header menu. */
+.owner-content>.owner-hero{
+  position:relative!important;
+  z-index:10!important;
+}
