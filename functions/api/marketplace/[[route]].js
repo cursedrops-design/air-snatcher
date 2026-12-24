@@ -135,13 +135,13 @@ export async function onRequest({request,env}){
     const saved=await db.prepare("SELECT currency,small_min,premium_min,active,updated_at FROM marketplace_reward_rules ORDER BY currency").all();return json({success:true,rules:saved.results||[]});
    }
    if(route==="admin/authorization-reviews"&&request.method==="GET"){
-   const rows=await db.prepare("SELECT c.id,c.title,c.brand_name,c.authorization_basis,c.authorization_url,c.allowed_channels,c.disclosure_type,c.proof_method,c.campaign_restrictions,c.description,c.created_at,c.owner_id,u.email AS owner_email,p.business_name AS parent_company FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id LEFT JOIN marketplace_brand_profiles p ON p.user_id=c.owner_id WHERE c.authorization_review_status='PENDING' ORDER BY c.created_at ASC LIMIT 300").all();return json({campaigns:rows.results||[]});
+   const rows=await db.prepare("SELECT c.id,c.title,c.brand_name,c.authorization_basis,c.authorization_url,c.allowed_channels,c.disclosure_type,c.proof_method,c.campaign_restrictions,c.description,c.created_at,c.owner_id,u.email AS owner_email,p.business_name AS parent_company FROM marketplace_campaigns c JOIN users u ON u.id=c.owner_id LEFT JOIN marketplace_brand_profiles p ON p.user_id=c.owner_id WHERE c.authorization_review_status='PENDING' AND c.status='PAUSED' ORDER BY c.created_at ASC LIMIT 300").all();return json({campaigns:rows.results||[]});
   }
   const campaignAuthorizationAdmin=route.match(/^admin\/campaign-authorization\/([a-f0-9-]+)$/i);
   if(campaignAuthorizationAdmin&&request.method==="PATCH"){
    const b=await request.json().catch(()=>({})),decision=String(b.status||"");if(!["APPROVED","REJECTED"].includes(decision))return json({error:"Choose APPROVED or REJECTED."},400);
-   const current=await db.prepare("SELECT id,owner_id,title,brand_name,authorization_review_status FROM marketplace_campaigns WHERE id=?").bind(campaignAuthorizationAdmin[1]).first();if(!current)return json({error:"Campaign not found."},404);
-   if(current.authorization_review_status!=="PENDING")return json({error:"This campaign has already been reviewed."},409);
+   const current=await db.prepare("SELECT id,owner_id,title,brand_name,authorization_review_status,status FROM marketplace_campaigns WHERE id=?").bind(campaignAuthorizationAdmin[1]).first();if(!current)return json({error:"Campaign not found."},404);
+   if(current.authorization_review_status!=="PENDING"||current.status!=="PAUSED")return json({error:"This campaign is no longer awaiting authorization review."},409);
    const nextCampaignStatus=decision==="APPROVED"?"OPEN":"CLOSED";
    const changed=await db.prepare("UPDATE marketplace_campaigns SET authorization_review_status=?,authorization_review_note=?,authorization_reviewed_by=?,authorization_reviewed_at=CURRENT_TIMESTAMP,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND authorization_review_status='PENDING'").bind(decision,text(b.note,1000),who.id,nextCampaignStatus,current.id).run();if(!(changed.meta?.changes>0))return json({error:"Campaign authorization review could not be saved."},409);
    await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -355,6 +355,7 @@ export async function onRequest({request,env}){
    const cid=campaignMatch[1],b=await request.json().catch(()=>({}));
    const current=await db.prepare("SELECT * FROM marketplace_campaigns WHERE id=? AND owner_id=?").bind(cid,user.id).first();if(!current)return json({error:"Campaign not found in your workspace."},404);
    const status=statuses.has(b.status)?b.status:current.status;
+   if(status==="OPEN"&&current.authorization_review_status!=="APPROVED")return json({error:"This affiliate / third-party campaign cannot be reopened until the Primary Super Admin approves its authorization. If rejected, create a corrected campaign with valid permission details.",code:"AUTHORIZATION_REVIEW_REQUIRED"},403);
    if(status==="OPEN"){
     const approved=await db.prepare("SELECT 1 AS ok FROM marketplace_brand_profiles WHERE user_id=? AND status='APPROVED'").bind(user.id).first();
     if(!approved)return json({error:"An approved brand profile is required to reopen campaigns.",code:"BRAND_APPROVAL_REQUIRED"},403);
