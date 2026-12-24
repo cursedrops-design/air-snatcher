@@ -12,7 +12,7 @@ globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("identitytoolkit.googleapis.com"))return new Response(JSON.stringify({users:[{localId:user.id,email:user.email,emailVerified:true}]}),{status:200});
  if(String(url).includes("generativelanguage.googleapis.com")){
   providerCalls++;lastGeminiRequest={url:String(url),headers:options.headers||{},body:JSON.parse(options.body||"{}")};
-  if(providerMode==="quota")return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
+  if(providerMode==="quota"||(providerMode==="fallback"&&String(url).includes("gemini-3.5-flash-lite")))return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
   if(providerMode==="image")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"image",reply_text:"Teen thumbnail options bana raha hoon.",image_prompt:"",image_options:[{title:"Option 1",style:"Mystery",prompt:"Mystery close-up, no text, no letters, no watermark, no logos",hook_text:"NEVER CAUGHT!"},{title:"Option 2",style:"Chase",prompt:"Action chase, no text, no letters, no watermark, no logos",hook_text:"THE BIG CHASE"},{title:"Option 3",style:"Story",prompt:"Story hook, no text, no letters, no watermark, no logos",hook_text:"WHAT HAPPENED?"}]})}]}}],usageMetadata:{totalTokenCount:64}}),{status:200});
   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon.",image_prompt:"",image_options:[]})}]}}],usageMetadata:{totalTokenCount:58}}),{status:200});
  }
@@ -42,6 +42,10 @@ try{
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Gemini AI"),"verified-free Gemini is used only as a fallback when Workers AI is unavailable");
  ok(providerCalls===1&&lastGeminiRequest.url.includes("models/gemini-3.5-flash-lite:generateContent"),"Gemini fallback calls the configured Gemini 3.5 Flash Lite model");
+ providerMode="fallback";
+ r=await call(baseEnv);
+ ok(r.status===200&&r.data.engine.includes("gemini-3.1-flash-lite"),"Gemini 3.1 Flash Lite takes over when Gemini 3.5 Flash Lite is quota-limited");
+ ok(lastGeminiRequest.url.includes("models/gemini-3.1-flash-lite:generateContent"),"Gemini model failover calls the secondary free-tier model endpoint");
  ok(lastGeminiRequest.headers["x-goog-api-key"]==="gemini-test-secret"&&!lastGeminiRequest.url.includes("gemini-test-secret")&&!JSON.stringify(r.data).includes("gemini-test-secret"),"Gemini API key stays server-side and is never exposed");
  providerMode="image";workerMode="unavailable";
  r=await call(baseEnv,{messages:[{role:"user",content:"concept he ek robber jo kabhi nahi pakda gaya iska image genrate karo yotube k liye thumbnail"}],page_context:{page:"AI Creator",content_mode:"thumbnail",platform:"YouTube"}});
