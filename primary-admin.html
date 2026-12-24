@@ -645,6 +645,7 @@ function fillMembershipPricing(button){
    let computedMinor=0;
    if(!saved&&base&&supportedCurrency==="USD")computedMinor=Number(base.amount_minor||0);
    else if(!saved&&base&&rate)computedMinor=Math.round(Number(base.amount_minor||0)*Number(rate.rate_micros||0)/1000000);
+   else if(!saved&&requestCurrency==="USD"&&supportedCurrency!=="USD"&&rate&&requestAmount>0)computedMinor=Math.round(requestAmount*Number(rate.rate_micros||0)/1000000);
    const requestAmount=Number(request.amount_minor||0);
    const sameRequestCurrency=requestCurrency===supportedCurrency;
    const priceAmount=Number(saved?.amount_minor||0);
