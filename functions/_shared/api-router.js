@@ -949,10 +949,14 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
      if(action==="currency_rate_auto"){
       const country=String(b.country_code||"").toUpperCase(),currency=String(b.currency_code||"").toUpperCase();
       if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency))return json({error:"Choose a valid country and currency."},400);
+      const previous=await db.prepare("SELECT rate_micros,updated_by FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).first();
       await db.prepare("DELETE FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).run();
       const refreshed=await refreshMembershipCurrencyRates(db,true);
       const saved=await db.prepare("SELECT rate_micros,rate_source,fetched_at FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).first();
-      if(!saved)return json({error:"No automatic exchange rate is available for this currency. Existing local pricing is unchanged."},409);
+      if(!saved){
+       if(previous)await db.prepare("INSERT INTO membership_currency_rates(country_code,currency_code,rate_micros,updated_by,rate_source,fetched_at) VALUES(?,?,?,?,'MANUAL',NULL)").bind(country,currency,previous.rate_micros,previous.updated_by).run();
+       return json({error:"No automatic exchange rate is available for this currency. Your previous manual rate has been restored."},409);
+      }
       return json({success:true,rate:saved,refresh:refreshed});
      }
      if(action==="currency_rate"){
