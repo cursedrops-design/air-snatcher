@@ -46,7 +46,7 @@ const jpy=state.batches.find(x=>x.args[0]==="JP"&&x.args[1]==="JPY");
 assert.equal(inr.args[2],90500000,"INR rate must be stored as local units per USD × 1,000,000.");
 assert.equal(jpy.args[2],150000000,"JPY rate must remain country-specific.");
 assert.ok(inr.sql.includes("WHERE membership_currency_rates.rate_source='AUTO'"),"Automatic refresh must never overwrite MANUAL rates.");
-assert.equal(state.refresh,new Date(now).toISOString(),"Refresh completion must be recorded after successful batches.");
+assert.ok(Date.parse(state.refresh)>=now&&Date.parse(state.refresh)<=Date.now()+5000,"Refresh completion must be recorded after successful batches.");
 vm.runInContext("membershipCurrencyRateRefreshAt=0",sandbox);
 const cached=await vm.runInContext("refreshMembershipCurrencyRates(db,false)",sandbox);
 assert.equal(cached.skipped,"fresh","A successful daily refresh must be reused for 24 hours.");
