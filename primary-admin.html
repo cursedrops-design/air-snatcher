@@ -608,7 +608,7 @@ async function loadGlobalMembershipRequests(){
    amount.value=String(requestAmount>0?requestAmount:priceAmount>0?priceAmount:"");
    if([...period.options].some(option=>option.value===requestedPeriod))period.value=requestedPeriod;
    enabled.checked=!!saved?.enabled;
-   $("globalMembershipPriceForm").scrollIntoView({behavior:"smooth",block:"center"});
+   button.textContent="Pricing fields filled";
    notice.textContent="Auto-filled from "+(request.user_email||"the selected user's request")+": "+countryCode+" · "+currencyCode+" · "+planKey+". Review the amount and save. Checkout is not newly enabled automatically.";
   });
   $("globalMembershipNotifications").querySelectorAll("[data-global-notification-read]").forEach(b=>b.onclick=async()=>{try{await api("primary-admin/global-membership-requests",{method:"PATCH",body:JSON.stringify({action:"MARK_NOTIFICATION_READ",notification_id:b.dataset.globalNotificationRead})});await loadGlobalMembershipRequests()}catch(e){notice.textContent=e.message}});
