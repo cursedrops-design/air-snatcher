@@ -716,7 +716,18 @@ async function loadOwnerRequestInbox(){
  }catch(e){$("ownerRequestInboxNotice").textContent=e.message;box.innerHTML='<p class="text-sm text-rose-700">Request inbox could not load. Use Refresh to retry.</p>'}
 }
 $("ownerRequestInboxRefresh")?.addEventListener("click",loadOwnerRequestInbox);
-setInterval(()=>{if(!document.hidden&&$("ownerRequestInboxSection"))loadOwnerRequestInbox()},15000);
+let membershipPollBusy=false;
+async function pollOwnerMembership(){
+ if(document.hidden||membershipPollBusy||!owner?.is_primary_super_admin)return;
+ const section=$("globalMembershipPayments");
+ if(section?.contains(document.activeElement)&&document.activeElement?.matches("input,textarea,select"))return;
+ membershipPollBusy=true;
+ try{
+  await Promise.allSettled([loadOwnerRequestInbox(),loadGlobalMembershipRequests()]);
+ }finally{membershipPollBusy=false;}
+}
+setInterval(pollOwnerMembership,15000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollOwnerMembership()});
 async function loadMembershipEnquiries(){
  const notice=$("membershipEnquiryNotice"),box=$("membershipEnquiryList");
  notice.textContent="Loading membership payment requests…";
