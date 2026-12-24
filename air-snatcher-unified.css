@@ -1889,3 +1889,12 @@ body.user-luxury-silver .as-workspace-utility{background:#1f2937!important;borde
 .as-owner.collapsed .as-owner-group-toggle{justify-content:center;padding:0}
 .as-owner.collapsed .as-owner-group-toggle:after{display:none}
 @media(max-width:700px){.as-compact-rail.as-owner:not(.collapsed){width:248px;align-items:stretch;box-shadow:0 8px 24px #0003}.as-compact-rail.as-owner:not(.collapsed) .as-rail-label{display:block}.as-compact-rail.as-owner:not(.collapsed) .as-owner-group-toggle{width:100%;height:auto;justify-content:flex-start}.as-compact-rail.as-owner:not(.collapsed) .as-rail-expand{font-size:12px;width:100%}}
+
+/* Flat owner navigation: all destinations visible, no accordion. */
+.as-owner .as-rail-nav{display:flex!important;flex-direction:column!important;gap:3px!important;min-height:0;overflow-y:auto!important;overflow-x:hidden!important;align-items:stretch!important}
+.as-owner .as-rail-nav>a.as-rail-direct-link{display:flex!important;align-items:center!important;gap:10px!important;flex:0 0 auto!important;min-height:40px!important;height:auto!important;padding:9px 12px!important;text-decoration:none!important;box-sizing:border-box!important;white-space:normal!important}
+.as-owner .as-rail-nav>a.as-rail-direct-link>svg{flex-shrink:0!important;margin:0!important}
+.as-owner .as-rail-nav>a.as-rail-direct-link .as-rail-label{display:block!important;font-size:13px!important;line-height:1.35!important}
+.as-owner.collapsed .as-rail-nav>a.as-rail-direct-link{justify-content:center!important;padding:8px!important}
+.as-owner.collapsed .as-rail-nav>a.as-rail-direct-link .as-rail-label{display:none!important}
+@media(max-width:700px){.as-compact-rail.as-owner:not(.collapsed){width:248px!important;align-items:stretch!important}}
