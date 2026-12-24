@@ -274,17 +274,38 @@ export async function onRequest({request,env}){
    if(brandProfile?.status==="APPROVED"){
     const primary=await db.prepare("SELECT id FROM marketplace_owned_brands WHERE owner_id=? AND is_primary=1 LIMIT 1").bind(user.id).first();
     if(!primary)await db.prepare("INSERT INTO marketplace_owned_brands(id,owner_id,brand_name,website_url,description,status,is_primary) VALUES(?,?,?,?,?,'APPROVED',1)").bind(id(),user.id,(brandProfile.primary_brand_name||brandProfile.business_name),(brandProfile.primary_brand_website||brandProfile.website_url),brandProfile.description||"").run();
+    await db.prepare("UPDATE marketplace_owned_brands SET status='APPROVED',review_note='',updated_at=CURRENT_TIMESTAMP WHERE owner_id=? AND status='PENDING'").bind(user.id).run();
    }
    const rows=await db.prepare("SELECT id,brand_name,website_url,description,status,review_note,is_primary,created_at,updated_at FROM marketplace_owned_brands WHERE owner_id=? ORDER BY is_primary DESC,created_at ASC").bind(user.id).all();return json({owned_brands:rows.results||[]});
+  }
+  if(route==="owned-brands"&&request.method==="PATCH"){
+   const match=String(new URL(request.url).pathname).match(/\/api\/marketplace\/owned-brands\/([A-Za-z0-9_-]+)$/);
+   const brandId=match?.[1],b=await request.json().catch(()=>({})),brand=text(b.brand_name,120),website=text(b.website_url,500),description=text(b.description,1000);
+   if(!brandId)return json({error:"Company brand ID is required."},400);
+   if(brand.length<2||!validHttps(website))return json({error:"Enter a brand name and a public HTTPS website."},400);
+   if(!brandProfile||brandProfile.status!=="APPROVED")return json({error:"Your parent company profile must be approved before editing company brands."},403);
+   const current=await db.prepare("SELECT id FROM marketplace_owned_brands WHERE id=? AND owner_id=? AND status IN ('APPROVED','PENDING')").bind(brandId,user.id).first();
+   if(!current)return json({error:"Company brand not found or unavailable."},404);
+   const duplicate=await db.prepare("SELECT id FROM marketplace_owned_brands WHERE owner_id=? AND lower(brand_name)=lower(?) AND id<>?").bind(user.id,brand,brandId).first();
+   if(duplicate)return json({error:"Another company brand already uses this name."},409);
+   const changed=await db.prepare("UPDATE marketplace_owned_brands SET brand_name=?,website_url=?,description=?,status='APPROVED',review_note='',reviewed_by=NULL,reviewed_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=?").bind(brand,website,description,brandId,user.id).run();
+   if(!(changed.meta?.changes>0))return json({error:"Company brand could not be updated."},500);
+   const saved=await db.prepare("SELECT id,brand_name,website_url,description,status,is_primary,created_at,updated_at FROM marketplace_owned_brands WHERE id=? AND owner_id=?").bind(brandId,user.id).first();
+   if(!saved||saved.status!=="APPROVED")return json({error:"Updated company brand could not be confirmed in D1."},500);
+   await db.prepare("UPDATE marketplace_campaigns SET brand_name=?,updated_at=CURRENT_TIMESTAMP WHERE owner_id=? AND owned_brand_id=?").bind(brand,user.id,brandId).run();
+   return json({success:true,owned_brand:saved});
   }
   if(route==="owned-brands"&&request.method==="POST"){
    const b=await request.json().catch(()=>({})),brand=text(b.brand_name,120),website=text(b.website_url,500),description=text(b.description,1000);
    if(brand.length<2||!validHttps(website))return json({error:"Enter the brand name and its public HTTPS website."},400);
    if(!brandProfile||brandProfile.status!=="APPROVED")return json({error:"Your parent company profile must be approved before adding company-owned brands."},403);
    const duplicate=await db.prepare("SELECT id,status FROM marketplace_owned_brands WHERE owner_id=? AND lower(brand_name)=lower(?)").bind(user.id,brand).first();if(duplicate&&duplicate.status!=="REJECTED")return json({error:"This brand is already listed in your company portfolio."},409);
-   const bid=duplicate?.id||id();if(duplicate)await db.prepare("UPDATE marketplace_owned_brands SET website_url=?,description=?,status='PENDING',review_note='',reviewed_by=NULL,reviewed_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND status='REJECTED'").bind(website,description,bid,user.id).run();else await db.prepare("INSERT INTO marketplace_owned_brands(id,owner_id,brand_name,website_url,description,status,is_primary) VALUES(?,?,?,?,?,'PENDING',0)").bind(bid,user.id,brand,website,description).run();
-   const notice=await db.prepare("INSERT INTO marketplace_admin_notifications(id,admin_user_id,brand_user_id,title,message) SELECT lower(hex(randomblob(16))),user_id,?,?,? FROM primary_admins WHERE status='ACTIVE'").bind(user.id,"New company-owned brand awaiting review",brand+" ("+user.email+") was added under "+brandProfile.business_name+" and needs Primary Super Admin review.").run();
-   const saved=await db.prepare("SELECT id,brand_name,website_url,description,status,is_primary,created_at FROM marketplace_owned_brands WHERE id=? AND owner_id=?").bind(bid,user.id).first();if(!saved||saved.status!=="PENDING")return json({error:"Company brand submission could not be confirmed in D1."},500);return json({success:true,owned_brand:saved,admin_notifications_created:Number(notice.meta?.changes||0)},201);
+   const bid=duplicate?.id||id();
+   if(duplicate)await db.prepare("UPDATE marketplace_owned_brands SET brand_name=?,website_url=?,description=?,status='APPROVED',review_note='',reviewed_by=NULL,reviewed_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_id=? AND status='REJECTED'").bind(brand,website,description,bid,user.id).run();
+   else await db.prepare("INSERT INTO marketplace_owned_brands(id,owner_id,brand_name,website_url,description,status,is_primary) VALUES(?,?,?,?,?,'APPROVED',0)").bind(bid,user.id,brand,website,description).run();
+   const saved=await db.prepare("SELECT id,brand_name,website_url,description,status,is_primary,created_at FROM marketplace_owned_brands WHERE id=? AND owner_id=?").bind(bid,user.id).first();
+   if(!saved||saved.status!=="APPROVED")return json({error:"Company brand could not be confirmed in D1."},500);
+   return json({success:true,owned_brand:saved},201);
   }
   const audience=await db.prepare("SELECT status,verified_count,claimed_count,profile_url,review_note FROM creator_audience_verifications WHERE user_id=?").bind(user.id).first();
   const verifiedFollowers=audience?.status==="APPROVED"?Number(audience.verified_count||0):0,audienceEligible=verifiedFollowers>=500;
