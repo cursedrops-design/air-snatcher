@@ -72,7 +72,7 @@ async function syncPaidMembershipPricing(db){
  const tiers=[["PRIME","Prime",6900],["PREMIUM","Premium",120000],["PREMIUM_PLUS","Premium Plus",800000],["ULTIMATE_PREMIUM","Ultimate Premium",2500000],["ULTRA_ULTIMATE_PREMIUM","Ultra Ultimate Premium",4500000],["PREMIUM_PLUS_PLUS","Premium Plus Plus",7083300]];
  const statements=[];
  for(const [key,name,cents] of tiers){
-  statements.push(db.prepare("INSERT INTO membership_global_base_prices(plan_key,amount_minor,currency_code,billing_period,updated_by,updated_at) VALUES(?,?,'USD','MONTHLY','pricing-migration',CURRENT_TIMESTAMP) ON CONFLICT(plan_key) DO UPDATE SET amount_minor=excluded.amount_minor,currency_code='USD',billing_period='MONTHLY',updated_at=CURRENT_TIMESTAMP").bind(key,cents));
+  statements.push(db.prepare("INSERT INTO membership_global_base_prices(plan_key,amount_minor,currency_code,billing_period,updated_by,updated_at) VALUES(?,?,'USD','MONTHLY',NULL,CURRENT_TIMESTAMP) ON CONFLICT(plan_key) DO UPDATE SET amount_minor=excluded.amount_minor,currency_code='USD',billing_period='MONTHLY',updated_at=CURRENT_TIMESTAMP").bind(key,cents));
   statements.push(db.prepare("UPDATE plan_catalog SET display_name=?,active=1,updated_at=CURRENT_TIMESTAMP WHERE plan_key=?").bind(name,key));
  }
  statements.push(db.prepare("UPDATE plan_catalog SET active=0,updated_at=CURRENT_TIMESTAMP WHERE plan_key='FREE'"));
