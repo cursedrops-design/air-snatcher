@@ -292,7 +292,7 @@ body{margin:0!important}
 </section>
 <section id="membershipEnquirySection" data-owner-page="enquiries" class="panel p-5">
  <div class="text-xs uppercase tracking-widest muted font-bold">VIP membership requests</div>
- <div class="flex flex-wrap items-start justify-between gap-3 mt-1"><div><h2 class="text-xl font-black">Membership enquiries</h2><p class="text-sm muted mt-1">One premium request per user account. Track demand and prepare payment facilities without accepting payments yet.</p></div><div class="flex flex-wrap gap-2"><button id="membershipMilestoneButton" type="button" class="border border-amber-300 bg-amber-50 text-amber-950">Payment readiness · <span id="membershipMilestoneCount">0 / 300</span></button><button id="membershipEnquiryRefresh" type="button" class="border bg-white">Refresh enquiries</button></div></div>
+ <div class="flex flex-wrap items-start justify-between gap-3 mt-1"><div><h2 class="text-xl font-black">Membership enquiries</h2><p class="text-sm muted mt-1">Review global membership payment requests and their current status. Open a request to send private payment instructions.</p></div><div class="flex flex-wrap gap-2"><button id="membershipMilestoneButton" type="button" class="border border-amber-300 bg-amber-50 text-amber-950">Payment readiness · <span id="membershipMilestoneCount">0 / 300</span></button><button id="membershipEnquiryRefresh" type="button" class="border bg-white">Refresh enquiries</button></div></div>
  <div id="membershipEnquirySummary" class="grid grid-cols-2 md:grid-cols-5 gap-2 mt-4"></div>
  <div class="grid md:grid-cols-[1fr_220px] gap-3 mt-4"><label>Search requests<input id="membershipEnquirySearch" type="search" placeholder="Email, User ID, UTR, transaction ID or order ID"></label><label>Request status<select id="membershipEnquiryStatus"><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></label></div>
  <p id="membershipEnquiryNotice" class="text-sm muted mt-3" aria-live="polite">Loading membership enquiries…</p><div id="membershipEnquiryList" class="mt-3 text-sm muted">Loading…</div>
@@ -737,9 +737,8 @@ async function focusMembershipPayment(id){
  await Promise.allSettled([loadGlobalMembershipCatalog(),loadGlobalMembershipRequests()]);
  const b=[...document.querySelectorAll("[data-global-prefill-price]")].find(x=>x.dataset.globalPrefillPrice===String(id));
  if(!b){$("globalMembershipRequestNotice").textContent="Request not found in the current list. Refresh and retry.";return;}
- const card=b.closest("article");document.querySelectorAll(".membership-request-focus").forEach(x=>x.classList.remove("membership-request-focus"));
- card.classList.add("membership-request-focus");card.style.outline="3px solid #059669";card.scrollIntoView({behavior:"smooth",block:"center"});
- b.click();card.scrollIntoView({behavior:"smooth",block:"center"});
+ const card=b.closest("article");document.querySelectorAll(".membership-request-focus").forEach(x=>{x.classList.remove("membership-request-focus");x.style.outline="";});
+ b.click();card.classList.add("membership-request-focus");card.style.outline="3px solid #059669";card.scrollIntoView({behavior:"smooth",block:"center"});
 }
 window.focusMembershipPayment=focusMembershipPayment;
 function openMembershipFromUrl(){const id=new URLSearchParams(location.search).get("membership_request");if(id&&owner?.is_primary_super_admin)focusMembershipPayment(id);}
