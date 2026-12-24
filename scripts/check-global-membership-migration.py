@@ -39,4 +39,5 @@ api_source = (root / "functions" / "_shared" / "api-router.js").read_text(encodi
 assert "https://open.er-api.com/v6/latest/USD" in api_source, "Free USD exchange-rate source missing"
 assert "WHERE membership_currency_rates.rate_source='AUTO'" in api_source, "Automatic refresh must never overwrite manual rates"
 assert "action===\"currency_rate_auto\"" in api_source, "Owner must be able to restore automatic rates"
+assert "pc.default_currency=p.currency_code" in api_source, "Public checkout must use the configured default currency for each country"
 print(f"Global membership migration passed: {len(countries)} countries, {len(currencies)} country-currency rows; no payment methods or prices enabled by default.")
