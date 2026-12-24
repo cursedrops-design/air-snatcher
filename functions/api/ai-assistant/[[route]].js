@@ -72,13 +72,26 @@ async function geminiClassify(env,system,messages){
  if(env.GEMINI_FREE_TIER_CONFIRMED!=="true")throw Error("Gemini free-tier protection is not confirmed. Set GEMINI_FREE_TIER_CONFIRMED=true only after verifying the free tier.");
  const rules="Return JSON only. Detect English, Hinglish, Hindi, typos and phonetic spellings. Choose image for image/photo/picture/thumbnail/banner/poster generation; choose campaign_pack for complete campaign packs; otherwise text. Write genuinely topic-specific copy: identify the actual subject, use concrete relevant details, explain why it matters, and avoid generic attention/opportunity/engagement boilerplate, invented facts, filler hooks or reusable templates. Preserve uncertainty when a real-world claim cannot be verified. Always create image_prompt from the exact user subject, even for text/social-post intent. Image prompts must be realistic, high-quality editorial or documentary photography that faithfully depicts the actual subject and context, with natural lighting, believable proportions, accurate recognizable details, realistic textures and a restrained natural color palette. Do not force brand colors, emerald green, champagne gold, abstract shapes, surrealism, illustration or unrelated objects unless the user explicitly requests them. For image/campaign_pack return exactly 3 DISTINCT subject-relevant visual concepts; vary camera angle/composition/storytelling only when appropriate to the topic, and do not default to chase scenes or generic thumbnail tropes. Each prompt is detailed English, professional, 16:9 and must include 'no text, no letters, no watermark, no logos'. Never ask the image model to draw text. Each hook_text is uppercase, short 2-4 words. reply_text uses the user's language/script. image_options must contain exactly 3 objects with title, style, prompt, hook_text; text intent uses an empty array."
  const schema={type:"OBJECT",properties:{intent:{type:"STRING",enum:["text","image","campaign_pack"]},reply_text:{type:"STRING"},image_prompt:{type:"STRING"},image_options:{type:"ARRAY",items:{type:"OBJECT",properties:{title:{type:"STRING"},style:{type:"STRING"},prompt:{type:"STRING"},hook_text:{type:"STRING"}},required:["title","style","prompt","hook_text"]}}},required:["intent","reply_text","image_prompt","image_options"]};
- const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:1800,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(18000)});
- const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data?.error?.message||"Gemini classifier unavailable"),{status:response.status});
- const raw=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();let parsed;try{parsed=JSON.parse(raw)}catch{throw Error("Gemini returned invalid structured thumbnail output.");}
- if(!["text","image","campaign_pack"].includes(parsed.intent)||typeof parsed.reply_text!=="string")throw Error("Gemini structured output was incomplete");
+ let response,data,lastError;
+ const models=[GEMINI_MODEL,"gemini-3.1-flash-lite"];
+ for(const model of models){
+  try{
+   response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:1800,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(18000)});
+   data=await response.json().catch(()=>({}));
+   if(!response.ok){lastError=Object.assign(Error(data?.error?.message||"Gemini classifier unavailable"),{status:response.status,model});if([429,500,502,503,504].includes(response.status))continue;throw lastError;}
+   const raw=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();let parsed;try{parsed=JSON.parse(raw)}catch{lastError=Error("Gemini returned invalid structured thumbnail output.");continue;}
+   if(!["text","image","campaign_pack"].includes(parsed.intent)||typeof parsed.reply_text!=="string"){lastError=Error("Gemini structured output was incomplete");continue;}
+   parsed.__model=model;
+   data={...data,__parsed:parsed};
+   lastError=null;
+   break;
+  }catch(error){lastError=error;if(error?.status&&![429,500,502,503,504].includes(error.status))throw error;}
+ }
+ if(lastError)throw lastError;
+ const parsed=data.__parsed;
  const image_options=Array.isArray(parsed.image_options)?parsed.image_options.slice(0,3).map((x,i)=>({title:safeString(x.title||"Option "+(i+1),80),style:safeString(x.style||"Creator thumbnail concept",100),prompt:safeString(x.prompt||parsed.image_prompt,1800),hook_text:safeString(x.hook_text||["NEVER CAUGHT!","THE BIG CHASE","WHAT HAPPENED?"][i],32).toUpperCase()})):[];
  if(parsed.intent!=="text"&&image_options.length!==3)throw Error("Gemini did not return all 3 thumbnail concepts. Please retry.");
- return{...parsed,image_options,neurons:Number(data?.usageMetadata?.totalTokenCount||0)};
+ return{...parsed,image_options,neurons:Number(data?.usageMetadata?.totalTokenCount||0),model:parsed.__model};
 }
 function bytesToDataUrl(bytes,mime){
  let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
@@ -127,7 +140,7 @@ async function assistantReply(env,db,day,system,messages,mode){
  }
  try{
   const result=await geminiClassify(env,system,messages);
-  return{reply:result.reply_text,engine:"Gemini AI (free tier)",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
+  return{reply:result.reply_text,engine:"Gemini AI (free tier · "+result.model+")",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
  }catch(geminiError){
   if(geminiError.status===429)throw Object.assign(Error("This AI provider is temporarily rate-limited. No paid provider was used; another configured provider can take over when available."),{status:503,providerLimited:true});
   const workerDetail=workersPaused?"Cloudflare Workers AI is paused until the next UTC reset.":(workersError?.message||"Cloudflare Workers AI is unavailable.");
