@@ -579,7 +579,7 @@ $("globalCurrencyRateAuto")?.addEventListener("click",async()=>{
  const country=$("globalPriceCountry")?.value,currency=$("globalPriceCurrency")?.value,notice=$("globalCurrencyRateNotice"),button=$("globalCurrencyRateAuto");
  if(!country||!currency){notice.textContent="Select a country and currency first.";return;}
  button.disabled=true;
- try{const d=await api("primary-admin/global-membership-catalog",{method:"PUT",body:JSON.stringify({action:"currency_rate_auto",country_code:country,currency_code:currency})});if(!d.success)throw Error(d.error||"Automatic rate was not confirmed.");globalMembershipCatalog=await api("primary-admin/global-membership-catalog");loadSelectedCurrencyRate();notice.textContent="Automatic rate restored: "+country+" · "+currency+" · "+(Number(d.rate.rate_micros)/1000000)+" local units per USD.";}
+ try{const d=await api("primary-admin/global-membership-catalog",{method:"PUT",body:JSON.stringify({action:"currency_rate_auto",country_code:country,currency_code:currency})});if(!d.success)throw Error(d.error||"Automatic rate was not confirmed.");globalMembershipCatalog=await api("primary-admin/global-membership-catalog");loadSelectedCurrencyRate();notice.textContent="Automatic daily reference rate restored for "+country+" · "+currency+".";}
  catch(error){notice.textContent=error.message;}
  finally{button.disabled=false;}
 });
