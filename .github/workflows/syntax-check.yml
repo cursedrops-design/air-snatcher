@@ -108,6 +108,8 @@ jobs:
           Path('/tmp/social-api-usage.mjs').write_text('\n'.join(scripts))
           PY
           node --check /tmp/social-api-usage.mjs
+      - name: Check public SEO metadata and sitemap integrity
+        run: node scripts/check-public-seo.mjs
       - name: Test 120 seasonal festival themes and Luxury Silver fallback
         run: node scripts/check-seasonal-themes.mjs
       - name: Run integrated production checks
