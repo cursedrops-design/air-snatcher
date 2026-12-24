@@ -99,6 +99,8 @@ A repository checkmark is not a claim that a live feature is fully working. Prod
 ### 9. Public website, content and SEO
 - [x] Public homepage, About, Contact, Resources, campaign guide and legal information pages.
 - [x] Canonical URLs, page titles, meta descriptions, Open Graph/Twitter metadata and one-H1 structure on public pages.
+- [x] Homepage Organization, WebSite and SoftwareApplication structured data.
+- [x] Authenticated workspace and owner/admin pages excluded from search indexes with X-Robots-Tag headers.
 - [x] robots.txt and XML sitemap.
 - [x] Sitemap index corrected to valid sitemap-index XML and referenced from robots.txt.
 - [x] Homepage and About copy aligned with the actual creator–brand collaboration marketplace.
