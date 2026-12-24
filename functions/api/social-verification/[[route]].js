@@ -156,8 +156,16 @@ export async function onRequest({request,env}){
    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code)),hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
    if(hash!==row.code_hash)return json({error:"The code does not match. Copy the current Air Snatcher code and try again."},400);
    await db.prepare("UPDATE social_bio_verifications SET status='PENDING',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='STARTED'").bind(row.id).run();
-   const owners=await db.prepare("SELECT user_id FROM primary_admins WHERE status='ACTIVE'").all();
-   return json({success:true,status:"PENDING",message:"Profile format and code checked. The bio itself cannot be read without a platform API, so this is queued for Primary Owner confirmation."},202);
+   const announcementId="social-verification-submitted-"+row.id;
+   const title="Social account verification submitted";
+   const message="Your "+platform+" profile ownership request has been sent to the Primary Owner. Status: Pending review. You will receive another notification when it is approved or rejected.";
+   await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+   await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+   await db.batch([
+    db.prepare("INSERT OR IGNORE INTO platform_announcements(id,title,message,category,created_by,recipient_count,created_at) VALUES (?,?,?,'SOCIAL',?,1,CURRENT_TIMESTAMP)").bind(announcementId,title,message,who.id),
+    db.prepare("INSERT OR IGNORE INTO platform_notifications(id,user_id,announcement_id,title,message,category,created_at) VALUES (?,?,?,?,?,'SOCIAL',CURRENT_TIMESTAMP)").bind(id(),who.id,announcementId,title,message)
+   ]);
+   return json({success:true,status:"PENDING",notification_created:true,message:"Your profile ownership request was sent to the Primary Owner. You will be notified when it is reviewed."},202);
   }
   return json({error:"Social verification route not found."},404);
  }catch(e){const m=String(e?.message||"");const status=m==="AUTH_REQUIRED"||m==="INVALID_TOKEN"?401:m==="EMAIL_VERIFICATION_REQUIRED"?403:500;return json({error:status===500?"Social verification request failed.":m},status)}
