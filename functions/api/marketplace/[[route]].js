@@ -221,7 +221,6 @@ export async function onRequest({request,env}){
    if(!saved||saved.status!=="PENDING")return json({error:"Brand application could not be confirmed in D1."},500);
    const notificationTitle="New brand registration awaiting review";
    const notificationMessage=saved.business_name+" ("+user.email+") submitted a brand profile for Primary Super Admin approval.";
-   await db.prepare("INSERT OR IGNORE INTO marketplace_admin_notifications(id,admin_user_id,brand_user_id,title,message) SELECT lower(hex(randomblob(16))),user_id,?,?,? FROM primary_admins WHERE status='ACTIVE'").bind(user.id,notificationTitle,notificationMessage).run();
    const notificationResult=await db.prepare("INSERT INTO marketplace_admin_notifications(id,admin_user_id,brand_user_id,title,message) SELECT lower(hex(randomblob(16))),user_id,?,?,? FROM primary_admins WHERE status='ACTIVE'").bind(user.id,notificationTitle,notificationMessage).run();
    return json({success:true,brand_profile:saved,admin_notifications_created:Number(notificationResult.meta?.changes||0)},201);
   }
