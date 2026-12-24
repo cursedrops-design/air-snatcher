@@ -43,7 +43,7 @@ async function ensureSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_campaign_terms (campaign_id TEXT PRIMARY KEY REFERENCES marketplace_campaigns(id) ON DELETE CASCADE,brand_id TEXT NOT NULL REFERENCES users(id),terms_version TEXT NOT NULL,accepted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_brand_profiles (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,business_name TEXT NOT NULL,website_url TEXT NOT NULL,country_code TEXT NOT NULL,business_type TEXT NOT NULL,contact_name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED','SUSPENDED')),review_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_brand_profiles_status ON marketplace_brand_profiles(status,updated_at DESC)").run();
- await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_admin_notifications (id TEXT PRIMARY KEY,admin_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,brand_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(admin_user_id,brand_user_id,created_at))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_admin_notifications (id TEXT PRIMARY KEY,admin_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,brand_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT)").run();
  await db.prepare("CREATE INDEX IF NOT EXISTS idx_marketplace_admin_notifications_admin ON marketplace_admin_notifications(admin_user_id,read_at,created_at DESC)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS marketplace_reward_rules (currency TEXT PRIMARY KEY,small_min REAL NOT NULL DEFAULT 0,premium_min REAL NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 0,updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  const rewardCurrencies=["USD","INR","GBP","EUR","AUD","CAD","NZD","SGD","AED","SAR","JPY","CNY","HKD","CHF","SEK","NOK","DKK","ZAR","BRL","MXN","KRW","IDR","MYR","THB","PHP","PKR","BDT","LKR","NGN","KES"],rewardDefaults={INR:[10,500],USD:[0.25,6],GBP:[0.2,5],EUR:[0.25,5],AED:[1,20]};
@@ -151,6 +151,15 @@ export async function onRequest({request,env}){
     if(status==="REJECTED"||status==="SUSPENDED")await db.prepare("UPDATE marketplace_campaigns SET status='PAUSED',updated_at=CURRENT_TIMESTAMP WHERE owner_id=? AND status='OPEN'").bind(brandProfileAdmin[1]).run();
     const saved=await db.prepare("SELECT status,review_note,updated_at FROM marketplace_brand_profiles WHERE user_id=?").bind(brandProfileAdmin[1]).first();
     if(!saved||saved.status!==status)return json({error:"Brand review could not be confirmed in D1."},500);
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_announcements (id TEXT PRIMARY KEY,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_by TEXT NOT NULL,recipient_count INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS platform_notifications (id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,announcement_id TEXT NOT NULL REFERENCES platform_announcements(id) ON DELETE CASCADE,title TEXT NOT NULL,message TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'UPDATE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,read_at TEXT,UNIQUE(user_id,announcement_id))").run();
+    const decisionAnnouncementId="marketplace-brand-decision-"+crypto.randomUUID();
+    const decisionTitle=status==="APPROVED"?"Brand profile approved":status==="REJECTED"?"Brand profile needs changes":"Brand profile suspended";
+    const decisionMessage=status==="APPROVED"?"Your brand profile has been approved. You can now publish campaigns in the creator marketplace.":status==="REJECTED"?"Your brand profile was not approved. "+(text(b.note,1000)?"Review note: "+text(b.note,1000):"Please review your details and contact support."):"Your brand profile has been suspended. Contact Primary Super Admin support.";
+    await db.batch([
+     db.prepare("INSERT INTO platform_announcements(id,title,message,category,created_by,recipient_count) VALUES(?,?,?,'IMPORTANT',?,1)").bind(decisionAnnouncementId,decisionTitle,decisionMessage,who.id),
+     db.prepare("INSERT INTO platform_notifications(id,user_id,announcement_id,title,message,category) VALUES(?,?,?,?,?,'IMPORTANT')").bind(crypto.randomUUID(),brandProfileAdmin[1],decisionAnnouncementId,decisionTitle,decisionMessage)
+    ]);
     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(id(),who.id,"MARKETPLACE_BRAND_PROFILE_REVIEWED","MARKETPLACE_BRAND_PROFILE",brandProfileAdmin[1],JSON.stringify({status,note:text(b.note,1000)})).run();
     return json({success:true,status:saved.status,review_note:saved.review_note,updated_at:saved.updated_at});
    }
@@ -213,8 +222,8 @@ export async function onRequest({request,env}){
    const notificationTitle="New brand registration awaiting review";
    const notificationMessage=saved.business_name+" ("+user.email+") submitted a brand profile for Primary Super Admin approval.";
    await db.prepare("INSERT OR IGNORE INTO marketplace_admin_notifications(id,admin_user_id,brand_user_id,title,message) SELECT lower(hex(randomblob(16))),user_id,?,?,? FROM primary_admins WHERE status='ACTIVE'").bind(user.id,notificationTitle,notificationMessage).run();
-   const notified=await db.prepare("SELECT COUNT(*) AS total FROM marketplace_admin_notifications WHERE brand_user_id=? AND created_at>=datetime('now','-1 minute')").bind(user.id).first();
-   return json({success:true,brand_profile:saved,admin_notifications_created:Number(notified?.total||0)},201);
+   const notificationResult=await db.prepare("INSERT INTO marketplace_admin_notifications(id,admin_user_id,brand_user_id,title,message) SELECT lower(hex(randomblob(16))),user_id,?,?,? FROM primary_admins WHERE status='ACTIVE'").bind(user.id,notificationTitle,notificationMessage).run();
+   return json({success:true,brand_profile:saved,admin_notifications_created:Number(notificationResult.meta?.changes||0)},201);
   }
   const audience=await db.prepare("SELECT status,verified_count,claimed_count,profile_url,review_note FROM creator_audience_verifications WHERE user_id=?").bind(user.id).first();
   const verifiedFollowers=audience?.status==="APPROVED"?Number(audience.verified_count||0):0,audienceEligible=verifiedFollowers>=500;
