@@ -746,8 +746,8 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     return json({error:"Method not allowed."},405);
   }
   if(route==="membership/payment-requests"){
-   await refreshMembershipCurrencyRates(db).catch(()=>null);
    if(user.role!=="USER")return json({error:"Membership checkout is available to standard User accounts only."},403);
+   await refreshMembershipCurrencyRates(db).catch(()=>null);
    if(request.method==="POST"){
     const b=await request.json().catch(()=>null);
     if(String(b?.action||"").toUpperCase()==="SUBMIT_PROOF"){
@@ -813,11 +813,11 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    return json({error:"Method not allowed."},405);
   }
   if(route==="membership/global-catalog"||route==="membership/payment-requests"||route==="primary-admin/global-membership-catalog"){
-   await refreshMembershipCurrencyRates(db).catch(()=>null);
    await ensureVipMembershipSchema(db);
    await syncPaidMembershipPricing(db);
   }
   if(route==="membership/global-catalog"&&request.method==="GET"){
+   await refreshMembershipCurrencyRates(db).catch(()=>null);
    const country=String(url.searchParams.get("country")||"").trim().toUpperCase();
    if(!country){
     const countries=await db.prepare("SELECT country_code,country_name,default_currency FROM payment_countries WHERE enabled=1 ORDER BY country_name").all();
@@ -937,6 +937,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    }
    if(route==="primary-admin/global-membership-catalog"){
     if(!ownerAccess)return json({error:"Global membership settings are reserved for the Primary Super Admin."},403);
+    await refreshMembershipCurrencyRates(db).catch(()=>null);
     if(request.method==="GET"){
      const [countries,prices,methods,globalBasePrices]=await Promise.all([
       db.prepare("SELECT c.country_code,c.country_name,c.default_currency,c.enabled,cc.currency_code,cc.is_default,cc.enabled AS currency_enabled FROM payment_countries c LEFT JOIN payment_country_currencies cc ON cc.country_code=c.country_code ORDER BY c.country_name,cc.is_default DESC,cc.currency_code").all(),
