@@ -829,7 +829,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    if(!countryRow)return json({error:"Membership payments are not configured for this country yet."},404);
    const base=await db.prepare("SELECT plan_key,amount_minor FROM membership_global_base_prices WHERE billing_period='MONTHLY'").all();
    const rate=await db.prepare("SELECT currency_code,rate_micros FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,countryRow.default_currency).first();
-   const local=prices.results||[],fallback=(base.results||[]).filter(p=>!local.some(x=>x.plan_key===p.plan_key)).map(p=>({...p,country_code:country,currency_code:rate?rate.currency_code:"USD",amount_minor:rate?Math.round(p.amount_minor*rate.rate_micros/1000000):p.amount_minor,billing_period:"MONTHLY"}));
+   const local=prices.results||[],fallback=(base.results||[]).filter(p=>!local.some(x=>x.plan_key===p.plan_key)&&(rate||countryRow.default_currency==="USD")).map(p=>({...p,country_code:country,currency_code:countryRow.default_currency,amount_minor:rate?Math.round(p.amount_minor*rate.rate_micros/1000000):p.amount_minor,billing_period:"MONTHLY"}));
    return json({country:countryRow,prices:[...local,...fallback],methods:[],payment_available:local.length+fallback.length>0,payment_flow:"OWNER_DIRECTED_BANK"});
   }
   if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){
@@ -951,7 +951,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
       if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency))return json({error:"Choose a valid country and currency."},400);
       const previous=await db.prepare("SELECT rate_micros,updated_by FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).first();
       await db.prepare("DELETE FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).run();
-      const refreshed=await refreshMembershipCurrencyRates(db,true);
+      let refreshed;try{refreshed=await refreshMembershipCurrencyRates(db,true);}catch(error){if(previous)await db.prepare("INSERT INTO membership_currency_rates(country_code,currency_code,rate_micros,updated_by,rate_source,fetched_at) VALUES(?,?,?,?,'MANUAL',NULL)").bind(country,currency,previous.rate_micros,previous.updated_by).run();throw error;}
       const saved=await db.prepare("SELECT rate_micros,rate_source,fetched_at FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).first();
       if(!saved){
        if(previous)await db.prepare("INSERT INTO membership_currency_rates(country_code,currency_code,rate_micros,updated_by,rate_source,fetched_at) VALUES(?,?,?,?,'MANUAL',NULL)").bind(country,currency,previous.rate_micros,previous.updated_by).run();
