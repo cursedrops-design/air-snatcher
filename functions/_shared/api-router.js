@@ -20,6 +20,40 @@ async function decryptOwnerPaymentInstructions(env,packed){
  const plaintext=await crypto.subtle.decrypt({name:"AES-GCM",iv},key,data);
  return new TextDecoder().decode(plaintext);
 }
+
+let membershipCurrencyRateRefreshAt=0;
+async function ensureMembershipCurrencyRateSchema(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS membership_currency_rates (country_code TEXT NOT NULL,currency_code TEXT NOT NULL,rate_micros INTEGER NOT NULL CHECK(rate_micros>0),updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,rate_source TEXT NOT NULL DEFAULT 'MANUAL',fetched_at TEXT,PRIMARY KEY(country_code,currency_code),FOREIGN KEY(country_code,currency_code) REFERENCES payment_country_currencies(country_code,currency_code))").run();
+ const columns=await db.prepare("PRAGMA table_info(membership_currency_rates)").all();
+ const names=new Set((columns.results||[]).map(row=>row.name));
+ if(!names.has("rate_source"))await db.prepare("ALTER TABLE membership_currency_rates ADD COLUMN rate_source TEXT NOT NULL DEFAULT 'MANUAL'").run();
+ if(!names.has("fetched_at"))await db.prepare("ALTER TABLE membership_currency_rates ADD COLUMN fetched_at TEXT").run();
+}
+async function refreshMembershipCurrencyRates(db,force=false){
+ await ensureMembershipCurrencyRateSchema(db);
+ const now=Date.now();
+ if(!force&&now-membershipCurrencyRateRefreshAt<60000)return {updated:0,skipped:"request-cache"};
+ const latest=await db.prepare("SELECT MAX(fetched_at) AS fetched_at FROM membership_currency_rates WHERE rate_source='AUTO'").first();
+ const last=latest?.fetched_at?Date.parse(latest.fetched_at+"Z"):0;
+ if(!force&&Number.isFinite(last)&&last>0&&now-last<6*60*60*1000){membershipCurrencyRateRefreshAt=now;return {updated:0,skipped:"fresh"};}
+ const response=await fetch("https://open.er-api.com/v6/latest/USD",{headers:{"Accept":"application/json"},signal:AbortSignal.timeout(8000)});
+ if(!response.ok)throw new Error("Free exchange-rate provider is temporarily unavailable.");
+ const payload=await response.json();
+ if(payload?.result!=="success"||payload?.base_code!=="USD"||!payload?.rates||typeof payload.rates!=="object")throw new Error("Exchange-rate provider returned an invalid response.");
+ const fetchedAt=new Date(Number(payload.time_last_update_unix||Math.floor(now/1000))*1000).toISOString();
+ if(Date.parse(fetchedAt)>now+5*60*1000||now-Date.parse(fetchedAt)>72*60*60*1000)throw new Error("Exchange-rate data is stale; existing rates were kept.");
+ const supported=await db.prepare("SELECT DISTINCT country_code,currency_code FROM payment_country_currencies WHERE enabled=1 AND currency_code<>'XXX'").all();
+ const statements=[];
+ for(const row of supported.results||[]){
+  const code=String(row.currency_code||"").toUpperCase(),rate=code==="USD"?1:Number(payload.rates[code]);
+  if(!/^[A-Z]{3}$/.test(code)||!Number.isFinite(rate)||rate<=0||rate>1000000)continue;
+  statements.push(db.prepare("INSERT INTO membership_currency_rates(country_code,currency_code,rate_micros,updated_by,rate_source,fetched_at) VALUES(?,?,?,NULL,'AUTO',?) ON CONFLICT(country_code,currency_code) DO UPDATE SET rate_micros=excluded.rate_micros,rate_source='AUTO',fetched_at=excluded.fetched_at,updated_at=CURRENT_TIMESTAMP WHERE membership_currency_rates.rate_source='AUTO'").bind(row.country_code,code,Math.round(rate*1000000),fetchedAt));
+ }
+ if(statements.length)await db.batch(statements);
+ membershipCurrencyRateRefreshAt=now;
+ return {updated:statements.length,fetched_at:fetchedAt};
+}
+
 function parseCampaignChannels(value,fallback=[]){if(value===undefined)return fallback;if(!Array.isArray(value))return null;const channels=[...new Set(value.map(x=>String(x).trim()))];return channels.some(x=>!allowedCampaignChannels.includes(x))?null:channels;}
 let campaignExtrasSchemaReady=false;
 let campaignTaskOperationsSchemaReady=false;
@@ -708,6 +742,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     return json({error:"Method not allowed."},405);
   }
   if(route==="membership/payment-requests"){
+   await refreshMembershipCurrencyRates(db).catch(()=>null);
    if(user.role!=="USER")return json({error:"Membership checkout is available to standard User accounts only."},403);
    if(request.method==="POST"){
     const b=await request.json().catch(()=>null);
@@ -774,6 +809,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    return json({error:"Method not allowed."},405);
   }
   if(route==="membership/global-catalog"||route==="membership/payment-requests"||route==="primary-admin/global-membership-catalog"){
+   await refreshMembershipCurrencyRates(db).catch(()=>null);
    await ensureVipMembershipSchema(db);
    await syncPaidMembershipPricing(db);
   }
@@ -904,7 +940,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
       db.prepare("SELECT id,country_code,method_code,display_name,provider_name,currency_code,instructions_public,enabled,gateway_mode,updated_at FROM membership_payment_methods WHERE 1=0").all(),
       db.prepare("SELECT plan_key,amount_minor,currency_code,billing_period,updated_at FROM membership_global_base_prices ORDER BY plan_key").all()
      ]);
-     const rates=await db.prepare("SELECT country_code,currency_code,rate_micros FROM membership_currency_rates").all();
+     const rates=await db.prepare("SELECT country_code,currency_code,rate_micros,rate_source,fetched_at FROM membership_currency_rates").all();
      return json({countries:countries.results||[],prices:prices.results||[],methods:methods.results||[],global_base_prices:globalBasePrices.results||[],currency_rates:rates.results||[]});
     }
     if(request.method==="PUT"){
@@ -914,7 +950,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
       if(!Number.isSafeInteger(rate)||rate<1||rate>1000000000000)return json({error:"Enter a valid local currency rate per USD."},400);
       const supported=await db.prepare("SELECT 1 AS ok FROM payment_country_currencies WHERE country_code=? AND currency_code=? AND enabled=1").bind(country,currency).first();
       if(!supported)return json({error:"Currency is not enabled for this country."},409);
-      await db.prepare("INSERT INTO membership_currency_rates(country_code,currency_code,rate_micros,updated_by) VALUES(?,?,?,?) ON CONFLICT(country_code,currency_code) DO UPDATE SET rate_micros=excluded.rate_micros,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(country,currency,rate,user.id).run();
+      await db.prepare("INSERT INTO membership_currency_rates(country_code,currency_code,rate_micros,updated_by,rate_source,fetched_at) VALUES(?,?,?,?,'MANUAL',NULL) ON CONFLICT(country_code,currency_code) DO UPDATE SET rate_micros=excluded.rate_micros,updated_by=excluded.updated_by,rate_source='MANUAL',fetched_at=NULL,updated_at=CURRENT_TIMESTAMP").bind(country,currency,rate,user.id).run();
       return json({success:true});
      }
      if(action==="global_base_price"){
