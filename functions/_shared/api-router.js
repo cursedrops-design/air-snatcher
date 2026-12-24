@@ -946,6 +946,15 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
     }
     if(request.method==="PUT"){
      const b=await request.json().catch(()=>null),action=String(b?.action||"").toLowerCase();
+     if(action==="currency_rate_auto"){
+      const country=String(b.country_code||"").toUpperCase(),currency=String(b.currency_code||"").toUpperCase();
+      if(!/^[A-Z]{2}$/.test(country)||!/^[A-Z]{3}$/.test(currency))return json({error:"Choose a valid country and currency."},400);
+      await db.prepare("DELETE FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).run();
+      const refreshed=await refreshMembershipCurrencyRates(db,true);
+      const saved=await db.prepare("SELECT rate_micros,rate_source,fetched_at FROM membership_currency_rates WHERE country_code=? AND currency_code=?").bind(country,currency).first();
+      if(!saved)return json({error:"No automatic exchange rate is available for this currency. Existing local pricing is unchanged."},409);
+      return json({success:true,rate:saved,refresh:refreshed});
+     }
      if(action==="currency_rate"){
       const country=String(b.country_code||"").toUpperCase(),currency=String(b.currency_code||"").toUpperCase(),rate=Number(b.rate_micros);
       if(!Number.isSafeInteger(rate)||rate<1||rate>1000000000000)return json({error:"Enter a valid local currency rate per USD."},400);
