@@ -1147,7 +1147,7 @@ if(vipModal&&vipModal.parentElement!==document.body)document.body.appendChild(vi
 $("vipExplore")?.addEventListener("click",()=>vipShell.classList.add("is-flipped"));$("vipBackToFront")?.addEventListener("click",()=>vipShell.classList.remove("is-flipped"));
 function showVipDetails(key){const p=vipPlanInfo[key];if(!p)return;vipSelectedKey=key;$("vipModalTitle").textContent=p.name;$("vipModalContent").innerHTML="<p><strong>"+esc(p.price)+"</strong></p><p>"+esc(p.intro)+"</p><p><strong>"+esc(p.limits)+"</strong></p><ul>"+p.items.map(x=>"<li>"+esc(x)+"</li>").join("")+"</ul>";$("vipModalSelect").textContent=key==="FREE"?"Close":"Continue to Checkout";$("vipModalSelect").classList.toggle("hidden",key==="FREE");vipModal.classList.remove("hidden")}
 let vipMembershipState={requests:[],active_plan:null},vipCountry="IN",vipCatalog={country:null,prices:[],methods:[]},vipCurrentRequest=null;
-function vipMoney(minor,currency){try{return new Intl.NumberFormat(undefined,{style:"currency",currency,maximumFractionDigits:2}).format(Number(minor||0)/100)}catch{return currency+" "+(Number(minor||0)/100).toFixed(2)}}
+function vipMoney(minor,currency){const code=String(currency||"USD").toUpperCase(),locale=code==="INR"?"en-IN":"en-US";try{return new Intl.NumberFormat(locale,{style:"currency",currency:code,minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(minor||0)/100)}catch{return code+" "+(Number(minor||0)/100).toLocaleString(locale,{minimumFractionDigits:2,maximumFractionDigits:2})}}
 function renderVipMembershipBadges(){
  document.querySelectorAll(".vip-plan-card").forEach(card=>card.querySelector("[data-vip-request-status]")?.remove());
  const req=vipCurrentRequest,active=vipMembershipState.active_plan;
