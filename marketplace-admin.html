@@ -330,7 +330,7 @@ async function loadAudience(){
  if(location.hash==="#audienceQueue")requestAnimationFrame(()=>$("audienceQueue").scrollIntoView({behavior:"smooth",block:"start"}));
 }
 
-$("search").oninput=render;$("refresh").onclick=()=>Promise.all([load(),loadBrandProfiles(),loadAudience(),loadPayments(),loadHealth(),loadRewardRules()]).catch(e=>note(e.message));
+$("search").oninput=render;$("refresh").onclick=()=>Promise.all([load(),loadBrandProfiles(),loadBrandNotifications(),loadOwnedBrands(),loadAuthorizationReviews(),loadAudience(),loadPayments(),loadHealth(),loadRewardRules()]).catch(e=>note(e.message));
 $("saveRewardRules").onclick=async()=>{const currencies=["USD","INR","GBP","EUR","AUD","CAD","NZD","SGD","AED","SAR","JPY","CNY","HKD","CHF","SEK","NOK","DKK","ZAR","BRL","MXN","KRW","IDR","MYR","THB","PHP","PKR","BDT","LKR","NGN","KES"];const rules=currencies.map(currency=>({currency,small_min:Number(document.querySelector('[data-small-min="'+currency+'"]')?.value||0),premium_min:Number(document.querySelector('[data-premium-min="'+currency+'"]')?.value||0),active:!!document.querySelector('[data-rule-active="'+currency+'"]')?.checked}));const b=$("saveRewardRules");b.disabled=true;try{const d=await api("/api/marketplace/admin/reward-rules",{method:"PATCH",body:JSON.stringify({rules})});if(!d.success)throw Error("Reward settings were not confirmed.");note("Currency reward minimums saved to D1.");await loadRewardRules()}catch(e){note(e.message)}finally{b.disabled=false}};
 
 
