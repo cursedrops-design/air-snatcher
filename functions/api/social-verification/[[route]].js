@@ -140,7 +140,7 @@ export async function onRequest({request,env}){
   }
   if(route==="verify"&&request.method==="POST"){
    const b=await request.json().catch(()=>null),platform=text(b?.platform,20).toLowerCase(),code=text(b?.code,40).toUpperCase(),profile=normalizeProfile(platform,text(b?.profile_url,500));
-   if(!["facebook","instagram","reddit","twitch"].includes(platform)||!profile||!/^[A-HJ-NP-Z2-9]{6}$/.test(code))return json({error:"Check the platform, public profile URL and six-character code."},400);
+   if(!["facebook","instagram","reddit","twitch","bluesky","x","linkedin"].includes(platform)||!profile||!/^[A-HJ-NP-Z2-9]{6}$/.test(code))return json({error:"Check the platform, public profile URL and six-character code."},400);
    const row=await db.prepare("SELECT * FROM social_bio_verifications WHERE user_id=? AND platform=?").bind(who.id,platform).first();if(!row||row.status!=="STARTED"||row.profile_url!==profile)return json({error:"Start the verification again with this exact profile URL."},409);
    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code)),hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
    if(hash!==row.code_hash)return json({error:"The code does not match. Copy the current Air Snatcher code and try again."},400);
