@@ -12,7 +12,10 @@ globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("identitytoolkit.googleapis.com"))return new Response(JSON.stringify({users:[{localId:user.id,email:user.email,emailVerified:true}]}),{status:200});
  if(String(url).includes("generativelanguage.googleapis.com")){
   providerCalls++;lastGeminiRequest={url:String(url),headers:options.headers||{},body:JSON.parse(options.body||"{}")};
-  if(providerMode==="quota"||(providerMode==="fallback"&&String(url).includes("gemini-3.5-flash-lite")))return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
+  if(providerMode==="timeout")throw Object.assign(Error("simulated Gemini timeout"),{name:"TimeoutError"});
+  if(providerMode==="error")return new Response(JSON.stringify({error:{message:"Gemini provider error"}}),{status:500});
+  if(providerMode==="quota")return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
+  if(providerMode==="post")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"post_draft",reply_text:"AI tools can make research faster. Verify important facts before publishing. What tool do you use? #AI #Creators",image_prompt:"A creator researching AI tools at a laptop, realistic editorial photography",image_options:[]})}]}}],usageMetadata:{totalTokenCount:72}}),{status:200});
   if(providerMode==="image")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"image",reply_text:"Teen thumbnail options bana raha hoon.",image_prompt:"",image_options:[{title:"Option 1",style:"Mystery",prompt:"Mystery close-up, no text, no letters, no watermark, no logos",hook_text:"NEVER CAUGHT!"},{title:"Option 2",style:"Chase",prompt:"Action chase, no text, no letters, no watermark, no logos",hook_text:"THE BIG CHASE"},{title:"Option 3",style:"Story",prompt:"Story hook, no text, no letters, no watermark, no logos",hook_text:"WHAT HAPPENED?"}]})}]}}],usageMetadata:{totalTokenCount:64}}),{status:200});
   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon.",image_prompt:"",image_options:[]})}]}}],usageMetadata:{totalTokenCount:58}}),{status:200});
  }
@@ -23,7 +26,7 @@ globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("gen.pollinations.ai"))throw Error("Paid/credit-based Pollinations endpoint must never be called in strict zero-cost mode.");
  return originalFetch(url,options);
 };
-const baseEnv={AIR_SNATCHER_DB:db,AI:{run:async(model,args)=>{workerCalls++;lastWorkerRequest={model,args};if(model==="@cf/meta/llama-3.1-8b-instruct"||model==="@cf/zai-org/glm-4.7-flash"){if(workerMode==="quota")throw Object.assign(Error("Workers AI quota exhausted"),{status:429});if(workerMode==="unavailable")throw Error("Workers AI unavailable");return{response:JSON.stringify({intent:"text",reply_text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon.",image_prompt:"",image_options:[]})}}return{image:Buffer.from("mock-image").toString("base64")}}},WORKERS_AI_FREE_PLAN_CONFIRMED:"true",FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"firebase-test",GEMINI_API_KEY:"gemini-test-secret",GEMINI_FREE_TIER_CONFIRMED:"true"};
+const baseEnv={AIR_SNATCHER_DB:db,AI:{run:async(model,args)=>{workerCalls++;lastWorkerRequest={model,args};if(model==="@cf/meta/llama-3.1-8b-instruct"){if(workerMode==="quota")throw Object.assign(Error("Workers AI quota exhausted"),{status:429});if(workerMode==="unavailable")throw Error("Workers AI unavailable");return{response:JSON.stringify({intent:"text",reply_text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon.",image_prompt:"",image_options:[]})}}return{image:Buffer.from("mock-image").toString("base64")}}},WORKERS_AI_FREE_PLAN_CONFIRMED:"true",FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"firebase-test",GEMINI_API_KEY:"gemini-test-secret",GEMINI_FREE_TIER_CONFIRMED:"true"};
 async function call(env,body={messages:[{role:"user",content:"kya karna he"}],page_context:{page:"Earn Center",section:"Create a task",content_mode:"marketplace",platform:"YouTube"}}){
  const req=new Request("https://air-snatcher.test/api/ai-assistant/chat",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
  const res=await onRequest({request:req,env});return {status:res.status,data:await res.json()};
@@ -33,10 +36,21 @@ try{
  let r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Gemini AI"),"Gemini is the primary text provider");
  ok(providerCalls===1&&workerCalls===0&&lastGeminiRequest.url.includes("models/gemini-2.5-flash:generateContent"),"Gemini 2.5 Flash is called before Workers AI");
+ ok(lastGeminiRequest&&lastGeminiRequest.body.systemInstruction,"Gemini primary request includes structured system instructions");
+ ok(source.includes("AbortSignal.timeout(5000)"),"Gemini provider calls have a strict five-second timeout");
  const system=lastGeminiRequest.body.systemInstruction.parts[0].text;
  ok(system.includes("Hinglish")&&system.includes("UNCLEAR INPUT")&&system.includes("LANGUAGE MIRRORING"),"Gemini receives language mirroring and unclear-input instructions");
  ok(lastGeminiRequest.body.contents.some(m=>m.role==="user"&&m.parts.some(p=>p.text==="kya karna he")),"latest user message is included");
  ok(lastGeminiRequest.headers["x-goog-api-key"]==="gemini-test-secret"&&!lastGeminiRequest.url.includes("gemini-test-secret")&&!JSON.stringify(r.data).includes("gemini-test-secret"),"Gemini API key stays server-side");
+ r=await call({...baseEnv,GEMINI_API_KEY:""});
+ ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI")&&lastWorkerRequest.model==="@cf/meta/llama-3.1-8b-instruct","missing Gemini API key immediately falls back to Llama 3.1 Workers AI");
+ providerMode="timeout";
+ r=await call(baseEnv);
+ ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI"),"Gemini timeout immediately falls back to Workers AI");
+ providerMode="error";
+ r=await call(baseEnv);
+ ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI"),"Gemini HTTP errors immediately fall back to Workers AI");
+ providerMode="success";
  r=await call({...baseEnv,GEMINI_FREE_TIER_CONFIRMED:"false"});
  ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI")&&providerCalls===1,"unconfirmed Gemini free tier is skipped in favor of Workers AI");
  providerMode="quota";
@@ -49,6 +63,12 @@ try{
  const before=workerCalls;providerMode="success";
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Gemini AI")&&workerCalls===before,"Workers quota pause does not block Gemini");
+ r=await call(baseEnv,{messages:[{role:"user",content:"Hello"}]});
+ ok(r.status===200&&r.data.is_draft===false&&r.data.intent==="text"&&!r.data.images&&!r.data.image_prompt,"normal chat returns conversational text without a draft or image");
+ providerMode="post";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Write a post about AI tools"}]});
+ ok(r.status===200&&r.data.is_draft===true&&r.data.intent==="post_draft"&&Boolean(r.data.reply)&&Boolean(r.data.image_prompt),"clear post requests return a publishable draft card");
+ providerMode="success";
  ok(!source.includes("USER_DAILY_REQUEST_CAP")&&!source.includes("GLOBAL_DAILY_REQUEST_CAP")&&!source.includes("DAILY_NEURON_STOP"),"no per-user or global app-level daily cap");
  ok(!source.includes("gen.pollinations.ai")&&!source.includes("POLLINATIONS_API_KEY"),"no credit-based Pollinations endpoint");
  console.log("AI Assistant provider tests passed: "+checks+" assertions.");
