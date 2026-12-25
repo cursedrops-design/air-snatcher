@@ -66,7 +66,7 @@ function notificationRoute(n){
   const notificationType=String(n.type||"").toUpperCase();
   if(notificationType==="MARKETPLACE_BRAND")return {href:n.href||"/marketplace-admin.html#brandReview",action:"Review Marketplace"};
   if(notificationType==="PREMIUM"||/membership.?payment|vip.?membership|premium.?membership|awaiting_owner_details/.test(raw))return {href:"/primary-admin.html"+(n.id?"?membership_request="+encodeURIComponent(n.request_id||n.id):"")+"#globalMembershipPayments",action:"Review Membership Payment"};
-  if(notificationType==="CREATOR_BIO_VERIFICATION")return {href:"/creator-feedback.html#socialVerificationReview",action:"Review Social Account"};
+  if(notificationType==="CREATOR_BIO_VERIFICATION")return {href:"/social-account-verification.html",action:"Review Social Account"};
   if(/audience.?verif/.test(raw))return {href:"/marketplace-admin.html#audienceQueue",action:"Review Followers"};
   if(/creator.?verif|verification/.test(raw))return {href:"/primary-admin.html#rewardSection",action:"Review Proof"};
   if(/support|ticket/.test(raw))return {href:"/primary-admin.html#ownerSupportTicketsSection",action:"Review Ticket"};
