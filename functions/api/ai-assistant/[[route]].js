@@ -206,7 +206,7 @@ async function googleNewsRssSearch(query){
  const xml=(await rss.text()).slice(0,220000),items=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)],results=[],cutoff=Date.now()-7*86400000;
  for(const match of items){
   const getTag=name=>{const re=new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i");return decodeHtml(match[1].match(re)?.[1]||"");};
-  const title=getTag("title"),url=getTag("link"),published=getTag("pubDate"),publisher=getTag("source"),safe=resolveNewsArticleUrl(url),date=Date.parse(published);
+  const title=getTag("title"),url=getTag("link"),published=getTag("pubDate"),publisher=getTag("source"),safe=safePublicUrl(url),date=Date.parse(published);
   if(!title||!safe||!Number.isFinite(date)||date<cutoff)continue;
   results.push({title:title.slice(0,220),url:safe.href,published:published.slice(0,100),publisher:publisher.slice(0,100),snippet:""});
   if(results.length>=8)break;
@@ -220,7 +220,7 @@ async function bingNewsRssSearch(query){
  const xml=(await rss.text()).slice(0,220000),items=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)],results=[],cutoff=Date.now()-7*86400000;
  for(const match of items){
   const getTag=name=>{const re=new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i");return decodeHtml(match[1].match(re)?.[1]||"");};
-  const title=getTag("title"),url=getTag("link"),published=getTag("pubDate"),publisher=getTag("source"),safe=safePublicUrl(url),date=Date.parse(published);
+  const title=getTag("title"),url=getTag("link"),published=getTag("pubDate"),publisher=getTag("source"),safe=resolveNewsArticleUrl(url),date=Date.parse(published);
   if(!title||!safe||!Number.isFinite(date)||date<cutoff)continue;
   results.push({title:title.slice(0,220),url:safe.href,published:published.slice(0,100),publisher:publisher.slice(0,100),snippet:""});
   if(results.length>=8)break;
