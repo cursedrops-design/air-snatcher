@@ -20,6 +20,7 @@ async function ensureSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_daily_usage (day_utc TEXT PRIMARY KEY,requests INTEGER NOT NULL DEFAULT 0,neurons REAL NOT NULL DEFAULT 0,paused_until TEXT,pause_reason TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_user_usage (day_utc TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,requests INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day_utc,user_id))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_provider_pauses (day_utc TEXT NOT NULL,provider TEXT NOT NULL,paused_until TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',PRIMARY KEY(day_utc,provider))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_conversation_memory (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,messages_json TEXT NOT NULL DEFAULT '[]',expires_at TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
 }
 const safeString=(v,n=100)=>String(v||"").slice(0,n);
 function wantsImage(text,mode){
@@ -255,8 +256,13 @@ export async function onRequest({request,env}){
    body.messages=JSON.parse(String(form.get("messages")||"[]"));body.page_context=JSON.parse(String(form.get("page_context")||"{}"));
    if(!Array.isArray(body.messages))body.messages=[];body.messages.push({role:"user",content:transcription});
   }else{body=await request.json().catch(()=>null);if(!body)return json({error:"Invalid request."},400)}
+  if(body.action==="clear_memory"){await db.prepare("DELETE FROM ai_assistant_conversation_memory WHERE user_id=?").bind(who.id).run();return json({ok:true,memory_cleared:true});}
   if(!Array.isArray(body.messages))return json({error:"Send a chat message to continue."},400);
-  const messages=body.messages.filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").map(m=>({role:m.role,content:m.content.trim().slice(0,3500)})).filter(m=>m.content).slice(-9);
+  let messages=body.messages.filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").map(m=>({role:m.role,content:m.content.trim().slice(0,3500)})).filter(m=>m.content).slice(-9);
+  const memoryEnabled=body.memory_enabled===true||body.memory_enabled==="true";
+  if(memoryEnabled&&messages.length===1){
+   try{const saved=await db.prepare("SELECT messages_json,expires_at FROM ai_assistant_conversation_memory WHERE user_id=?").bind(who.id).first();if(saved&&saved.expires_at>new Date().toISOString()){const prior=JSON.parse(saved.messages_json||"[]");if(Array.isArray(prior)){const valid=prior.filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").slice(-18);if(valid.length&&valid.at(-1).content!==messages[0].content)messages=[...valid,...messages].slice(-19);}}else if(saved)await db.prepare("DELETE FROM ai_assistant_conversation_memory WHERE user_id=?").bind(who.id).run();}catch(error){console.warn("AI conversation memory read failed",safeString(error?.message,120));}
+  }
   if(!messages.length||messages.at(-1).role!=="user")return json({error:"Your latest message is missing."},400);
   if(messages.reduce((n,m)=>n+m.content.length,0)>12000)return json({error:"This conversation is too long. Start a new chat or shorten the message."},400);
   const ctx=body.page_context&&typeof body.page_context==="object"?body.page_context:{};
@@ -322,7 +328,7 @@ export async function onRequest({request,env}){
     if(!options){imageError=imageError||"AI did not return three complete subject-specific thumbnail concepts after retry. Please specify the subject and try again.";}
     else{try{const generated=await generateFreeImages(env,db,day,options);images=generated.images;imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";if(generated.errors.length)imageError="Some image options could not be generated: "+generated.errors.join(" | ");}catch(error){imageError=error.message;}}
    }
-   const cleanReply=intent==="post_draft"?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);return json({reply:cleanReply,engine:result.engine,intent,is_draft:isDraft,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
+   const cleanReply=intent==="post_draft"?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);if(memoryEnabled){try{const savedMessages=[...messages,{role:"assistant",content:cleanReply}].slice(-20);await db.prepare("INSERT INTO ai_assistant_conversation_memory(user_id,messages_json,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET messages_json=excluded.messages_json,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(who.id,JSON.stringify(savedMessages),new Date(Date.now()+30*86400000).toISOString()).run();}catch(error){console.warn("AI conversation memory write failed",safeString(error?.message,120));}}return json({reply:cleanReply,engine:result.engine,intent,is_draft:isDraft,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
   }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
  }catch(e){return json({error:"AI Creator service error. Please try again later."},500)}
 }

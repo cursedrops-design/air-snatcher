@@ -88,6 +88,13 @@ try{
  r=await call(baseEnv,{messages:[{role:"user",content:"Calculate 12 * 8"}]});
  ok(r.status===200&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("12 * 8 = 96"),"calculator tool computes arithmetic without eval or external paid APIs");
  providerMode="success";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Remember that my preferred language is Hinglish."}],memory_enabled:true});
+ ok(r.status===200&&db.sqlite.prepare("SELECT COUNT(*) AS n FROM ai_assistant_conversation_memory").get().n===1,"opt-in conversation memory is persisted per authenticated user");
+ r=await call(baseEnv,{messages:[{role:"user",content:"What language did I say I prefer?"}],memory_enabled:true});
+ ok(r.status===200&&lastGeminiRequest.body.contents.some(m=>m.parts?.[0]?.text?.includes("preferred language is Hinglish")),"saved conversation context is restored on a fresh chat");
+ r=await call(baseEnv,{action:"clear_memory"});
+ ok(r.status===200&&r.data.memory_cleared===true&&db.sqlite.prepare("SELECT COUNT(*) AS n FROM ai_assistant_conversation_memory").get().n===0,"users can explicitly clear persistent AI memory");
+ ok(widgetSource.includes('id="asAiMemory"')&&widgetSource.includes("memory_enabled:panel.querySelector")&&widgetSource.includes("clear_memory"),"AI widget exposes opt-in memory and a clear-memory action");
  ok(!source.includes("USER_DAILY_REQUEST_CAP")&&!source.includes("GLOBAL_DAILY_REQUEST_CAP")&&!source.includes("DAILY_NEURON_STOP"),"no per-user or global app-level daily cap");
  ok(!source.includes("gen.pollinations.ai")&&!source.includes("POLLINATIONS_API_KEY"),"no credit-based Pollinations endpoint");
  console.log("AI Assistant provider tests passed: "+checks+" assertions.");
