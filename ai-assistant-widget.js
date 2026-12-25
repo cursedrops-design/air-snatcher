@@ -81,7 +81,7 @@ export function mountAiCreator(api){
  `;document.head.appendChild(style);
  const panel=document.createElement("section");panel.id="asAiPanel";panel.setAttribute("aria-label","AIR SNATCHER AI Creator assistant");panel.setAttribute("aria-hidden","true");
  panel.innerHTML=`
- <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">AIR SNATCHER CREATOR NETWORK</div><div style="font-size:19px;font-weight:900;margin-top:3px">AI Creator Assistant</div><div style="font-size:11px;opacity:.8;margin-top:3px">Your workspace guide & creator coach</div></div><div style="display:flex;gap:7px"><button id="asAiNew" type="button" aria-label="New chat" title="New chat">↻</button><button id="asAiClose" type="button" aria-label="Close AI assistant">✕</button></div></header>
+ <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">AIR SNATCHER CREATOR NETWORK</div><div style="font-size:19px;font-weight:900;margin-top:3px">AI Creator Assistant</div><div style="font-size:11px;opacity:.8;margin-top:3px">Your workspace guide & creator coach</div></div><div style="display:flex;gap:7px"><button id="asAiNew" type="button" aria-label="New chat" title="New chat">New Chat</button><button id="asAiClear" type="button" aria-label="Clear chat" title="Clear chat">Clear</button><button id="asAiClose" type="button" aria-label="Close AI assistant">✕</button></div></header>
  <div id="asAiContext"><strong id="asAiContextTitle">Context: Workspace</strong></div>
  <div id="asAiMessages" role="log" aria-live="polite"></div>
  <div id="asAiSuggestions"><button type="button" data-prompt="Create a social media post and a matching image about: ">Post + Image</button><button type="button" data-prompt="Create a complete campaign brief for: ">Campaign Brief</button><button type="button" data-prompt="Create a scroll-stopping hook, social post and relevant hashtags about: ">Hook &amp; Hashtags</button><button type="button" data-prompt="Create a detailed social media thread or carousel about: ">Thread / Carousel</button><button type="button" data-prompt="Create a complete YouTube SEO pack for a video about: ">YouTube SEO Pack</button></div>
@@ -139,10 +139,12 @@ export function mountAiCreator(api){
   if(meta.imageError){const note=document.createElement("div");note.style.marginTop="8px";note.style.color="#9a3412";note.textContent="Image generation: "+meta.imageError;item.appendChild(note)}
   messages.appendChild(item);messages.scrollTop=messages.scrollHeight;return item;
  };
- const open=()=>{const ctx=pageContext(),label=contextLabel(ctx);if(label!==lastContext||!history.length)welcome();panel.classList.add("as-open");backdrop.classList.add("as-open");panel.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";input.focus();};
+ const open=()=>{const ctx=pageContext(),label=contextLabel(ctx);if(label!==lastContext||!messages.childElementCount)welcome();panel.classList.add("as-open");backdrop.classList.add("as-open");panel.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";input.focus();};
  const close=()=>{panel.classList.remove("as-open");backdrop.classList.remove("as-open");panel.setAttribute("aria-hidden","true");document.body.style.overflow="";trigger.focus();};
  trigger.addEventListener("click",open);panel.querySelector("#asAiClose").addEventListener("click",close);
- panel.querySelector("#asAiNew").addEventListener("click",()=>{history=[];welcome();input.focus()});
+ const resetChat=()=>{history=[];input.value="";welcome();input.focus()};
+ panel.querySelector("#asAiNew").addEventListener("click",()=>{if(!busy)resetChat()});
+ panel.querySelector("#asAiClear").addEventListener("click",()=>{if(!busy&&window.confirm("Clear this chat?"))resetChat()});
  panel.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.prompt;input.focus();input.setSelectionRange(input.value.length,input.value.length)}));
 
  const contentIntent=q=>/post|caption|social|image|visual|hook|hashtag|thread|carousel|campaign brief|youtube seo|latest trends/i.test(String(q||""));
