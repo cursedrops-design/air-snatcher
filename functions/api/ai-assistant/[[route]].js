@@ -134,7 +134,8 @@ function wantsDeepResearch(text){
  return /\b(deep\s*research|in.?depth research|comprehensive research|research report|compare (?:multiple|several|different) sources|multiple sources|detailed analysis|investigate|literature review)\b|gehrai\s*se\s*research|detail\s*mein\s*research/i.test(String(text||""));
 }
 function wantsDatedNews(text){
- return /\b(news|headlines|breaking news|this week|past week|last 7 days?|today)\b/i.test(String(text||""));
+ const value=String(text||"");
+ return /\b(news|headlines|breaking news|articles?|stories)\b/i.test(value)||(/\b(this week|past week|last 7 days?)\b/i.test(value)&&/\b(latest|recent|new|updates?|developments?|trends?|research)\b/i.test(value));
 }
 function extractWebSearchSources(context){
  const marker="Sources: ",index=String(context||"").lastIndexOf(marker);
