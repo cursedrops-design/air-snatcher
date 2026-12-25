@@ -26,6 +26,6 @@ assert.ok(backend.includes("image_prompt:result.image_prompt"),"Backend must kee
 assert.ok(backend.includes('const cleanReply=intent==="post_draft"?sanitizePublishablePost'),"Backend must sanitize outgoing post responses");
 assert.ok(widget.includes("navigator.clipboard?.writeText(postText(adaptPack(base,active)))"),"Copy Text must use the clean final post formatter");
 assert.ok(widget.includes("post=postText(p)"),"Use Post must insert the clean final post formatter");
-assert.ok(widget.includes("pack.image_prompt=String(ai.image_prompt"),"Frontend must keep image_prompt separate from caption text");
+assert.ok(widget.includes("pack.image_prompt=String(result.image_prompt"),"Frontend must keep image_prompt separate from caption text");
 assert.ok(!widget.includes('p.body=base.body+"\\n\\n"+base.cta'),"Platform adaptation must not duplicate the CTA inside the body");
 console.log("AI post cleanup checks passed: strict prompt, backend sanitizer, frontend sanitizer, no image prompt in caption, clean Copy/Use Post and duplicate removal.");
