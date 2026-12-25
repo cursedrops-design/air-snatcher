@@ -168,9 +168,9 @@ function formatDatedNewsReply(sources){
  const lines=recent.map(item=>{
   const date=new Date(item.published).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
   const publisher=String(item.publisher||"").trim()||new URL(item.url).hostname;
-  return "- ["+String(item.title).replace(/[\\[\\]]/g,"") +"]("+safePublicUrl(item.url).href+") — "+date+" · "+publisher;
+  return "- ["+String(item.title).replace(/[\[\]]/g,"") +"]("+safePublicUrl(item.url).href+") — "+date+" · "+publisher;
  });
- return "Latest news (past 7 days):\\n\\n"+lines.join("\\n\\n");
+ return "Latest news (past 7 days):\n\n"+lines.join("\n\n");
 }
 async function readSearchResult(url){
  let target=safePublicUrl(url);if(!target)return "";
