@@ -73,7 +73,7 @@ async function geminiClassify(env,system,messages){
  const rules="Return JSON only. Detect English, Hinglish, Hindi, typos and phonetic spellings. Choose image for image/photo/picture/thumbnail/banner/poster generation; choose campaign_pack for complete campaign packs; otherwise text. Write genuinely topic-specific copy: identify the actual subject, use concrete relevant details, explain why it matters, and avoid generic attention/opportunity/engagement boilerplate, invented facts, filler hooks or reusable templates. Preserve uncertainty when a real-world claim cannot be verified. Classify as clarification when asking the user for missing topic, niche, audience or other essential details; e.g. give me a trending post without a niche. Return the question in reply_text and empty image_prompt and image_options. Use post_draft ONLY when reply_text contains a complete actual publishable social post and a specific subject is known from the conversation. For post_draft provide a concise, concrete image_prompt describing the actual subject and scene in the finished post, not the request or generic social media imagery; if no subject is known ask a clarification instead. For ordinary text and clarification leave image_prompt empty. For image or campaign_pack, ask clarification instead if the subject is missing. Image prompts must be realistic, high-quality editorial or documentary photography that faithfully depicts the actual subject and context, with natural lighting, believable proportions, accurate recognizable details, realistic textures and a restrained natural color palette. Do not force brand colors, emerald green, champagne gold, abstract shapes, surrealism, illustration or unrelated objects unless the user explicitly requests them. For image/campaign_pack return exactly 3 DISTINCT subject-relevant visual concepts; vary camera angle/composition/storytelling only when appropriate to the topic, and do not default to chase scenes or generic thumbnail tropes. Each prompt is detailed English, professional, 16:9 and must include 'no text, no letters, no watermark, no logos'. Never ask the image model to draw text. Each hook_text is uppercase, short 2-4 words. reply_text uses the user's language/script. image_options must contain exactly 3 objects with title, style, prompt, hook_text; text intent uses an empty array."
  const schema={type:"OBJECT",properties:{intent:{type:"STRING",enum:["text","clarification","post_draft","image","campaign_pack"]},reply_text:{type:"STRING"},image_prompt:{type:"STRING"},image_options:{type:"ARRAY",items:{type:"OBJECT",properties:{title:{type:"STRING"},style:{type:"STRING"},prompt:{type:"STRING"},hook_text:{type:"STRING"}},required:["title","style","prompt","hook_text"]}}},required:["intent","reply_text","image_prompt","image_options"]};
  let response,data,lastError;
- const models=[GEMINI_MODEL,"gemini-3.1-flash-lite"];
+ const models=[GEMINI_MODEL];
  for(const model of models){
   try{
    response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:1800,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(18000)});
@@ -134,7 +134,7 @@ async function currentNewsContext(messages){
  
  try{
   const url="https://news.google.com/rss/search?q="+encodeURIComponent(query)+"&hl=en-US&gl=US&ceid=US:en";
-  const res=await fetch(url,{signal:AbortSignal.timeout(4500)});
+  const res=await fetch(url,{signal:AbortSignal.timeout(1200)});
   if(!res.ok)return "\\nNews feed unavailable; do not claim live verification.";
   const xml=(await res.text()).slice(0,180000);
   const items=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0,8).map(m=>{
@@ -151,7 +151,7 @@ async function assistantReply(env,db,day,system,messages,mode){
  let workersError=null,workersPaused=Boolean(pause&&Date.parse(pause.paused_until)>Date.now());
  if(!workersPaused){
   try{
-   const result=await withTimeout(workersClassify(env,db,day,system,messages),8000,"Cloudflare Workers AI text response timed out; trying the next configured provider.");
+   const result=await withTimeout(workersClassify(env,db,day,system,messages),3200,"Cloudflare Workers AI text response timed out; trying the next configured provider.");
    return{...result,reply:result.reply_text,engine:"Cloudflare Workers AI · GLM 4.7 Flash"};
   }catch(error){
    workersError=error;
@@ -163,7 +163,7 @@ async function assistantReply(env,db,day,system,messages,mode){
   }
  }
  try{
-  const result=await geminiClassify(env,system,messages);
+  const result=await withTimeout(geminiClassify(env,system,messages),4800,"AI response time budget exceeded. Please retry.");
   return{reply:result.reply_text,engine:"Gemini AI (free tier · "+result.model+")",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
  }catch(geminiError){
   if(geminiError.status===429)throw Object.assign(Error("This AI provider is temporarily rate-limited. No paid provider was used; another configured provider can take over when available."),{status:503,providerLimited:true});
@@ -244,7 +244,7 @@ export async function onRequest({request,env}){
    const replyText=String(result.reply||"").trim();
    const asksForDetails=/[?？]\s*$/.test(replyText)&&/(?:which|what|tell me|could you|can you|kis|kya|kaun|bata|topic|niche|किस|क्या|बताइ)/i.test(replyText);
    const intent=asksForDetails?"clarification":rawIntent;
-   const isDraft=intent==="post_draft"&&!asksForDetails&&!/[?？]\s*$/.test(replyText);
+   const isDraft=intent==="post_draft"&&Boolean(safeString(result.image_prompt,1800))&&!asksForDetails&&!/[?？]\s*$/.test(replyText)&&(/\b(post|caption|draft|publish|write|bana|banao|banado|banake|likho|likh)\b/i.test(recentUsers.join(" ")));
    if(intent==="image"||intent==="campaign_pack"){
     let options=Array.isArray(result.image_options)&&result.image_options.length===3&&result.image_options.every(x=>x&&x.prompt&&x.style&&x.hook_text)?result.image_options:null;
     if(!options){
