@@ -126,6 +126,16 @@ async function workersClassify(env,db,day,system,messages){
 function safePublicUrl(raw){
  try{const u=new URL(raw);if(!["http:","https:"].includes(u.protocol)||u.username||u.password)return null;const h=u.hostname.toLowerCase();if(h==="localhost"||h.endsWith(".localhost")||h.endsWith(".local")||h==="0.0.0.0"||h==="::1"||/^127\./.test(h)||/^10\./.test(h)||/^192\.168\./.test(h)||/^169\.254\./.test(h)||/^172\.(1[6-9]|2\d|3[01])\./.test(h))return null;return u;}catch{return null;}
 }
+function resolveNewsArticleUrl(raw){
+ const source=safePublicUrl(raw);if(!source)return null;
+ if((source.hostname==="bing.com"||source.hostname==="www.bing.com")&&source.pathname.toLowerCase()==="/news/apiclick.aspx"){
+  const target=source.searchParams.get("url");if(!target)return null;
+  const publisher=safePublicUrl(target);
+  if(!publisher||publisher.hostname==="bing.com"||publisher.hostname.endsWith(".bing.com"))return null;
+  return publisher;
+ }
+ return source;
+}
 function decodeHtml(v){return String(v||"").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Math.min(Number(n),1114111))).replace(/\s+/g," ").trim();}
 function wantsWebSearch(text){
  return /\b(search|research|look\s*up|find\s+(?:out|sources?|information)|sources?|references?|latest|today|current|currently|recent|news|this week|right now|on the internet|online|web search|verify|fact.?check|compare\s+(?:the\s+)?(?:web|online|sources))\b|internet\s*(?:par|pe|se)|web\s*(?:par|pe|se)|google\s*(?:par|pe)|aaj\s*ki|taaza|taza|abhi\s*ka|haal\s*hi\s*mein|ताज़ा|आज की|इंटरनेट पर|खोजो|सर्च करो/i.test(String(text||""));
@@ -210,7 +220,7 @@ async function bingNewsRssSearch(query){
  const xml=(await rss.text()).slice(0,220000),items=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)],results=[],cutoff=Date.now()-7*86400000;
  for(const match of items){
   const getTag=name=>{const re=new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i");return decodeHtml(match[1].match(re)?.[1]||"");};
-  const title=getTag("title"),url=getTag("link"),published=getTag("pubDate"),publisher=getTag("source"),safe=safePublicUrl(url),date=Date.parse(published);
+  const title=getTag("title"),url=getTag("link"),published=getTag("pubDate"),publisher=getTag("source"),safe=resolveNewsArticleUrl(url),date=Date.parse(published);
   if(!title||!safe||!Number.isFinite(date)||date<cutoff)continue;
   results.push({title:title.slice(0,220),url:safe.href,published:published.slice(0,100),publisher:publisher.slice(0,100),snippet:""});
   if(results.length>=8)break;
