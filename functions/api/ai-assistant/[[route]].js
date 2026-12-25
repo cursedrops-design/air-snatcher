@@ -163,14 +163,14 @@ function formatDatedNewsReply(sources){
  const recent=(Array.isArray(sources)?sources:[]).filter(item=>{
   const date=Date.parse(item?.published||"");
   return item?.title&&Number.isFinite(date)&&date>=cutoff&&date<=Date.now()+86400000&&safePublicUrl(item?.url);
- }).slice(0,8);
- if(!recent.length)return "Live search returned no recent, dated news articles this week. I can't verify a current headline right now, so I won't invent one. Please try again shortly.";
+ }).slice(0,5);
+ if(!recent.length)return "I couldn't find verified news from the past 7 days just now. Please try again shortly.";
  const lines=recent.map(item=>{
   const date=new Date(item.published).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
   const publisher=String(item.publisher||"").trim()||new URL(item.url).hostname;
-  return "- ["+String(item.title).replace(/[\[\]]/g,"") +"]("+safePublicUrl(item.url).href+") — "+date+" · "+publisher;
+  return "- ["+String(item.title).replace(/[\\[\\]]/g,"") +"]("+safePublicUrl(item.url).href+") — "+date+" · "+publisher;
  });
- return "Latest dated news articles found in the live search feed (past 7 days):\n\n"+lines.join("\n\n")+"\n\nDates and headlines are from the publishers' RSS feed; article pages have not been independently opened.";
+ return "Latest news (past 7 days):\\n\\n"+lines.join("\\n\\n");
 }
 async function readSearchResult(url){
  let target=safePublicUrl(url);if(!target)return "";
