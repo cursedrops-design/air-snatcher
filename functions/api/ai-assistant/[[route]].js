@@ -211,7 +211,7 @@ export async function onRequest({request,env}){
    const replyText=String(result.reply||"").trim();
    const asksForDetails=/[?？]\s*$/.test(replyText)&&/(?:which|what|tell me|could you|can you|kis|kya|kaun|bata|topic|niche|किस|क्या|बताइ)/i.test(replyText);
    const intent=asksForDetails?"clarification":rawIntent;
-   const isDraft=intent==="post_draft"&&!asksForDetails&&!/[?？]\\s*$/.test(replyText);
+   const isDraft=intent==="post_draft"&&!asksForDetails&&!/[?？]\s*$/.test(replyText);
    if(intent==="image"||intent==="campaign_pack"){
     let options=Array.isArray(result.image_options)&&result.image_options.length===3&&result.image_options.every(x=>x&&x.prompt&&x.style&&x.hook_text)?result.image_options:null;
     if(!options){
