@@ -255,7 +255,7 @@ export async function onRequest({request,env}){
    try{transcription=await transcribe(env,db,day,audio)}catch(e){return json({error:e.message},503)}
    body.messages=JSON.parse(String(form.get("messages")||"[]"));body.page_context=JSON.parse(String(form.get("page_context")||"{}"));body.memory_enabled=String(form.get("memory_enabled")||"false")==="true";body.file_context=String(form.get("file_context")||"");
    if(!Array.isArray(body.messages))body.messages=[];body.messages.push({role:"user",content:transcription});
-  }else{const rawBody=await request.text();if(rawBody.length>65000)return json({error:"Request is too large. Reduce the attached document text and try again."},413);try{body=JSON.parse(rawBody)}catch{return json({error:"Invalid request."},400)}}
+  }else{const declaredLength=Number(request.headers.get("Content-Length")||0);if(declaredLength>260000)return json({error:"Request is too large. Reduce the attached document text and try again."},413);const rawBody=await request.text();if(rawBody.length>260000)return json({error:"Request is too large. Reduce the attached document text and try again."},413);try{body=JSON.parse(rawBody)}catch{return json({error:"Invalid request."},400)}}
   if(body.action==="clear_memory"){await db.prepare("DELETE FROM ai_assistant_conversation_memory WHERE user_id=?").bind(who.id).run();return json({ok:true,memory_cleared:true});}
   if(typeof body.file_context!=="undefined"&&typeof body.file_context!=="string")return json({error:"Invalid file text."},400);
   const fileContextText=String(body.file_context||"");if(fileContextText.length>40000)return json({error:"Extracted file text exceeds the 40,000 character limit. Please attach fewer or shorter files."},413);
