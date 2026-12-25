@@ -7,8 +7,10 @@ class Statement{constructor(db,sql,args=[]){this.db=db;this.sql=sql;this.args=ar
 class D1{constructor(){this.sqlite=new DatabaseSync(":memory:");this.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT,status TEXT);INSERT INTO users VALUES ('user-1','USER','ACTIVE')")}prepare(sql){return new Statement(this.sqlite,sql)}}
 const db=new D1(),project="gemini-test",user={id:"user-1",email:"creator@example.test"};
 const payload=Buffer.from(JSON.stringify({aud:project,iss:"https://securetoken.google.com/"+project,sub:user.id})).toString("base64url"),token="h."+payload+".s";
-const originalFetch=globalThis.fetch;let providerMode="success",workerMode="success",providerCalls=0,workerCalls=0,lastWorkerRequest=null,lastGeminiRequest=null,lastImageRequest=null;
+const originalFetch=globalThis.fetch;let providerMode="success",workerMode="success",providerCalls=0,workerCalls=0,lastWorkerRequest=null,lastGeminiRequest=null,lastImageRequest=null,webSearchCalls=0,webPageCalls=0;
 globalThis.fetch=async(url,options={})=>{
+ if(String(url).includes("html.duckduckgo.com/html/")){webSearchCalls++;return new Response('<div class="result"><a class="result__a" href="https://example.com/research">Example Research Source</a><a class="result__snippet">A factual source snippet for testing web search.</a></div>',{status:200,headers:{"Content-Type":"text/html"}})}
+ if(String(url)==="https://example.com/research"){webPageCalls++;return new Response("<html><body><main><h1>Research finding</h1><p>Deep research source content says the verified example value is 42.</p></main></body></html>",{status:200,headers:{"Content-Type":"text/html"}})}
  if(String(url).includes("identitytoolkit.googleapis.com"))return new Response(JSON.stringify({users:[{localId:user.id,email:user.email,emailVerified:true}]}),{status:200});
  if(String(url).includes("generativelanguage.googleapis.com")){
   providerCalls++;lastGeminiRequest={url:String(url),headers:options.headers||{},body:JSON.parse(options.body||"{}")};
@@ -71,6 +73,15 @@ try{
  providerMode="post";
  r=await call(baseEnv,{messages:[{role:"user",content:"Write a post about AI tools"}]});
  ok(r.status===200&&r.data.is_draft===true&&r.data.intent==="post_draft"&&Boolean(r.data.reply)&&Boolean(r.data.image_prompt),"clear post requests return a publishable draft card");
+ providerMode="success";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Search the web for renewable energy storage latest research"}]});
+ ok(r.status===200&&webSearchCalls>0,"explicit web search queries invoke the free web search provider");
+ ok(lastGeminiRequest.body.systemInstruction.parts[0].text.includes("https://example.com/research")&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("factual source snippet"),"web search results and source URLs are supplied to the AI for cited answers");
+ r=await call(baseEnv,{messages:[{role:"user",content:"Do deep research on renewable energy storage and compare multiple sources"}]});
+ ok(r.status===200&&webPageCalls>0,"deep research reads result pages rather than relying only on snippets");
+ ok(lastGeminiRequest.body.systemInstruction.parts[0].text.includes("verified example value is 42"),"deep research page text is included as source context");
+ r=await call(baseEnv,{messages:[{role:"user",content:"Calculate 12 * 8"}]});
+ ok(r.status===200&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("12 * 8 = 96"),"calculator tool computes arithmetic without eval or external paid APIs");
  providerMode="success";
  ok(!source.includes("USER_DAILY_REQUEST_CAP")&&!source.includes("GLOBAL_DAILY_REQUEST_CAP")&&!source.includes("DAILY_NEURON_STOP"),"no per-user or global app-level daily cap");
  ok(!source.includes("gen.pollinations.ai")&&!source.includes("POLLINATIONS_API_KEY"),"no credit-based Pollinations endpoint");
