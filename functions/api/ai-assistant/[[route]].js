@@ -262,7 +262,8 @@ export async function onRequest({request,env}){
   await db.prepare("UPDATE ai_assistant_daily_usage SET requests=requests+1,updated_at=CURRENT_TIMESTAMP WHERE day_utc=?").bind(day).run();
   await db.prepare("UPDATE ai_assistant_user_usage SET requests=requests+1 WHERE day_utc=? AND user_id=?").bind(day,who.id).run();
   try{
-   const newsContext=await webSearchContext(messages);\n   const calculatorContext=calculateToolContext(messages.at(-1).content);
+   const newsContext=await webSearchContext(messages);
+   const calculatorContext=calculateToolContext(messages.at(-1).content);
    const recentUsers=messages.filter(m=>m.role==="user").map(m=>m.content);
    const latestRequest=messages.at(-1).content;
    const crimeContext=/crime|crimes|criminal|apradh|अपराध/i.test(recentUsers.slice(-5).join(" "));
