@@ -57,14 +57,14 @@ export function mountAiCreator(api){
  .as-ai-msg.assistant{align-self:flex-start;background:#fff;border:1px solid #d5dde6;color:#26384c;border-bottom-left-radius:5px}
  .as-ai-msg.user{align-self:flex-end;background:linear-gradient(120deg,#40556e,#718096);color:#fff;border-bottom-right-radius:5px}
  #asAiSuggestions{display:flex;gap:7px;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;padding:9px 12px;border-top:1px solid #d7dee7;background:#f8fafc;scrollbar-width:thin}#asAiSuggestions button{flex:0 0 auto}\n #asAiSuggestions button{border:1px solid #c6d0dc;border-radius:999px;padding:8px 11px;font-size:11px;font-weight:750;color:#42546a;background:#fff}
- #asAiForm{display:flex;gap:9px;padding:13px 14px;border-top:1px solid #d7dee7;background:#fff}
- #asAiInput{min-width:0;flex:1;resize:none;min-height:48px;max-height:140px;border:1px solid #c5ced8;border-radius:13px;padding:12px;font-size:13px;color:#26384c;background:#f8fafc}
+ #asAiForm{display:flex;align-items:flex-end;gap:9px;padding:13px 14px;border-top:1px solid #d7dee7;background:#fff}
+ #asAiInput{min-width:0;flex:1;resize:none;box-sizing:border-box;line-height:1.45;min-height:48px;max-height:140px;border:1px solid #c5ced8;border-radius:13px;padding:12px;font-size:13px;color:#26384c;background:#f8fafc}
  #asAiSend{border:0;border-radius:12px;padding:0 18px;background:linear-gradient(120deg,#26384c,#718096);color:#fff;font-weight:850}\n #asAiMic{border:1px solid #c5ced8;border-radius:12px;min-width:46px;background:#f1f5f9;color:#334155;font-size:19px;cursor:pointer}\n #asAiMic.as-recording{background:#fee2e2;border-color:#ef4444;color:#b91c1c}\n .as-ai-meta{display:inline-flex;gap:6px;align-items:center;margin-bottom:7px;font-size:10px;font-weight:850;color:#526276}\n .as-ai-badge{padding:3px 7px;border-radius:999px;background:#e8eef5;border:1px solid #d4deea}\n .as-ai-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px;width:min(100%,520px)}\n .as-ai-option{min-width:0;padding:7px;border:1px solid #d5dde6;border-radius:11px;background:#fff;display:flex;flex-direction:column;gap:5px}\n .as-ai-option>strong{font-size:11px;color:#26384c}\n .as-ai-option-style{font-size:9px;line-height:1.3;color:#64748b;min-height:24px}\n .as-ai-image{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:7px;border:1px solid #d7dee7}\n .as-ai-source{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}\n .as-ai-hook-toggle{font-size:9px;display:flex;align-items:center;gap:3px;color:#475569}\n .as-ai-option .as-ai-download,.as-ai-option .as-ai-use{display:block;margin:2px 0 0;padding:7px 4px;text-align:center;font-size:9px;white-space:normal}\n @media(max-width:430px){.as-ai-options{grid-template-columns:1fr}.as-ai-option .as-ai-image{max-height:190px}}\n .as-ai-download{display:inline-block;margin-top:8px;padding:7px 10px;border-radius:8px;background:#334155;color:white;text-decoration:none;font-size:11px;font-weight:800}\n .as-ai-use{display:inline-block;margin:8px 0 0 7px;padding:7px 10px;border:1px solid #b8c5d4;border-radius:8px;background:#fff;color:#334155;font-size:11px;font-weight:800;cursor:pointer}
 
  .as-ai-content-card{width:min(100%,540px);margin-top:12px;padding:12px;border:1px solid #d7e1e9;border-radius:16px;background:#fff;box-shadow:0 8px 24px #24364b10;white-space:normal}
  .as-ai-pack-top,.as-ai-actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:8px 0}
- .as-ai-platform-switches{display:flex;flex-wrap:wrap;gap:6px;overflow-x:visible;padding:5px 0 10px;min-width:0}
- .as-ai-platform-switches button{flex:0 0 auto;border:1px solid #d5dde6;border-radius:999px;padding:6px 9px;background:#f8fafc;color:#475569;font-size:10px;font-weight:800}
+ .as-ai-platform-switches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:5px 0 10px;min-width:0;width:100%;box-sizing:border-box}
+ .as-ai-platform-switches button{min-width:0;white-space:normal;overflow-wrap:anywhere;cursor:pointer;border:1px solid #d5dde6;border-radius:999px;padding:6px 9px;background:#f8fafc;color:#475569;font-size:10px;font-weight:800}
  .as-ai-platform-switches button.active{background:#e5f3eb;border-color:#83b99b;color:#14532d}
  .as-ai-visual-wrap{width:100%;aspect-ratio:1;overflow:hidden;border-radius:12px;background:#e8efe9;border:1px solid #d7e1e9}
  .as-ai-visual-preview,.as-ai-fallback-canvas{display:block;width:100%;height:100%;object-fit:cover}
@@ -184,28 +184,8 @@ export function mountAiCreator(api){
 
  async function sendMessage(text,voiceBlob=null){
   const content=String(text||"").trim();if((!content&&!voiceBlob)||busy)return;
-  busy=true;send.disabled=true;input.disabled=true;panel.querySelector("#asAiMic").disabled=true;if(content){add("user",content);history.push({role:"user",content})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
+  busy=true;send.disabled=true;panel.querySelector("#asAiMic").disabled=true;if(content){add("user",content);history.push({role:"user",content})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{
-    if(!voiceBlob&&contentIntent(content)){
-     try{
-      const ai=await api("/api/ai-assistant/chat",{method:"POST",body:JSON.stringify({messages:history.slice(-10),page_context:pageContext()})});
-      const reply=String(ai.reply||"").trim();
-      if(!reply)throw Error("The AI provider returned an empty response.");
-      if(isProviderFailure(reply))throw Error(reply);
-      const pack=parseAiReply(reply,buildPack(content,pageContext()));
-      pack.image_prompt=String(ai.image_prompt||"").trim();
-      pack.source="AI";
-      pending.remove();
-      if(ai.is_draft===true){add("assistant","Your AI-generated draft is ready. Switch platforms above to adapt the copy.",{engine:ai.engine||"AI",pack,images:ai.images||[],imageError:ai.image_error||""});}else{add("assistant",reply,{engine:ai.engine||"AI",images:ai.intent==="clarification"?[]:ai.images||[],imageError:ai.intent==="clarification"?"":ai.image_error||""});}
-      history.push({role:"assistant",content:reply});
-     }catch(error){
-      pending.remove();
-      const detail=String(error?.message||"AI provider unavailable").slice(0,260);
-      const retry="Live AI generation is currently unavailable. No Smart Draft or placeholder copy was created. Please retry shortly."+(detail?"\n\nReason: "+detail:"");
-      add("assistant",retry,{engine:"AI unavailable"});
-     }
-     return;
-    }
     let payload;
     if(voiceBlob){payload=new FormData();payload.append("audio",voiceBlob,"voice.webm");payload.append("messages",JSON.stringify(history.slice(-10)));payload.append("page_context",JSON.stringify(pageContext()))}
     else payload=JSON.stringify({messages:history.slice(-10),page_context:pageContext()});
@@ -214,7 +194,7 @@ export function mountAiCreator(api){
     if(!reply)throw Error("AI returned an empty response.");
     if(isProviderFailure(reply))throw Error(reply);
     if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error})}
-    else{pending.remove();add("assistant",reply,{engine:result.engine||"AI",imageEngine:result.image_engine,images:result.images||[],imagePrompt:result.image_prompt,imageError:result.image_error})}
+    else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:""});}}
     history.push({role:"assistant",content:reply});
    }catch(error){
     const raw=String(error?.message||"AI provider unavailable");
@@ -223,10 +203,10 @@ export function mountAiCreator(api){
     const retry="Live AI is currently unavailable. No generic or fabricated answer was substituted. Please retry shortly."+(detail?"\n\nReason: "+detail:"");
     add("assistant",retry,{engine:"AI unavailable"});
    }
-  finally{busy=false;send.disabled=false;input.disabled=false;panel.querySelector("#asAiMic").disabled=false;input.focus();messages.scrollTop=messages.scrollHeight;}
+  finally{busy=false;send.disabled=false;panel.querySelector("#asAiMic").disabled=false;messages.scrollTop=messages.scrollHeight;}
  }
  panel.querySelector("#asAiMic").addEventListener("click",async()=>{const mic=panel.querySelector("#asAiMic");if(busy)return;if(mediaRecorder&&mediaRecorder.state==="recording"){mediaRecorder.stop();mic.textContent="🎙";mic.classList.remove("as-recording");mic.title="Record voice message";return}if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==="undefined"){add("assistant","Voice recording is not supported in this browser. Please use text chat.");return}try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});audioChunks=[];mediaRecorder=new MediaRecorder(stream);mediaRecorder.ondataavailable=e=>{if(e.data.size)audioChunks.push(e.data)};mediaRecorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());const blob=new Blob(audioChunks,{type:mediaRecorder.mimeType||"audio/webm"});sendMessage("",blob)};mediaRecorder.start();mic.textContent="■";mic.classList.add("as-recording");mic.title="Stop recording and send";add("assistant","Recording… Tap the red stop button when you’re finished.");}catch(e){add("assistant","Microphone permission was not granted. Allow microphone access in your browser and try again.");}});
- form.addEventListener("submit",e=>{e.preventDefault();const value=input.value;input.value="";sendMessage(value)});
- input.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();form.requestSubmit()}});
+ form.addEventListener("submit",e=>{e.preventDefault();const value=input.value;input.value="";input.style.height="";sendMessage(value)});
+ input.addEventListener("input",()=>{input.style.height="auto";input.style.height=Math.min(input.scrollHeight,140)+"px"});input.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}});
  welcome();
 }
