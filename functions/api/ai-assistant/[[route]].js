@@ -199,13 +199,17 @@ export async function onRequest({request,env}){
 
    let images=null,imageEngine=null,imageError=null;
    const latest=messages.at(-1).content;
-   const intent=result.intent||"text";
+   const rawIntent=result.intent||"text";
+   const replyText=String(result.reply||"").trim();
+   const asksForDetails=/[?？]\s*$/.test(replyText)&&/(?:which|what|tell me|could you|can you|kis|kya|kaun|bata|topic|niche|किस|क्या|बताइ)/i.test(replyText);
+   const intent=asksForDetails?"clarification":rawIntent;
+   const isDraft=intent==="post_draft"&&!asksForDetails;
    if(intent==="image"||intent==="campaign_pack"){
     const options=Array.isArray(result.image_options)&&result.image_options.length===3?result.image_options:null;
     if(!options){imageError="AI did not return three verified, subject-specific thumbnail concepts. Please retry; no generic concepts were substituted.";}
     else{try{const generated=await generateFreeImages(env,db,day,options);images=generated.images;imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";if(generated.errors.length)imageError="Some image options could not be generated: "+generated.errors.join(" | ");}catch(error){imageError=error.message;}}
    }
-   const cleanReply=intent==="post_draft"?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);return json({reply:cleanReply,engine:result.engine,intent,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
+   const cleanReply=intent==="post_draft"?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);return json({reply:cleanReply,engine:result.engine,intent,is_draft:isDraft,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
   }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
  }catch(e){return json({error:"AI Creator service error. Please try again later."},500)}
 }
