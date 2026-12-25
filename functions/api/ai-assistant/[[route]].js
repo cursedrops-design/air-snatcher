@@ -361,7 +361,8 @@ export async function onRequest({request,env}){
    const searchRequested=wantsWebSearch(latestRequest);
    const searchSources=extractWebSearchSources(newsContext);
    if(searchRequested&&newsContext.includes("WEB SEARCH STATUS:")){
-    return json({reply:"Live web search is temporarily unavailable. The free search providers did not return usable results, so I won't invent current facts or sources.",engine:"Live Web Search (free providers)",intent:"web_search",is_draft:false,usage:{reset_at:reset}});
+    const reply=wantsDatedNews(latestRequest)?"Live search returned no recent, dated news articles this week. I can't verify a current headline right now, so I won't invent one. Please try again shortly.":"Live web search is temporarily unavailable. The free search providers did not return usable results, so I won't invent current facts or sources.";
+    return json({reply,engine:"Live Web Search (free providers)",intent:"web_search",is_draft:false,usage:{reset_at:reset}});
    }
    if(searchRequested&&wantsDatedNews(latestRequest)){
     const reply=formatDatedNewsReply(searchSources);
