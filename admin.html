@@ -140,8 +140,21 @@ body{margin:0!important}
  .owner-content{width:100%!important}
 }
 </style>
+<style id="staff-workspace-visuals">
+body.staff-workspace{background:linear-gradient(135deg,#fffaf0,#f5ead1 55%,#f8f5ed)!important;color:#302414}
+body.staff-workspace .owner-sidebar{background:linear-gradient(180deg,#17130d,#302416 58%,#120f0a)!important;border-right:1px solid #c8a45b!important;box-shadow:8px 0 28px #4c351321!important}
+body.staff-workspace .owner-brand,body.staff-workspace .owner-brand span{color:#fff4d9!important}
+body.staff-workspace .owner-brand small,body.staff-workspace .owner-nav-label{color:#d9bd80!important}
+body.staff-workspace .owner-nav{color:#f2e8d3!important;border:1px solid transparent}
+body.staff-workspace .owner-nav:hover,body.staff-workspace .owner-nav:focus,body.staff-workspace .owner-nav[aria-current="location"]{background:linear-gradient(110deg,#f7e6b8,#fff8e8)!important;color:#6b4a12!important;border-color:#c8a45b!important}
+body.staff-workspace .owner-content{background:transparent!important}
+body.staff-workspace .owner-content h1,body.staff-workspace .owner-content h2{color:#493517!important}
+body.staff-workspace .panel{border-color:#d8bd7b!important;box-shadow:0 12px 32px #4c351312,inset 0 1px #fff!important}
+body.staff-workspace .primary{background:linear-gradient(115deg,#8b641d,#c49a45 55%,#f0d99c)!important;color:#211809!important}
+@media(max-width:760px){body.staff-workspace .owner-sidebar{background:linear-gradient(110deg,#302416,#120f0a)!important}}
+</style>
 </head>
-<body><div class="owner-shell"><aside class="owner-sidebar"><a class="owner-brand" href="/"><img src="/as-logo.webp" alt="Air Snatcher"><span>AIR <span style="color:#047857">SNATCHER</span><small>STAFF WORKSPACE</small></span></a><div class="owner-nav-label">CONTROL CENTRE</div><nav class="owner-nav-wrap"><a class="owner-nav" href="#teamSection">Team & permissions</a><a class="owner-nav" href="#usageSection">Usage controls</a><a class="owner-nav" href="#planSection">Plans</a><a class="owner-nav" href="#auditSection">Audit log</a><a class="owner-nav" href="#userSection">Users</a></nav></aside><main class="owner-content">
+<body class="staff-workspace"><div class="owner-shell"><aside class="owner-sidebar"><a class="owner-brand" href="/"><img src="/as-logo.webp" alt="Air Snatcher"><span>AIR <span style="color:#047857">SNATCHER</span><small>STAFF WORKSPACE</small></span></a><div class="owner-nav-label">CONTROL CENTRE</div><nav class="owner-nav-wrap"><a class="owner-nav" href="#teamSection">Team & permissions</a><a class="owner-nav" href="#usageSection">Usage controls</a><a class="owner-nav" href="#planSection">Plans</a><a class="owner-nav" href="#auditSection">Audit log</a><a class="owner-nav" href="#userSection">Users</a></nav></aside><main class="owner-content">
 <header class="flex flex-wrap items-center justify-between gap-3 mb-7"><div><div class="text-xs uppercase tracking-widest muted font-bold">AIR SNATCHER · CONTROL CENTRE</div><h1 class="text-3xl font-black mt-1">Staff Workspace</h1><p class="text-sm muted mt-1">Permission-based team access</p></div><div class="flex flex-wrap items-center gap-2"><a href="/" class="border border-stone-300 bg-white rounded-lg px-3 py-2 text-sm font-semibold">← Back to website</a><button id="signOut" class="border border-stone-300 bg-white hidden">Sign out</button></div></header>
 <div id="notice" class="panel p-4 mb-5 text-sm">Loading secure sign-in…</div>
 <section id="loginPanel" class="panel p-5 max-w-lg hidden"><h2 class="text-xl font-bold mb-3">Secure team sign in</h2><p class="text-sm muted mb-3">Sign in with your assigned Air Snatcher account. Your role controls which tools you can access.</p><form id="loginForm" class="space-y-3"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button class="primary w-full">Sign in</button></form><button id="staffForgotPassword" type="button" class="mt-3 text-sm font-semibold text-emerald-800 underline">Forgot password?</button><p id="staffResetNotice" class="text-sm muted mt-2" role="status" aria-live="polite"></p></section>
@@ -270,4 +283,14 @@ function setOwnerRewardTab(tab){ownerRewardTab=tab;["tasks","reviews","settings"
 document.querySelectorAll("[data-owner-reward-tab]").forEach(b=>b.onclick=()=>setOwnerRewardTab(b.dataset.ownerRewardTab));$("ownerRewardRefresh").onclick=()=>loadOwnerRewards().catch(e=>ownerRewardNote(e.message,true));
 $("ownerRewardTaskForm").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector("button");b.disabled=true;ownerRewardNote("Creating task…");try{const body=Object.fromEntries(new FormData(f));body.reward_coins=Number(body.reward_coins);body.timer_seconds=Number(body.timer_seconds);await api("rewards/owner/tasks",{method:"POST",body:JSON.stringify(body)});f.reset();f.elements.reward_coins.value=5;f.elements.timer_seconds.value=30;ownerRewardNote("Promotion task created.");await loadOwnerRewards()}catch(x){ownerRewardNote(x.message,true)}finally{b.disabled=false}};
 $("ownerRewardSettingsForm").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector("button");b.disabled=true;try{const categories=[...$("ownerRewardCategories").querySelectorAll("[data-owner-cat-active]")].map(x=>({category:x.dataset.ownerCatActive,active:x.checked,default_timer_seconds:Number($("ownerRewardCategories").querySelector('[data-owner-cat-timer="'+x.dataset.ownerCatActive+'"]').value)}));const body={signup_bonus:Number(f.elements.signup_bonus.value),default_timer_seconds:Number(f.elements.default_timer_seconds.value),coin_rate:Number(f.elements.coin_rate.value),categories};await api("rewards/owner/settings",{method:"PUT",body:JSON.stringify(body)});$("ownerRewardSettingsNotice").textContent="Shared reward settings saved."}catch(x){$("ownerRewardSettingsNotice").textContent=x.message}finally{b.disabled=false}};
-</script></body></html>
+</script><script>
+(function(){
+ const sync=()=>{document.querySelectorAll(".owner-nav-wrap .owner-nav").forEach(a=>{
+  const active=!!location.hash&&a.getAttribute("href")===location.hash;
+  if(active)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current");
+ })};
+ window.addEventListener("hashchange",sync);
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",sync,{once:true});else sync();
+})();
+</script>
+</body></html>
