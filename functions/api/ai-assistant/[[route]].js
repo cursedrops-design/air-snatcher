@@ -205,8 +205,17 @@ export async function onRequest({request,env}){
    const intent=asksForDetails?"clarification":rawIntent;
    const isDraft=intent==="post_draft"&&!asksForDetails;
    if(intent==="image"||intent==="campaign_pack"){
-    const options=Array.isArray(result.image_options)&&result.image_options.length===3?result.image_options:null;
-    if(!options){imageError="AI did not return three verified, subject-specific thumbnail concepts. Please retry; no generic concepts were substituted.";}
+    let options=Array.isArray(result.image_options)&&result.image_options.length===3&&result.image_options.every(x=>x&&x.prompt&&x.style&&x.hook_text)?result.image_options:null;
+    if(!options){
+     try{
+      const retry=await assistantReply(env,db,day,system+"\nThe previous response lacked complete image_options. Return exactly three distinct concepts for the subject specified in the conversation, each with title, style, prompt and hook_text. If the subject is missing, return clarification instead. Do not invent a subject.",messages,mode);
+      if(retry.intent==="clarification"){
+       return json({reply:retry.reply,engine:retry.engine,intent:"clarification",is_draft:false,usage:{reset_at:reset}});
+      }
+      if(Array.isArray(retry.image_options)&&retry.image_options.length===3&&retry.image_options.every(x=>x&&x.prompt&&x.style&&x.hook_text))options=retry.image_options;
+     }catch(error){imageError=String(error.message||"Thumbnail concept retry failed.").slice(0,300);}
+    }
+    if(!options){imageError=imageError||"AI did not return three complete subject-specific thumbnail concepts after retry. Please specify the subject and try again.";}
     else{try{const generated=await generateFreeImages(env,db,day,options);images=generated.images;imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";if(generated.errors.length)imageError="Some image options could not be generated: "+generated.errors.join(" | ");}catch(error){imageError=error.message;}}
    }
    const cleanReply=intent==="post_draft"?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);return json({reply:cleanReply,engine:result.engine,intent,is_draft:isDraft,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
