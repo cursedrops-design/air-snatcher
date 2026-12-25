@@ -64,7 +64,7 @@ async function withTimeout(promise,ms,label){let timer;try{return await Promise.
 async function gemini(env,system,messages,maxTokens=700){
  if(!env.GEMINI_API_KEY)throw Error("Gemini API key is missing. Add GEMINI_API_KEY in Cloudflare Pages Settings and trigger a fresh deployment.");
  if(env.GEMINI_FREE_TIER_CONFIRMED!=="true")throw Error("Gemini free-tier protection is not confirmed. Set GEMINI_FREE_TIER_CONFIRMED=true only after verifying the free tier.");
- const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.65,maxOutputTokens:maxTokens,topP:.9}}),signal:AbortSignal.timeout(5000)});
+ const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.65,maxOutputTokens:maxTokens,topP:.9}}),signal:AbortSignal.timeout(1500)});
  const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(Error(data?.error?.message||"Gemini unavailable"),{status:response.status});
  const answer=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw Error("Gemini returned an empty response");return {answer,neurons:Number(data?.usageMetadata?.totalTokenCount||0)};
 }
@@ -77,7 +77,7 @@ async function geminiClassify(env,system,messages){
  const models=[GEMINI_MODEL];
  for(const model of models){
   try{
-   response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:4096,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(5000)});
+   response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:4096,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(1500)});
    data=await response.json().catch(()=>({}));
    if(!response.ok){lastError=Object.assign(Error(data?.error?.message||"Gemini classifier unavailable"),{status:response.status,model});if([429,500,502,503,504].includes(response.status))continue;throw lastError;}
    const raw=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();let parsed;try{parsed=JSON.parse(raw)}catch{lastError=Error("Gemini returned invalid structured thumbnail output.");continue;}
@@ -138,7 +138,7 @@ async function readSearchResult(url){
  try{
   let response;
   for(let hop=0;hop<4;hop++){
-   response=await fetch(target.href,{headers:{"Accept":"text/html,text/plain;q=0.9","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},redirect:"manual",signal:AbortSignal.timeout(3500)});
+   response=await fetch(target.href,{headers:{"Accept":"text/html,text/plain;q=0.9","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},redirect:"manual",signal:AbortSignal.timeout(1500)});
    if(response.status>=300&&response.status<400){const location=response.headers.get("Location");if(!location)return "";target=safePublicUrl(new URL(location,target).href);if(!target)return "";continue;}
    break;
   }
@@ -162,7 +162,7 @@ function buildWebSearchQuery(latest){
 async function googleNewsRssSearch(query){
  const rssQuery=query+" when:7d";
  const rssUrl="https://news.google.com/rss/search?q="+encodeURIComponent(rssQuery)+"&hl=en-US&gl=US&ceid=US:en";
- const rss=await fetch(rssUrl,{headers:{"Accept":"application/rss+xml,application/xml,text/xml","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},signal:AbortSignal.timeout(6500)});
+ const rss=await fetch(rssUrl,{headers:{"Accept":"application/rss+xml,application/xml,text/xml","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},signal:AbortSignal.timeout(2500)});
  if(!rss.ok)throw Error("Google News RSS HTTP "+rss.status);
  const xml=(await rss.text()).slice(0,220000),items=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)],results=[],cutoff=Date.now()-7*86400000;
  for(const match of items){
@@ -226,7 +226,7 @@ async function assistantReply(env,db,day,system,messages,mode){
  }catch(error){geminiError=error;console.warn("AI Gemini failed",JSON.stringify({status:error?.status||null,kind:!env.GEMINI_API_KEY?"missing_key":env.GEMINI_FREE_TIER_CONFIRMED!=="true"?"free_tier_not_confirmed":error?.name==="TimeoutError"?"timeout":"provider_error"}));}
  if(freeWorkersEnabled(env)){
   try{
-   const result=await withTimeout(workersClassify(env,db,day,system,messages),10000,"Workers AI response timed out.");
+   const result=await withTimeout(workersClassify(env,db,day,system,messages),5500,"Workers AI response timed out.");
    return {...result,reply:result.reply_text,engine:"Cloudflare Workers AI · GLM-4.7 Flash"};
   }catch(error){
    console.warn("AI Workers fallback failed",JSON.stringify({status:error?.status||error?.statusCode||null,code:safeString(error?.code||"",80),name:safeString(error?.name||"",80),message:safeString(error?.message||"Workers AI request failed",240),kind:error?.code==="PROVIDER_TIMEOUT"?"timeout":"provider_error"}));
