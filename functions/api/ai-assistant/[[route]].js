@@ -187,7 +187,7 @@ async function webSearchContext(messages){
    const a=block[1].match(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);if(!a)continue;
    let href=a[1];try{const parsed=new URL(href,"https://duckduckgo.com");if(parsed.searchParams.has("uddg"))href=decodeURIComponent(parsed.searchParams.get("uddg"));}catch{}
    const u=safePublicUrl(href);if(!u||u.hostname.endsWith("duckduckgo.com"))continue;
-   const snippet=block[1].match(/<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>|<div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\\/div>/i);
+   const snippet=block[1].match(/<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>|<div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
    found.push({title:decodeHtml(a[2]).slice(0,220),url:u.href,snippet:decodeHtml(snippet?.[1]||snippet?.[2]||"").slice(0,450)});
    if(found.length>=8)break;
   }
