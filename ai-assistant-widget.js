@@ -63,7 +63,7 @@ export function mountAiCreator(api){
 
  .as-ai-content-card{width:min(100%,540px);margin-top:12px;padding:12px;border:1px solid #d7e1e9;border-radius:16px;background:#fff;box-shadow:0 8px 24px #24364b10;white-space:normal}
  .as-ai-pack-top,.as-ai-actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:8px 0}
- .as-ai-platform-switches{display:flex;flex-wrap:wrap;gap:6px;padding:5px 0 10px;min-width:0}
+ .as-ai-platform-switches{display:flex;flex-wrap:wrap;gap:6px;overflow-x:visible;padding:5px 0 10px;min-width:0}
  .as-ai-platform-switches button{flex:0 0 auto;border:1px solid #d5dde6;border-radius:999px;padding:6px 9px;background:#f8fafc;color:#475569;font-size:10px;font-weight:800}
  .as-ai-platform-switches button.active{background:#e5f3eb;border-color:#83b99b;color:#14532d}
  .as-ai-visual-wrap{width:100%;aspect-ratio:1;overflow:hidden;border-radius:12px;background:#e8efe9;border:1px solid #d7e1e9}
@@ -194,7 +194,7 @@ export function mountAiCreator(api){
       pack.image_prompt=String(ai.image_prompt||"").trim();
       pack.source="AI";
       pending.remove();
-      if(ai.intent==="post_draft"){add("assistant","Your AI-generated draft is ready. Switch platforms above to adapt the copy.",{engine:ai.engine||"AI",pack,images:ai.images||[],imageError:ai.image_error||""});}else{add("assistant",reply,{engine:ai.engine||"AI",images:ai.images||[],imageError:ai.image_error||""});}
+      if(ai.is_draft===true){add("assistant","Your AI-generated draft is ready. Switch platforms above to adapt the copy.",{engine:ai.engine||"AI",pack,images:ai.images||[],imageError:ai.image_error||""});}else{add("assistant",reply,{engine:ai.engine||"AI",images:ai.intent==="clarification"?[]:ai.images||[],imageError:ai.intent==="clarification"?"":ai.image_error||""});}
       history.push({role:"assistant",content:reply});
      }catch(error){
       pending.remove();
@@ -211,7 +211,7 @@ export function mountAiCreator(api){
     const reply=String(result.reply||"").trim();
     if(!reply)throw Error("AI returned an empty response.");
     if(isProviderFailure(reply))throw Error(reply);
-    if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.image_engine,images:result.images||[],imagePrompt:result.image_prompt,imageError:result.image_error})}
+    if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error})}
     else{pending.remove();add("assistant",reply,{engine:result.engine||"AI",imageEngine:result.image_engine,images:result.images||[],imagePrompt:result.image_prompt,imageError:result.image_error})}
     history.push({role:"assistant",content:reply});
    }catch(error){
