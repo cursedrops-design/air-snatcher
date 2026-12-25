@@ -259,7 +259,7 @@ export async function onRequest({request,env}){
   if(body.action==="clear_memory"){await db.prepare("DELETE FROM ai_assistant_conversation_memory WHERE user_id=?").bind(who.id).run();return json({ok:true,memory_cleared:true});}
   if(!Array.isArray(body.messages))return json({error:"Send a chat message to continue."},400);
   let messages=body.messages.filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").map(m=>({role:m.role,content:m.content.trim().slice(0,3500)})).filter(m=>m.content).slice(-9);
-  const memoryEnabled=body.memory_enabled===true;
+  const memoryEnabled=body.memory_enabled===true||body.memory_enabled==="true";
   if(memoryEnabled&&messages.length===1){
    try{const saved=await db.prepare("SELECT messages_json,expires_at FROM ai_assistant_conversation_memory WHERE user_id=?").bind(who.id).first();if(saved&&saved.expires_at>new Date().toISOString()){const prior=JSON.parse(saved.messages_json||"[]");if(Array.isArray(prior)){const valid=prior.filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").slice(-18);if(valid.length&&valid.at(-1).content!==messages[0].content)messages=[...valid,...messages].slice(-19);}}else if(saved)await db.prepare("DELETE FROM ai_assistant_conversation_memory WHERE user_id=?").bind(who.id).run();}catch(error){console.warn("AI conversation memory read failed",safeString(error?.message,120));}
   }
