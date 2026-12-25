@@ -35,7 +35,7 @@ let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;console.log("PASS "+m)};
 try{
  let r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Gemini AI"),"Gemini is the primary text provider");
- ok(providerCalls===1&&workerCalls===0&&lastGeminiRequest.url.includes("models/gemini-2.5-flash:generateContent"),"Gemini 2.5 Flash is called before Workers AI");
+ ok(providerCalls===1&&workerCalls===0&&lastGeminiRequest.url.includes("models/gemini-3.5-flash-lite:generateContent"),"Gemini 3.5 Flash-Lite is called before Workers AI");
  ok(lastGeminiRequest&&lastGeminiRequest.body.systemInstruction,"Gemini primary request includes structured system instructions");
  ok(source.includes("AbortSignal.timeout(5000)"),"Gemini provider calls have a strict five-second timeout");
  ok(source.includes("@cf/zai-org/glm-4.7-flash")&&!source.includes("@cf/meta/llama-3.1-8b-instruct"),"fallback uses an active Workers AI model, not the deprecated Llama 3.1 model");
