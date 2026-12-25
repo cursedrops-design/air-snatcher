@@ -51,8 +51,9 @@ try{
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI"),"Gemini HTTP errors immediately fall back to Workers AI");
  providerMode="success";
+ const beforeUnconfirmed=providerCalls;
  r=await call({...baseEnv,GEMINI_FREE_TIER_CONFIRMED:"false"});
- ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI")&&providerCalls===1,"unconfirmed Gemini free tier is skipped in favor of Workers AI");
+ ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI")&&providerCalls===beforeUnconfirmed,"unconfirmed Gemini free tier is skipped in favor of Workers AI");
  providerMode="quota";
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI"),"Workers AI fallback handles Gemini quota errors");
