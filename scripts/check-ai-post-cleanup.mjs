@@ -23,7 +23,7 @@ for(const [name,clean] of [["backend",backendSanitize(dirty)],["frontend",frontS
 }
 assert.match(backend,/STRICT PUBLISHABLE POST MODE/,"Backend must apply strict publish-only prompt rules");
 assert.ok(backend.includes("image_prompt:result.image_prompt"),"Backend must keep image prompt in a separate response field");
-assert.ok(backend.includes("const cleanReply=isPublishPost?sanitizePublishablePost"),"Backend must sanitize outgoing post responses");
+assert.ok(backend.includes('const cleanReply=intent==="post_draft"?sanitizePublishablePost'),"Backend must sanitize outgoing post responses");
 assert.ok(widget.includes("navigator.clipboard?.writeText(postText(adaptPack(base,active)))"),"Copy Text must use the clean final post formatter");
 assert.ok(widget.includes("post=postText(p)"),"Use Post must insert the clean final post formatter");
 assert.ok(widget.includes("pack.image_prompt=String(ai.image_prompt"),"Frontend must keep image_prompt separate from caption text");
