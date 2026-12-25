@@ -1,6 +1,6 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const GEMINI_MODEL="gemini-2.5-flash";
-const WORKERS_TEXT_MODEL="@cf/zai-org/glm-4.7-flash";
+const WORKERS_TEXT_MODEL="@cf/meta/llama-3.1-8b-instruct";
 const WORKERS_WHISPER_MODEL="@cf/openai/whisper";
 const WORKERS_IMAGE_MODEL="@cf/black-forest-labs/flux-1-schnell";
 // No AIR SNATCHER per-user or global daily AI request caps. Provider quotas are handled by routing/fallback.
@@ -73,10 +73,10 @@ async function geminiClassify(env,system,messages){
  const rules="Return JSON only. Detect English, Hinglish, Hindi, typos and phonetic spellings. Choose image for image/photo/picture/thumbnail/banner/poster generation; choose campaign_pack for complete campaign packs; otherwise text. Write genuinely topic-specific copy: identify the actual subject, use concrete relevant details, explain why it matters, and avoid generic attention/opportunity/engagement boilerplate, invented facts, filler hooks or reusable templates. Preserve uncertainty when a real-world claim cannot be verified. Classify as clarification when asking the user for missing topic, niche, audience or other essential details; e.g. give me a trending post without a niche. Return the question in reply_text and empty image_prompt and image_options. Use post_draft ONLY when reply_text contains a complete actual publishable social post and a specific subject is known from the conversation. For post_draft provide a concise, concrete image_prompt describing the actual subject and scene in the finished post, not the request or generic social media imagery; if no subject is known ask a clarification instead. For ordinary text and clarification leave image_prompt empty. For image or campaign_pack, ask clarification instead if the subject is missing. Image prompts must be realistic, high-quality editorial or documentary photography that faithfully depicts the actual subject and context, with natural lighting, believable proportions, accurate recognizable details, realistic textures and a restrained natural color palette. Do not force brand colors, emerald green, champagne gold, abstract shapes, surrealism, illustration or unrelated objects unless the user explicitly requests them. For image/campaign_pack return exactly 3 DISTINCT subject-relevant visual concepts; vary camera angle/composition/storytelling only when appropriate to the topic, and do not default to chase scenes or generic thumbnail tropes. Each prompt is detailed English, professional, 16:9 and must include 'no text, no letters, no watermark, no logos'. Never ask the image model to draw text. Each hook_text is uppercase, short 2-4 words. reply_text uses the user's language/script. image_options must contain exactly 3 objects with title, style, prompt, hook_text; text intent uses an empty array."
  const schema={type:"OBJECT",properties:{intent:{type:"STRING",enum:["text","clarification","post_draft","image","campaign_pack"]},reply_text:{type:"STRING"},image_prompt:{type:"STRING"},image_options:{type:"ARRAY",items:{type:"OBJECT",properties:{title:{type:"STRING"},style:{type:"STRING"},prompt:{type:"STRING"},hook_text:{type:"STRING"}},required:["title","style","prompt","hook_text"]}}},required:["intent","reply_text","image_prompt","image_options"]};
  let response,data,lastError;
- const models=[GEMINI_MODEL];
+ const models=[GEMINI_MODEL,"gemini-2.5-flash-lite"];
  for(const model of models){
   try{
-   response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:1800,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(18000)});
+   response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\\n\\n"+rules}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.75,maxOutputTokens:4096,responseMimeType:"application/json",responseSchema:schema}}),signal:AbortSignal.timeout(18000)});
    data=await response.json().catch(()=>({}));
    if(!response.ok){lastError=Object.assign(Error(data?.error?.message||"Gemini classifier unavailable"),{status:response.status,model});if([429,500,502,503,504].includes(response.status))continue;throw lastError;}
    const raw=(data?.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();let parsed;try{parsed=JSON.parse(raw)}catch{lastError=Error("Gemini returned invalid structured thumbnail output.");continue;}
@@ -150,18 +150,19 @@ async function assistantReply(env,db,day,system,messages,mode){
  try{
   const result=await geminiClassify(env,system,messages);
   return {reply:result.reply_text,engine:"Gemini AI (free tier · "+result.model+")",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
- }catch(error){geminiError=error;}
+ }catch(error){geminiError=error;console.warn("AI Gemini failed",JSON.stringify({status:error?.status||null,kind:!env.GEMINI_API_KEY?"missing_key":env.GEMINI_FREE_TIER_CONFIRMED!=="true"?"free_tier_not_confirmed":error?.name==="TimeoutError"?"timeout":"provider_error"}));}
  const pause=await db.prepare("SELECT paused_until FROM ai_assistant_provider_pauses WHERE day_utc=? AND provider='workers'").bind(day).first();
  if(freeWorkersEnabled(env)&&!(pause&&Date.parse(pause.paused_until)>Date.now())){
   try{
-   const result=await withTimeout(workersClassify(env,db,day,system,messages),5000,"Workers AI response timed out.");
-   return {...result,reply:result.reply_text,engine:"Cloudflare Workers AI · GLM Flash"};
+   const result=await withTimeout(workersClassify(env,db,day,system,messages),15000,"Workers AI response timed out.");
+   return {...result,reply:result.reply_text,engine:"Cloudflare Workers AI · Llama 3.1 8B"};
   }catch(error){
+   console.warn("AI Workers fallback failed",JSON.stringify({status:error?.status||null,kind:error?.code==="PROVIDER_TIMEOUT"?"timeout":"provider_error"}));
    if(error?.status===429){
     await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,resetUTC(),"Provider rate limit").run();
    }
   }
- }
+ }else{console.warn("AI Workers fallback unavailable",JSON.stringify({binding:!!env.AI,freeConfirmed:env.WORKERS_AI_FREE_PLAN_CONFIRMED==="true",paused:!!(pause&&Date.parse(pause.paused_until)>Date.now())}));}
  throw Object.assign(Error(geminiError?.status===429?"The AI provider is temporarily busy. Please try again shortly.":"The AI assistant is temporarily unavailable. Please try again."),{status:503});
 }
 async function transcribe(env,db,day,audio){
