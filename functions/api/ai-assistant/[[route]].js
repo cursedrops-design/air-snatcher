@@ -138,7 +138,7 @@ async function readSearchResult(url){
  try{
   let response;
   for(let hop=0;hop<4;hop++){
-   response=await fetch(target.href,{headers:{"Accept":"text/html,text/plain;q=0.9","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},redirect:"manual",signal:AbortSignal.timeout(3500)});
+   response=await fetch(target.href,{headers:{"Accept":"text/html,text/plain;q=0.9","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},redirect:"manual",signal:AbortSignal.timeout(1500)});
    if(response.status>=300&&response.status<400){const location=response.headers.get("Location");if(!location)return "";target=safePublicUrl(new URL(location,target).href);if(!target)return "";continue;}
    break;
   }
@@ -162,7 +162,7 @@ function buildWebSearchQuery(latest){
 async function googleNewsRssSearch(query){
  const rssQuery=query+" when:7d";
  const rssUrl="https://news.google.com/rss/search?q="+encodeURIComponent(rssQuery)+"&hl=en-US&gl=US&ceid=US:en";
- const rss=await fetch(rssUrl,{headers:{"Accept":"application/rss+xml,application/xml,text/xml","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},signal:AbortSignal.timeout(6500)});
+ const rss=await fetch(rssUrl,{headers:{"Accept":"application/rss+xml,application/xml,text/xml","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},signal:AbortSignal.timeout(2500)});
  if(!rss.ok)throw Error("Google News RSS HTTP "+rss.status);
  const xml=(await rss.text()).slice(0,220000),items=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)],results=[],cutoff=Date.now()-7*86400000;
  for(const match of items){
@@ -179,7 +179,7 @@ async function webSearchContext(messages){
  const deep=wantsDeepResearch(latest),query=buildWebSearchQuery(latest),results=[];
  try{
   const endpoint="https://html.duckduckgo.com/html/?q="+encodeURIComponent(query);
-  const response=await fetch(endpoint,{headers:{"Accept":"text/html","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},signal:AbortSignal.timeout(4500)});
+  const response=await fetch(endpoint,{headers:{"Accept":"text/html","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},signal:AbortSignal.timeout(1500)});
   if(response.ok){
    const html=(await response.text()).slice(0,220000);
    const blocks=[...html.matchAll(/<div[^>]*class="result[^"]*"[^>]*>([\s\S]*?)(?=<div[^>]*class="result[^"]*"|$)/gi)];
@@ -226,7 +226,7 @@ async function assistantReply(env,db,day,system,messages,mode){
  }catch(error){geminiError=error;console.warn("AI Gemini failed",JSON.stringify({status:error?.status||null,kind:!env.GEMINI_API_KEY?"missing_key":env.GEMINI_FREE_TIER_CONFIRMED!=="true"?"free_tier_not_confirmed":error?.name==="TimeoutError"?"timeout":"provider_error"}));}
  if(freeWorkersEnabled(env)){
   try{
-   const result=await withTimeout(workersClassify(env,db,day,system,messages),10000,"Workers AI response timed out.");
+   const result=await withTimeout(workersClassify(env,db,day,system,messages),5500,"Workers AI response timed out.");
    return {...result,reply:result.reply_text,engine:"Cloudflare Workers AI · GLM-4.7 Flash"};
   }catch(error){
    console.warn("AI Workers fallback failed",JSON.stringify({status:error?.status||error?.statusCode||null,code:safeString(error?.code||"",80),name:safeString(error?.name||"",80),message:safeString(error?.message||"Workers AI request failed",240),kind:error?.code==="PROVIDER_TIMEOUT"?"timeout":"provider_error"}));
