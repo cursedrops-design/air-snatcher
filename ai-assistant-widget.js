@@ -139,7 +139,7 @@ export function mountAiCreator(api){
   if(meta.imageError){const note=document.createElement("div");note.style.marginTop="8px";note.style.color="#9a3412";note.textContent="Image generation: "+meta.imageError;item.appendChild(note)}
   messages.appendChild(item);messages.scrollTop=messages.scrollHeight;return item;
  };
- const open=()=>{const ctx=pageContext(),label=contextLabel(ctx);if(label!==lastContext||!messages.childElementCount)welcome();panel.classList.add("as-open");backdrop.classList.add("as-open");panel.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";input.focus();};
+ const open=()=>{const ctx=pageContext(),label=contextLabel(ctx);if(!messages.childElementCount)welcome();else{lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ")}panel.classList.add("as-open");backdrop.classList.add("as-open");panel.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";input.focus();};
  const close=()=>{panel.classList.remove("as-open");backdrop.classList.remove("as-open");panel.setAttribute("aria-hidden","true");document.body.style.overflow="";trigger.focus();};
  trigger.addEventListener("click",open);panel.querySelector("#asAiClose").addEventListener("click",close);
  const resetChat=()=>{history=[];input.value="";welcome();input.focus()};
