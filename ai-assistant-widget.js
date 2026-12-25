@@ -83,6 +83,7 @@ export function mountAiCreator(api){
  panel.innerHTML=`
  <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">AIR SNATCHER CREATOR NETWORK</div><div style="font-size:19px;font-weight:900;margin-top:3px">AI Creator Assistant</div><div style="font-size:11px;opacity:.8;margin-top:3px">Your workspace guide & creator coach</div></div><div style="display:flex;gap:7px"><button id="asAiNew" type="button" aria-label="New chat" title="New chat">New Chat</button><button id="asAiClear" type="button" aria-label="Clear chat" title="Clear chat">Clear</button><button id="asAiClose" type="button" aria-label="Close AI assistant">✕</button></div></header>
  <div id="asAiContext"><strong id="asAiContextTitle">Context: Workspace</strong></div>
+ <label style="display:flex;align-items:center;gap:8px;padding:8px 16px;font-size:12px;color:#475569;background:#f8fafc;border-bottom:1px solid #e2e8f0"><input id="asAiMemory" type="checkbox" style="accent-color:#334155"> Remember this conversation for 30 days (optional)</label>
  <div id="asAiMessages" role="log" aria-live="polite"></div>
  <div id="asAiSuggestions"><button type="button" data-prompt="Create a social media post and a matching image about: ">Post + Image</button><button type="button" data-prompt="Create a complete campaign brief for: ">Campaign Brief</button><button type="button" data-prompt="Create a scroll-stopping hook, social post and relevant hashtags about: ">Hook &amp; Hashtags</button><button type="button" data-prompt="Create a detailed social media thread or carousel about: ">Thread / Carousel</button><button type="button" data-prompt="Create a complete YouTube SEO pack for a video about: ">YouTube SEO Pack</button></div>
  <form id="asAiForm"><textarea id="asAiInput" rows="1" maxlength="3500" placeholder="Tell me what you want to do here…" aria-label="Message AI Creator"></textarea><button id="asAiMic" type="button" title="Record voice message" aria-label="Record voice message">🎙</button><button id="asAiSend" type="submit">Send</button></form>
@@ -144,7 +145,7 @@ export function mountAiCreator(api){
  trigger.addEventListener("click",open);panel.querySelector("#asAiClose").addEventListener("click",close);
  const resetChat=()=>{history=[];input.value="";welcome();input.focus()};
  panel.querySelector("#asAiNew").addEventListener("click",()=>{if(!busy)resetChat()});
- panel.querySelector("#asAiClear").addEventListener("click",()=>{if(!busy&&window.confirm("Clear this chat?"))resetChat()});
+ panel.querySelector("#asAiClear").addEventListener("click",async()=>{if(busy||!window.confirm("Clear this chat and its saved AI memory?"))return;try{await api("/api/ai-assistant/chat",{method:"POST",body:JSON.stringify({action:"clear_memory"})});resetChat();}catch(error){add("assistant","Could not clear saved memory: "+String(error.message||"Please try again."));}});
  panel.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.prompt;input.focus();input.setSelectionRange(input.value.length,input.value.length)}));
 
  const contentIntent=q=>/post|caption|social|image|visual|hook|hashtag|thread|carousel|campaign brief|youtube seo|latest trends/i.test(String(q||""));
@@ -187,8 +188,8 @@ export function mountAiCreator(api){
   busy=true;send.disabled=true;panel.querySelector("#asAiMic").disabled=true;if(content){add("user",content);history.push({role:"user",content})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{
     let payload;
-    if(voiceBlob){payload=new FormData();payload.append("audio",voiceBlob,"voice.webm");payload.append("messages",JSON.stringify(history.slice(-10)));payload.append("page_context",JSON.stringify(pageContext()))}
-    else payload=JSON.stringify({messages:history.slice(-10),page_context:pageContext()});
+    if(voiceBlob){payload=new FormData();payload.append("audio",voiceBlob,"voice.webm");payload.append("messages",JSON.stringify(history.slice(-10)));payload.append("page_context",JSON.stringify(pageContext()));payload.append("memory_enabled",String(panel.querySelector("#asAiMemory").checked))}
+    else payload=JSON.stringify({messages:history.slice(-10),page_context:pageContext(),memory_enabled:panel.querySelector("#asAiMemory").checked});
     const result=await api("/api/ai-assistant/chat",{method:"POST",body:payload});
     const reply=String(result.reply||"").trim();
     if(!reply)throw Error("AI returned an empty response.");
