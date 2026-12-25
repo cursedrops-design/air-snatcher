@@ -1,3 +1,26 @@
+// Render a safe subset of Markdown using DOM nodes, never model-supplied HTML.
+function renderChatMarkdown(target,source){
+ target.replaceChildren();
+ const lines=String(source||"").split("\n");let code=null,list=null,listType="";
+ const inline=(node,value)=>{
+  const parts=value.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  for(const part of parts){if(part.startsWith("**")&&part.endsWith("**")&&part.length>4){const b=document.createElement("strong");b.textContent=part.slice(2,-2);node.append(b)}
+   else if(part.startsWith("`")&&part.endsWith("`")&&part.length>2){const c=document.createElement("code");c.textContent=part.slice(1,-1);node.append(c)}
+   else node.append(document.createTextNode(part));}
+ };
+ for(const line of lines){
+  if(line.trim().startsWith("```")){
+   list=null;
+   if(code){code=null;continue}
+   const wrap=document.createElement("div"),button=document.createElement("button"),pre=document.createElement("pre");code=document.createElement("code");button.type="button";button.textContent="Copy code";button.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(codeRef.textContent);button.textContent="Copied"}catch{button.textContent="Copy unavailable"}});const codeRef=code;pre.append(code);wrap.append(button,pre);target.append(wrap);continue;
+  }
+  if(code){code.append(document.createTextNode(line+"\n"));continue}
+  const m=line.match(/^\s*(?:([-*])\s+|(\d+)\.\s+)(.*)$/);
+  if(m){const type=m[2]?"ol":"ul";if(!list||listType!==type){list=document.createElement(type);listType=type;target.append(list)}const li=document.createElement("li");inline(li,m[3]);list.append(li);continue}
+  list=null;if(!line.trim())continue;
+  const p=document.createElement("p");p.style.margin="0 0 .55em";inline(p,line.replace(/^#{1,6}\s+/,""));target.append(p);
+ }
+}
 import{getApps}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 
@@ -27,6 +50,7 @@ export async function mountAiCreatorForCurrentUser(){
      if(!current)throw Error("Please sign in again.");
      const idToken=await current.getIdToken();
      const result=await fetch(path,{...options,headers:{...(options.body instanceof FormData?{}:{"Content-Type":"application/json"}),Accept:"application/json",...(options.headers||{}),Authorization:"Bearer "+idToken},cache:"no-store"});
+     if(result.ok&&result.headers.get("Content-Type")?.includes("text/event-stream"))return result;
      const data=await result.json().catch(()=>({error:"Invalid server response."}));
      if(!result.ok)throw Error(data.error||"Request failed.");
      return data;
@@ -46,6 +70,7 @@ export function mountAiCreator(api){
  #asAiBackdrop{position:fixed;inset:0;z-index:10009;background:rgba(15,23,42,.13);backdrop-filter:blur(1px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .25s,visibility .25s}
  #asAiBackdrop.as-open{opacity:1;visibility:visible;pointer-events:auto}
  #asAiPanel{position:fixed;right:0;top:0;bottom:0;z-index:10010;width:min(410px,calc(100vw - 24px));max-width:410px;height:100dvh;display:flex;flex-direction:column;overflow:hidden;border:0;border-left:1px solid #c3ceda;border-radius:22px 0 0 22px;background:linear-gradient(145deg,#fff,#f1f5f9);box-shadow:-18px 0 65px #17283b38;color:#26384c;transform:translateX(105%);transition:transform .28s cubic-bezier(.2,.75,.2,1);visibility:hidden}
+ #asAiPanel.as-full{width:100vw;max-width:100vw;border-radius:0}
  #asAiPanel.as-open{transform:translateX(0);visibility:visible}
  #asAiPanel header{padding:19px 20px;background:linear-gradient(115deg,#24364b,#50647c 58%,#8998a9);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:10px}
  #asAiPanel header button{border:1px solid #ffffff55;border-radius:10px;padding:7px 11px;color:white;background:#ffffff18}
@@ -81,7 +106,7 @@ export function mountAiCreator(api){
  `;document.head.appendChild(style);
  const panel=document.createElement("section");panel.id="asAiPanel";panel.setAttribute("aria-label","AIR SNATCHER AI Creator assistant");panel.setAttribute("aria-hidden","true");
  panel.innerHTML=`
- <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">AIR SNATCHER CREATOR NETWORK</div><div style="font-size:19px;font-weight:900;margin-top:3px">AI Creator Assistant</div><div style="font-size:11px;opacity:.8;margin-top:3px">Your workspace guide & creator coach</div></div><div style="display:flex;gap:7px"><button id="asAiNew" type="button" aria-label="New chat" title="New chat">New Chat</button><button id="asAiClear" type="button" aria-label="Clear chat" title="Clear chat">Clear</button><button id="asAiClose" type="button" aria-label="Close AI assistant">✕</button></div></header>
+ <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">AIR SNATCHER CREATOR NETWORK</div><div style="font-size:19px;font-weight:900;margin-top:3px">AI Creator Assistant</div><div style="font-size:11px;opacity:.8;margin-top:3px">Your workspace guide & creator coach</div></div><div style="display:flex;gap:7px"><button id="asAiFull" type="button" aria-label="Toggle full screen" title="Toggle full screen">⛶</button><button id="asAiNew" type="button" aria-label="New chat" title="New chat">New Chat</button><button id="asAiClear" type="button" aria-label="Clear chat" title="Clear chat">Clear</button><button id="asAiClose" type="button" aria-label="Close AI assistant">✕</button></div></header>
  <div id="asAiContext"><strong id="asAiContextTitle">Context: Workspace</strong></div>
  <div id="asAiMessages" role="log" aria-live="polite"></div>
  <div id="asAiSuggestions"><button type="button" data-prompt="Create a social media post and a matching image about: ">Post + Image</button><button type="button" data-prompt="Create a complete campaign brief for: ">Campaign Brief</button><button type="button" data-prompt="Create a scroll-stopping hook, social post and relevant hashtags about: ">Hook &amp; Hashtags</button><button type="button" data-prompt="Create a detailed social media thread or carousel about: ">Thread / Carousel</button><button type="button" data-prompt="Create a complete YouTube SEO pack for a video about: ">YouTube SEO Pack</button></div>
@@ -111,7 +136,7 @@ export function mountAiCreator(api){
   const add=(role,content,meta={})=>{
   const item=document.createElement("div");item.className="as-ai-msg "+role;
   if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
-  const textNode=document.createElement("div");textNode.textContent=content;item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
+  const textNode=document.createElement("div");if(role==="assistant")renderChatMarkdown(textNode,content);else textNode.textContent=content;item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(Array.isArray(meta.images)&&meta.images.length){const grid=document.createElement("div");grid.className="as-ai-options";
    meta.images.forEach((option,index)=>{const card=document.createElement("article");card.className="as-ai-option";const heading=document.createElement("strong");heading.textContent=option.title||"Option "+(index+1);card.appendChild(heading);const styleLabel=document.createElement("div");styleLabel.className="as-ai-option-style";styleLabel.textContent=option.style||"Thumbnail concept";card.appendChild(styleLabel);
     const img=document.createElement("img");img.className="as-ai-source";img.alt=(option.title||"Thumbnail option")+" source";img.src=option.image;card.appendChild(img);
@@ -139,6 +164,7 @@ export function mountAiCreator(api){
   if(meta.imageError){const note=document.createElement("div");note.style.marginTop="8px";note.style.color="#9a3412";note.textContent="Image generation: "+meta.imageError;item.appendChild(note)}
   messages.appendChild(item);messages.scrollTop=messages.scrollHeight;return item;
  };
+ panel.querySelector("#asAiFull").addEventListener("click",()=>{const full=panel.classList.toggle("as-full");panel.querySelector("#asAiFull").setAttribute("aria-pressed",String(full))});
  const open=()=>{const ctx=pageContext(),label=contextLabel(ctx);if(!messages.childElementCount)welcome();else{lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ")}panel.classList.add("as-open");backdrop.classList.add("as-open");panel.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";input.focus();};
  const close=()=>{panel.classList.remove("as-open");backdrop.classList.remove("as-open");panel.setAttribute("aria-hidden","true");document.body.style.overflow="";trigger.focus();};
  trigger.addEventListener("click",open);panel.querySelector("#asAiClose").addEventListener("click",close);
@@ -187,9 +213,28 @@ export function mountAiCreator(api){
   busy=true;send.disabled=true;panel.querySelector("#asAiMic").disabled=true;if(content){add("user",content);history.push({role:"user",content})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{
     let payload;
-    if(voiceBlob){payload=new FormData();payload.append("audio",voiceBlob,"voice.webm");payload.append("messages",JSON.stringify(history.slice(-10)));payload.append("page_context",JSON.stringify(pageContext()))}
-    else payload=JSON.stringify({messages:history.slice(-10),page_context:pageContext()});
+    if(voiceBlob){payload=new FormData();payload.append("audio",voiceBlob,"voice.webm");payload.append("messages",JSON.stringify(history.slice(-8)));payload.append("page_context",JSON.stringify(pageContext()))}
+    else payload=JSON.stringify({messages:history.slice(-8),page_context:pageContext(),stream:true});
     const result=await api("/api/ai-assistant/chat",{method:"POST",body:payload});
+    if(result instanceof Response){
+     pending.textContent="";let reply="";
+     const reader=result.body.getReader(),decoder=new TextDecoder();let buffer="",finished=false;
+     try{
+      while(true){
+       const {done,value}=await reader.read();if(done)break;
+       buffer+=decoder.decode(value,{stream:true});const frames=buffer.split("\n\n");buffer=frames.pop();
+       for(const frame of frames){
+        const event=frame.match(/^event: (.+)$/m)?.[1],data=frame.match(/^data: (.+)$/m)?.[1];if(!data)continue;
+        const obj=JSON.parse(data);
+        if(event==="delta"){reply+=String(obj.text||"");renderChatMarkdown(pending,reply);messages.scrollTop=messages.scrollHeight;}
+        if(event==="done")finished=true;
+        if(event==="error")throw Error("Response interrupted. Please try again.");
+       }
+      }
+     }finally{reader.releaseLock()}
+     if(!finished||!reply.trim())throw Error("Response interrupted. Please try again.");
+     pending.remove();add("assistant",reply,{engine:"Gemini AI"});history.push({role:"assistant",content:reply});return;
+    }
     const reply=String(result.reply||"").trim();
     if(!reply)throw Error("AI returned an empty response.");
     if(isProviderFailure(reply))throw Error(reply);

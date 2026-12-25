@@ -1,3 +1,22 @@
+
+async function streamChat(env,system,messages){
+ if(!env.GEMINI_API_KEY)return null;
+ let upstream;
+ try{
+  upstream=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+GEMINI_MODEL+":streamGenerateContent?alt=sse",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({systemInstruction:{parts:[{text:system+"\nFor normal chat, answer directly in the user's language. Use concise Markdown and bold key terms. Avoid filler openings. Do not output JSON. Add a relevant follow-up only when useful."}]},contents:messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{temperature:.65,maxOutputTokens:1800}}),signal:AbortSignal.timeout(30000)});
+ }catch{return null}
+ if(!upstream.ok||!upstream.body){await upstream.body?.cancel().catch(()=>{});return null}
+ const enc=new TextEncoder(),dec=new TextDecoder();
+ const stream=new ReadableStream({async start(controller){
+  const reader=upstream.body.getReader();let buffer="",sent=false;
+  const emit=(event,data)=>controller.enqueue(enc.encode("event: "+event+"\ndata: "+JSON.stringify(data)+"\n\n"));
+  const line=value=>{if(!value.startsWith("data:"))return;const raw=value.slice(5).trim();if(!raw||raw==="[DONE]")return;const obj=JSON.parse(raw);const delta=(obj.candidates?.[0]?.content?.parts||[]).filter(p=>!p.thought&&typeof p.text==="string").map(p=>p.text).join("");if(delta){sent=true;emit("delta",{text:delta})}};
+  try{while(true){const {done,value}=await reader.read();if(done)break;buffer+=dec.decode(value,{stream:true});const lines=buffer.split("\n");buffer=lines.pop();for(const l of lines)line(l.trimEnd())}buffer+=dec.decode();if(buffer.trim())line(buffer.trimEnd());if(!sent)throw Error("empty");emit("done",{});}
+  catch{emit("error",{message:"Response interrupted. Please try again."})}
+  finally{reader.releaseLock();controller.close()}
+ },cancel(){upstream.body?.cancel().catch(()=>{})}});
+ return new Response(stream,{headers:{"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+}
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const GEMINI_MODEL="gemini-3.5-flash-lite";
 const WORKERS_TEXT_MODEL="@cf/zai-org/glm-4.7-flash";
@@ -237,6 +256,12 @@ export async function onRequest({request,env}){
    const followAny=/koi sa bhi|koisa bhi|any one|anything|choose one/i.test(latestRequest);
    const requestedPost=recentUsers.some(m=>/post|caption/i.test(m)&&/bana|write|create|make|draft/i.test(m));
    const followInstruction=followAny&&(crimeContext||trendContext)&&requestedPost?"\nThe user already requested a post and delegated topic choice. Select one relevant headline from the feed if available and draft the post; do not ask for a topic. If feed unavailable, do not invent an event; offer a general post explicitly labeled as such.":"";
+   // Stream ordinary chat only; structured drafts, images and voice retain their existing JSON flow.
+   const wantsStream=body.stream===true&&!transcription&&!isPublishPost&&mode!=="social"&&!/\b(post|caption|image|thumbnail|picture|photo|campaign|carousel|thread|hashtag|seo|visual|draft|banao|banado|bana do)\b/i.test(latestRequest)&&!((crimeContext||trendContext)&&listRequested);
+   if(wantsStream){
+    const response=await streamChat(env,system+newsContext+followInstruction+(trendContext?"\\nUse the supplied dated headlines as news topics, not verified popularity rankings.":""),messages);
+    if(response)return response;
+   }
    const result=await assistantReply(env,db,day,system+newsContext+followInstruction+(trendContext?"\nFor worldwide trend requests use the supplied headlines as recent news topics, not measured popularity rankings. Give specific numbered topics with dates and sources. For short numeric selections use the previous assistant list. If no feed, explicitly say unavailable; do not substitute generic categories as live trends.":""),messages,mode);
 
    let images=null,imageEngine=null,imageError=null;
