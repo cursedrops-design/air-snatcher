@@ -194,4 +194,44 @@ notificationStyle.textContent=".as-global-notification-list{display:grid;gap:9px
 document.head.append(notificationStyle);
 const utilitySpacer=document.createElement("div");utilitySpacer.className="as-workspace-utility-spacer";utilitySpacer.setAttribute("aria-hidden","true");main.insertBefore(utilitySpacer,main.firstChild);document.body.appendChild(bar);const syncUtilitySpacer=()=>{utilitySpacer.style.height=Math.ceil(bar.getBoundingClientRect().height+18)+"px"};requestAnimationFrame(syncUtilitySpacer);if(typeof ResizeObserver!=="undefined"){new ResizeObserver(syncUtilitySpacer).observe(bar)}window.addEventListener("resize",syncUtilitySpacer);window.addEventListener("hashchange",updateTitle);window.addEventListener("popstate",updateTitle);if(heading)new MutationObserver(updateTitle).observe(heading,{childList:true,subtree:true,characterData:true});
 document.querySelectorAll('a[href="/dashboard.html"],a[href="/dashboard.html#overview"]').forEach(a=>{if(/back to dashboard|dashboard/i.test(a.textContent||""))a.classList.add("as-hide-redundant")});
+
+/* Workspace palette: emerald owner, silver creator. */
+const paletteStyle=document.createElement("style");
+paletteStyle.textContent=`
+.as-compact-rail.as-owner {
+  --as-accent:#10b981;
+  --as-rail-accent:#10b981;
+  background:linear-gradient(180deg,#052e25 0%,#064e3b 58%,#022c22 100%);
+  border-color:#059669;
+  color:#ecfdf5;
+}
+.as-compact-rail.as-owner .as-rail-button:hover,
+.as-compact-rail.as-owner .as-rail-button.active {
+  background:#065f46;
+  color:#d1fae5;
+}
+.as-compact-rail.as-owner .as-rail-flyout a:hover,
+.as-compact-rail.as-owner .as-rail-flyout a.active {
+  background:#d1fae5;
+  color:#065f46;
+}
+.as-compact-rail.as-user {
+  --as-accent:#aeb8c7;
+  --as-rail-accent:#aeb8c7;
+  background:linear-gradient(180deg,#f8fafc,#e2e8f0 58%,#cbd5e1);
+  border-color:#94a3b8;
+  color:#1e293b;
+}
+.as-compact-rail.as-user .as-rail-button:hover,
+.as-compact-rail.as-user .as-rail-button.active {
+  background:#cbd5e1;
+  color:#0f172a;
+}
+.as-compact-rail.as-user .as-rail-flyout a:hover,
+.as-compact-rail.as-user .as-rail-flyout a.active {
+  background:#e2e8f0;
+  color:#1e293b;
+}
+`;
+document.head.append(paletteStyle);
 })();
