@@ -7,10 +7,10 @@ class Statement{constructor(db,sql,args=[]){this.db=db;this.sql=sql;this.args=ar
 class D1{constructor(){this.sqlite=new DatabaseSync(":memory:");this.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT,status TEXT);INSERT INTO users VALUES ('user-1','USER','ACTIVE')")}prepare(sql){return new Statement(this.sqlite,sql)}}
 const db=new D1(),project="gemini-test",user={id:"user-1",email:"creator@example.test"};
 const payload=Buffer.from(JSON.stringify({aud:project,iss:"https://securetoken.google.com/"+project,sub:user.id})).toString("base64url"),token="h."+payload+".s";
-const originalFetch=globalThis.fetch;let providerMode="success",workerMode="success",providerCalls=0,workerCalls=0,lastWorkerRequest=null,lastGeminiRequest=null,lastImageRequest=null,webSearchCalls=0,webPageCalls=0,duckDuckGoMode="results";
+const originalFetch=globalThis.fetch;let providerMode="success",workerMode="success",providerCalls=0,workerCalls=0,lastWorkerRequest=null,lastGeminiRequest=null,lastImageRequest=null,webSearchCalls=0,webPageCalls=0,duckDuckGoMode="results",rssSearchCalls=0;
 globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("html.duckduckgo.com/html/")){webSearchCalls++;return new Response(duckDuckGoMode==="empty"?"<html><body>No results</body></html>":'<div class="result"><a class="result__a" href="https://example.com/research">Example Research Source</a><a class="result__snippet">A factual source snippet for testing web search.</a></div>',{status:200,headers:{"Content-Type":"text/html"}})}
- if(String(url).includes("news.google.com/rss/search"))return new Response('<rss><channel><item><title>AI research breakthrough announced</title><link>https://news.google.com/rss/articles/ARTICLE-1</link><pubDate>Thu, 24 Dec 2026 12:00:00 GMT</pubDate><source>Example Science</source></item></channel></rss>',{status:200,headers:{"Content-Type":"application/rss+xml"}});
+ if(String(url).includes("news.google.com/rss/search")){rssSearchCalls++;return new Response('<rss><channel><item><title>AI research breakthrough announced</title><link>https://news.google.com/rss/articles/ARTICLE-1</link><pubDate>Thu, 24 Dec 2026 12:00:00 GMT</pubDate><source>Example Science</source></item></channel></rss>',{status:200,headers:{"Content-Type":"application/rss+xml"}})};
  if(String(url)==="https://example.com/research"){webPageCalls++;return new Response("<html><body><main><h1>Research finding</h1><p>Deep research source content says the verified example value is 42.</p></main></body></html>",{status:200,headers:{"Content-Type":"text/html"}})}
  if(String(url).includes("identitytoolkit.googleapis.com"))return new Response(JSON.stringify({users:[{localId:user.id,email:user.email,emailVerified:true}]}),{status:200});
  if(String(url).includes("generativelanguage.googleapis.com")){
@@ -77,6 +77,7 @@ try{
  providerMode="success";
  r=await call(baseEnv,{messages:[{role:"user",content:"Search the web for renewable energy storage latest research"}]});
  ok(r.status===200&&webSearchCalls>0,"explicit web search queries invoke the free web search provider");
+ ok(rssSearchCalls>0,"Google News RSS is queried alongside DuckDuckGo so fallback does not wait for a failed primary source");
  ok(lastGeminiRequest.body.systemInstruction.parts[0].text.includes("https://example.com/research")&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("factual source snippet"),"web search results and source URLs are supplied to the AI for cited answers");
  duckDuckGoMode="empty";
  r=await call(baseEnv,{messages:[{role:"user",content:"Find latest AI research news"}]});
