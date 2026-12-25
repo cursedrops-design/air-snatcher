@@ -26,7 +26,7 @@ globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("gen.pollinations.ai"))throw Error("Paid/credit-based Pollinations endpoint must never be called in strict zero-cost mode.");
  return originalFetch(url,options);
 };
-const baseEnv={AIR_SNATCHER_DB:db,AI:{run:async(model,args)=>{workerCalls++;lastWorkerRequest={model,args};if(model==="@cf/meta/llama-3.1-8b-instruct"){if(workerMode==="quota")throw Object.assign(Error("Workers AI quota exhausted"),{status:429});if(workerMode==="unavailable")throw Error("Workers AI unavailable");return{response:JSON.stringify({intent:"text",reply_text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon.",image_prompt:"",image_options:[]})}}return{image:Buffer.from("mock-image").toString("base64")}}},WORKERS_AI_FREE_PLAN_CONFIRMED:"true",FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"firebase-test",GEMINI_API_KEY:"gemini-test-secret",GEMINI_FREE_TIER_CONFIRMED:"true"};
+const baseEnv={AIR_SNATCHER_DB:db,AI:{run:async(model,args)=>{workerCalls++;lastWorkerRequest={model,args};if(model==="@cf/zai-org/glm-4.7-flash"){if(workerMode==="quota")throw Object.assign(Error("Workers AI quota exhausted"),{status:429});if(workerMode==="unavailable")throw Error("Workers AI unavailable");return{response:JSON.stringify({intent:"text",reply_text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon.",image_prompt:"",image_options:[]})}}return{image:Buffer.from("mock-image").toString("base64")}}},WORKERS_AI_FREE_PLAN_CONFIRMED:"true",FIREBASE_PROJECT_ID:project,FIREBASE_API_KEY:"firebase-test",GEMINI_API_KEY:"gemini-test-secret",GEMINI_FREE_TIER_CONFIRMED:"true"};
 async function call(env,body={messages:[{role:"user",content:"kya karna he"}],page_context:{page:"Earn Center",section:"Create a task",content_mode:"marketplace",platform:"YouTube"}}){
  const req=new Request("https://air-snatcher.test/api/ai-assistant/chat",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
  const res=await onRequest({request:req,env});return {status:res.status,data:await res.json()};
@@ -38,12 +38,14 @@ try{
  ok(providerCalls===1&&workerCalls===0&&lastGeminiRequest.url.includes("models/gemini-2.5-flash:generateContent"),"Gemini 2.5 Flash is called before Workers AI");
  ok(lastGeminiRequest&&lastGeminiRequest.body.systemInstruction,"Gemini primary request includes structured system instructions");
  ok(source.includes("AbortSignal.timeout(5000)"),"Gemini provider calls have a strict five-second timeout");
+ ok(source.includes("@cf/zai-org/glm-4.7-flash")&&!source.includes("@cf/meta/llama-3.1-8b-instruct"),"fallback uses an active Workers AI model, not the deprecated Llama 3.1 model");
+ ok(!source.includes("response_format:{type:\"json_object\"}"),"fallback does not require JSON mode unsupported by the selected model");
  const system=lastGeminiRequest.body.systemInstruction.parts[0].text;
  ok(system.includes("Hinglish")&&system.includes("UNCLEAR INPUT")&&system.includes("LANGUAGE MIRRORING"),"Gemini receives language mirroring and unclear-input instructions");
  ok(lastGeminiRequest.body.contents.some(m=>m.role==="user"&&m.parts.some(p=>p.text==="kya karna he")),"latest user message is included");
  ok(lastGeminiRequest.headers["x-goog-api-key"]==="gemini-test-secret"&&!lastGeminiRequest.url.includes("gemini-test-secret")&&!JSON.stringify(r.data).includes("gemini-test-secret"),"Gemini API key stays server-side");
  r=await call({...baseEnv,GEMINI_API_KEY:""});
- ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI")&&lastWorkerRequest.model==="@cf/meta/llama-3.1-8b-instruct","missing Gemini API key immediately falls back to Llama 3.1 Workers AI");
+ ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI")&&lastWorkerRequest.model==="@cf/zai-org/glm-4.7-flash","missing Gemini API key immediately falls back to GLM-4.7 Flash Workers AI");
  providerMode="timeout";
  r=await call(baseEnv);
  ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI"),"Gemini timeout immediately falls back to Workers AI");
