@@ -155,7 +155,7 @@ async function assistantReply(env,db,day,system,messages,mode){
  if(freeWorkersEnabled(env)&&!(pause&&Date.parse(pause.paused_until)>Date.now())){
   try{
    const result=await withTimeout(workersClassify(env,db,day,system,messages),15000,"Workers AI response timed out.");
-   return {...result,reply:result.reply_text,engine:"Cloudflare Workers AI · GLM Flash"};
+   return {...result,reply:result.reply_text,engine:"Cloudflare Workers AI · Llama 3.1 8B"};
   }catch(error){
    console.warn("AI Workers fallback failed",JSON.stringify({status:error?.status||null,kind:error?.code==="PROVIDER_TIMEOUT"?"timeout":"provider_error"}));
    if(error?.status===429){
