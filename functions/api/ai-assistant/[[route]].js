@@ -221,7 +221,22 @@ export async function onRequest({request,env}){
   await db.prepare("UPDATE ai_assistant_user_usage SET requests=requests+1 WHERE day_utc=? AND user_id=?").bind(day,who.id).run();
   try{
    const newsContext=await currentNewsContext(messages);
-   const result=await assistantReply(env,db,day,system+newsContext,messages,mode);
+   const recentUsers=messages.filter(m=>m.role==="user").map(m=>m.content);
+   const latestRequest=messages.at(-1).content;
+   const crimeContext=/crime|crimes|criminal|apradh|अपराध/i.test(recentUsers.slice(-5).join(" "));
+   const listRequested=/\b(list|lista|headlines)\b/i.test(latestRequest);
+   const feedStart=newsContext.indexOf(": [");
+   if(crimeContext&&listRequested&&feedStart>=0){
+    let headlines=[];try{headlines=JSON.parse(newsContext.slice(feedStart+2))}catch{}
+    if(headlines.length){
+     const lines=headlines.slice(0,6).map((h,i)=>(i+1)+". "+h.title+"\n"+h.published+" · "+h.url);
+     return json({reply:"Recent crime news headlines (not verified trend rankings):\n\n"+lines.join("\n\n"),engine:"Google News RSS",intent:"text",is_draft:false,usage:{reset_at:reset}});
+    }
+   }
+   const followAny=/koi sa bhi|koisa bhi|any one|anything|choose one/i.test(latestRequest);
+   const requestedPost=recentUsers.some(m=>/post|caption/i.test(m)&&/bana|write|create|make|draft/i.test(m));
+   const followInstruction=followAny&&crimeContext&&requestedPost?"\nThe user already requested a post and delegated topic choice. Select one relevant headline from the feed if available and draft the post; do not ask for a topic. If feed unavailable, do not invent an event; offer a general crime-awareness post explicitly labeled as such.":"";
+   const result=await assistantReply(env,db,day,system+newsContext+followInstruction,messages,mode);
 
    let images=null,imageEngine=null,imageError=null;
    const latest=messages.at(-1).content;
