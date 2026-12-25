@@ -133,6 +133,35 @@ function wantsWebSearch(text){
 function wantsDeepResearch(text){
  return /\b(deep\s*research|in.?depth research|comprehensive research|research report|compare (?:multiple|several|different) sources|multiple sources|detailed analysis|investigate|literature review)\b|gehrai\s*se\s*research|detail\s*mein\s*research/i.test(String(text||""));
 }
+function wantsDatedNews(text){
+ const value=String(text||"");
+ return /\b(news|headlines|breaking news|articles?|stories)\b/i.test(value)||(/\b(this week|past week|last 7 days?)\b/i.test(value)&&/\b(latest|recent|new|updates?|developments?|trends?|research)\b/i.test(value));
+}
+function extractWebSearchSources(context){
+ const marker="Sources: ",index=String(context||"").lastIndexOf(marker);
+ if(index<0)return [];
+ try{const parsed=JSON.parse(context.slice(index+marker.length));return Array.isArray(parsed)?parsed:[];}catch{return [];}
+}
+function normalizeSearchLinks(value,sources){
+ const allowed=new Set((Array.isArray(sources)?sources:[]).map(x=>safePublicUrl(x?.url)?.href).filter(Boolean));
+ let text=String(value||"").replace(/\[([^\]]+)\]\s*\\?\(\s*\[?(https?:\/\/[^\s)\]]+)\]?\s*\(\s*(https?:\/\/[^\s)\]]+)\s*\)\s*\\?\)/g,(match,label,first,second)=>first===second&&allowed.has(first)?"["+label+"]("+first+")":label);
+ text=text.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,(match,label,url)=>allowed.has(url)?"["+label+"]("+url+")":label);
+ return text;
+}
+function formatDatedNewsReply(sources){
+ const cutoff=Date.now()-7*86400000;
+ const recent=(Array.isArray(sources)?sources:[]).filter(item=>{
+  const date=Date.parse(item?.published||"");
+  return item?.title&&Number.isFinite(date)&&date>=cutoff&&date<=Date.now()+86400000&&safePublicUrl(item?.url);
+ }).slice(0,8);
+ if(!recent.length)return "Live search returned no recent, dated news articles this week. I can't verify a current headline right now, so I won't invent one. Please try again shortly.";
+ const lines=recent.map(item=>{
+  const date=new Date(item.published).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
+  const publisher=String(item.publisher||"").trim()||new URL(item.url).hostname;
+  return "- ["+String(item.title).replace(/[\[\]]/g,"") +"]("+safePublicUrl(item.url).href+") — "+date+" · "+publisher;
+ });
+ return "Latest dated news articles found in the live search feed (past 7 days):\n\n"+lines.join("\n\n")+"\n\nDates and headlines are from the publishers' RSS feed; article pages have not been independently opened.";
+}
 async function readSearchResult(url){
  let target=safePublicUrl(url);if(!target)return "";
  try{
@@ -329,6 +358,16 @@ export async function onRequest({request,env}){
    const calculatorContext=calculateToolContext(messages.at(-1).content);
    const recentUsers=messages.filter(m=>m.role==="user").map(m=>m.content);
    const latestRequest=messages.at(-1).content;
+   const searchRequested=wantsWebSearch(latestRequest);
+   const searchSources=extractWebSearchSources(newsContext);
+   if(searchRequested&&newsContext.includes("WEB SEARCH STATUS:")){
+    const reply=wantsDatedNews(latestRequest)?"Live search returned no recent, dated news articles this week. I can't verify a current headline right now, so I won't invent one. Please try again shortly.":"Live web search is temporarily unavailable. The free search providers did not return usable results, so I won't invent current facts or sources.";
+    return json({reply,engine:"Live Web Search (free providers)",intent:"web_search",is_draft:false,usage:{reset_at:reset}});
+   }
+   if(searchRequested&&wantsDatedNews(latestRequest)){
+    const reply=formatDatedNewsReply(searchSources);
+    return json({reply,engine:"Live Web Search · Google News RSS / Bing News RSS",intent:"web_search",is_draft:false,sources:searchSources.filter(x=>x?.published&&safePublicUrl(x?.url)).slice(0,8),usage:{reset_at:reset}});
+   }
    const crimeContext=/crime|crimes|criminal|apradh|अपराध/i.test(recentUsers.slice(-5).join(" "));
    const listRequested=/\b(list|lista|headlines)\b/i.test(latestRequest);
    const feedStart=newsContext.indexOf(": [");
@@ -350,7 +389,7 @@ export async function onRequest({request,env}){
    const rawIntent=result.intent||"text";
    const replyText=String(result.reply||"").trim();
    const asksForDetails=/[?？]\s*$/.test(replyText)&&/(?:which|what|tell me|could you|can you|kis|kya|kaun|bata|topic|niche|किस|क्या|बताइ)/i.test(replyText);
-   const intent=asksForDetails?"clarification":rawIntent;
+   const intent=asksForDetails?"clarification":wantsWebSearch(latest)?"web_search":rawIntent;
    const isDraft=intent==="post_draft"&&Boolean(safeString(result.image_prompt,1800))&&!asksForDetails&&!/[?？]\s*$/.test(replyText)&&(/\b(post|caption|draft|publish|write|bana|banao|banado|banake|likho|likh)\b/i.test(recentUsers.join(" ")));
    if(intent==="image"||intent==="campaign_pack"){
     let options=Array.isArray(result.image_options)&&result.image_options.length===3&&result.image_options.every(x=>x&&x.prompt&&x.style&&x.hook_text)?result.image_options:null;
@@ -366,7 +405,7 @@ export async function onRequest({request,env}){
     if(!options){imageError=imageError||"AI did not return three complete subject-specific thumbnail concepts after retry. Please specify the subject and try again.";}
     else{try{const generated=await generateFreeImages(env,db,day,options);images=generated.images;imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";if(generated.errors.length)imageError="Some image options could not be generated: "+generated.errors.join(" | ");}catch(error){imageError=error.message;}}
    }
-   const cleanReply=intent==="post_draft"?sanitizePublishablePost(result.reply):String(result.reply||"").trim();if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);if(memoryEnabled){try{const savedMessages=[...messages,{role:"assistant",content:cleanReply}].slice(-20);await db.prepare("INSERT INTO ai_assistant_conversation_memory(user_id,messages_json,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET messages_json=excluded.messages_json,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(who.id,JSON.stringify(savedMessages),new Date(Date.now()+30*86400000).toISOString()).run();}catch(error){console.warn("AI conversation memory write failed",safeString(error?.message,120));}}return json({reply:cleanReply,engine:result.engine,intent,is_draft:isDraft,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
+   const cleanReply=intent==="post_draft"?sanitizePublishablePost(result.reply):wantsWebSearch(latest)?normalizeSearchLinks(String(result.reply||"").trim(),searchSources):String(result.reply||"").trim();if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);if(memoryEnabled){try{const savedMessages=[...messages,{role:"assistant",content:cleanReply}].slice(-20);await db.prepare("INSERT INTO ai_assistant_conversation_memory(user_id,messages_json,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET messages_json=excluded.messages_json,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(who.id,JSON.stringify(savedMessages),new Date(Date.now()+30*86400000).toISOString()).run();}catch(error){console.warn("AI conversation memory write failed",safeString(error?.message,120));}}return json({reply:cleanReply,engine:result.engine,intent,is_draft:isDraft,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
   }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
  }catch(e){return json({error:"AI Creator service error. Please try again later."},500)}
 }
