@@ -134,7 +134,7 @@ async function currentNewsContext(messages){
  
  try{
   const url="https://news.google.com/rss/search?q="+encodeURIComponent(query)+"&hl=en-US&gl=US&ceid=US:en";
-  const res=await fetch(url,{signal:AbortSignal.timeout(4500)});
+  const res=await fetch(url,{signal:AbortSignal.timeout(1200)});
   if(!res.ok)return "\\nNews feed unavailable; do not claim live verification.";
   const xml=(await res.text()).slice(0,180000);
   const items=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0,8).map(m=>{
@@ -151,7 +151,7 @@ async function assistantReply(env,db,day,system,messages,mode){
  let workersError=null,workersPaused=Boolean(pause&&Date.parse(pause.paused_until)>Date.now());
  if(!workersPaused){
   try{
-   const result=await withTimeout(workersClassify(env,db,day,system,messages),8000,"Cloudflare Workers AI text response timed out; trying the next configured provider.");
+   const result=await withTimeout(workersClassify(env,db,day,system,messages),3200,"Cloudflare Workers AI text response timed out; trying the next configured provider.");
    return{...result,reply:result.reply_text,engine:"Cloudflare Workers AI · GLM 4.7 Flash"};
   }catch(error){
    workersError=error;
@@ -163,7 +163,7 @@ async function assistantReply(env,db,day,system,messages,mode){
   }
  }
  try{
-  const result=await geminiClassify(env,system,messages);
+  const result=await withTimeout(geminiClassify(env,system,messages),4800,"AI response time budget exceeded. Please retry.");
   return{reply:result.reply_text,engine:"Gemini AI (free tier · "+result.model+")",neurons:result.neurons,intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
  }catch(geminiError){
   if(geminiError.status===429)throw Object.assign(Error("This AI provider is temporarily rate-limited. No paid provider was used; another configured provider can take over when available."),{status:503,providerLimited:true});
@@ -244,7 +244,7 @@ export async function onRequest({request,env}){
    const replyText=String(result.reply||"").trim();
    const asksForDetails=/[?？]\s*$/.test(replyText)&&/(?:which|what|tell me|could you|can you|kis|kya|kaun|bata|topic|niche|किस|क्या|बताइ)/i.test(replyText);
    const intent=asksForDetails?"clarification":rawIntent;
-   const isDraft=intent==="post_draft"&&!asksForDetails&&!/[?？]\s*$/.test(replyText);
+   const isDraft=intent==="post_draft"&&Boolean(safeString(result.image_prompt,1800))&&!asksForDetails&&!/[?？]\s*$/.test(replyText)&&(/\b(post|caption|draft|publish|write|bana|banao|banado|banake|likho|likh)\b/i.test(recentUsers.join(" ")));
    if(intent==="image"||intent==="campaign_pack"){
     let options=Array.isArray(result.image_options)&&result.image_options.length===3&&result.image_options.every(x=>x&&x.prompt&&x.style&&x.hook_text)?result.image_options:null;
     if(!options){
