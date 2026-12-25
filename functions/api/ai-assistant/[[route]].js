@@ -169,7 +169,7 @@ async function googleNewsRssSearch(query){
   const getTag=name=>{const re=new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i");return decodeHtml(match[1].match(re)?.[1]||"");};
   const title=getTag("title"),url=getTag("link"),published=getTag("pubDate"),publisher=getTag("source"),safe=safePublicUrl(url),date=Date.parse(published);
   if(!title||!safe||!Number.isFinite(date)||date<cutoff)continue;
-  results.push({title:title.slice(0,220),url:safe.href,published:new Date(date).toISOString(),publisher:publisher.slice(0,100),snippet:""});
+  results.push({title:title.slice(0,220),url:safe.href,published:published.slice(0,100),publisher:publisher.slice(0,100),snippet:""});
   if(results.length>=8)break;
  }
  return results;
