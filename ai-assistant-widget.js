@@ -116,7 +116,7 @@ export function mountAiCreator(api){
  const contextLabel=ctx=>ctx.section?ctx.page+" · "+ctx.section:ctx.page;
  const welcome=()=>{const ctx=pageContext(),label=contextLabel(ctx);lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ");messages.innerHTML="";add("assistant","Hi! I can guide you around "+label+".\n\nWhat are you trying to do here, or what would you like help understanding?");};
   const renderMessageText=(container,value)=>{
-   const text=String(value??""),pattern=/\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)/g;
+   const text=String(value??""),pattern=/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
    let cursor=0,match;
    while((match=pattern.exec(text))){
     if(match.index>cursor)container.appendChild(document.createTextNode(text.slice(cursor,match.index)));
