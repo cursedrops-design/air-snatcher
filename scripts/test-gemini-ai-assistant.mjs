@@ -11,6 +11,7 @@ const originalFetch=globalThis.fetch;let providerMode="success",workerMode="succ
 globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("html.duckduckgo.com/html/")){webSearchCalls++;return new Response(duckDuckGoMode==="empty"?"<html><body>No results</body></html>":'<div class="result"><a class="result__a" href="https://example.com/research">Example Research Source</a><a class="result__snippet">A factual source snippet for testing web search.</a></div>',{status:200,headers:{"Content-Type":"text/html"}})}
  if(String(url).includes("news.google.com/rss/search")){rssSearchCalls++;return new Response('<rss><channel><item><title>AI research breakthrough announced</title><link>https://news.google.com/rss/articles/ARTICLE-1</link><pubDate>Thu, 24 Dec 2026 12:00:00 GMT</pubDate><source>Example Science</source></item></channel></rss>',{status:200,headers:{"Content-Type":"application/rss+xml"}})};
+ if(String(url).includes("www.bing.com/news/search"))return new Response('<rss><channel><item><title>AI research update from Bing</title><link>https://example.org/bing-ai-update</link><pubDate>Thu, 24 Dec 2026 13:00:00 GMT</pubDate><source>Example Journal</source></item></channel></rss>',{status:200,headers:{"Content-Type":"application/rss+xml"}});
  if(String(url)==="https://example.com/research"){webPageCalls++;return new Response("<html><body><main><h1>Research finding</h1><p>Deep research source content says the verified example value is 42.</p></main></body></html>",{status:200,headers:{"Content-Type":"text/html"}})}
  if(String(url).includes("identitytoolkit.googleapis.com"))return new Response(JSON.stringify({users:[{localId:user.id,email:user.email,emailVerified:true}]}),{status:200});
  if(String(url).includes("generativelanguage.googleapis.com")){
@@ -78,6 +79,7 @@ try{
  r=await call(baseEnv,{messages:[{role:"user",content:"Search the web for renewable energy storage latest research"}]});
  ok(r.status===200&&webSearchCalls>0,"explicit web search queries invoke the free web search provider");
  ok(rssSearchCalls>0,"Google News RSS is queried alongside DuckDuckGo so fallback does not wait for a failed primary source");
+ ok(source.includes("bingNewsRssSearch")&&source.includes("AI Bing News RSS search failed")&&source.includes("AbortSignal.timeout(10000)"),"third free Bing News RSS fallback and bounded 10-second search timeouts are configured");
  ok(lastGeminiRequest.body.systemInstruction.parts[0].text.includes("https://example.com/research")&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("factual source snippet"),"web search results and source URLs are supplied to the AI for cited answers");
  duckDuckGoMode="empty";
  r=await call(baseEnv,{messages:[{role:"user",content:"Find latest AI research news"}]});
