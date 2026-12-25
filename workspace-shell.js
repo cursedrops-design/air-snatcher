@@ -2,7 +2,9 @@
 "use strict";
 if(document.documentElement.dataset.asShell==="1")return;
 document.documentElement.dataset.asShell="1";
-const owner=!!document.querySelector(".owner-sidebar") || ["/primary-admin","/earn-center-admin","/marketplace-admin","/social-account-verification"].includes(location.pathname.toLowerCase().replace(/\.html$/,""));
+// Staff uses the native gold workspace navigation in admin.html.
+if(location.pathname.toLowerCase().replace(/\.html$/,"")==="/admin")return;
+const owner=["/primary-admin","/earn-center-admin","/marketplace-admin","/social-account-verification"].includes(location.pathname.toLowerCase().replace(/\.html$/,""));
 const groups=owner?[
 ["Overview & Announcements",[["Overview","/primary-admin.html#ownerOverview"],["Announcements","/primary-admin.html#ownerAnnouncementsSection"],["Audit log","/primary-admin.html#auditSection"]]],
 ["Campaign & Earn Oversight",[["Campaign management","/primary-admin.html#ownerCampaignSection"],["Earn Center oversight","/earn-center-admin.html"],["Creator marketplace","/marketplace-admin.html"],["Campaign analytics","/primary-admin.html#ownerCampaignAnalyticsSection"],["Campaign reports","/primary-admin.html#ownerCampaignReportSection"],["Abuse reports","/primary-admin.html#ownerCampaignReportsSection"],["Publishing approvals","/primary-admin.html#ownerPostApprovalsSection"],["Scheduled posts","/primary-admin.html#ownerScheduledPostsSection"]]],
