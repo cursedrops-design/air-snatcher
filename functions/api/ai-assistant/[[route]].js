@@ -127,14 +127,14 @@ async function currentNewsContext(messages){
  const latest=messages.at(-1)?.content||"";
  const recent=messages.filter(m=>m.role==="user").slice(-5).map(m=>m.content||"").join(" ");
  const newsPattern=/\b(latest|today|current|currently|trending|recent|news|this week|right now|live|aaj|aj ki|taaza|taza)\b|ट्रेंड|आज की|ताज़ा/i;
- if(!newsPattern.test(recent))return "";
+ if(!newsPattern.test(recent)&&!/\btrend\w*\b/i.test(recent))return "";
  let query=recent.slice(-220);
  if(/crime|criminal|crimes|apradh|अपराध/i.test(recent))query="world crime latest news";
- else if(/trend/i.test(recent)&&/worldwide|global|world/i.test(recent))query="world news trending topics";
+ else if(/trend/i.test(recent)&&/world\s*wide|worl\s*wide|global|world/i.test(recent))query="world news";
  
  try{
-  const url="https://news.google.com/rss/search?q="+encodeURIComponent(query)+"&hl=en-US&gl=US&ceid=US:en";
-  const res=await fetch(url,{signal:AbortSignal.timeout(1200)});
+  const url=/trend/i.test(recent)&&/world\s*wide|worl\s*wide|global|world/i.test(recent)?"https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-US&gl=US&ceid=US:en":"https://news.google.com/rss/search?q="+encodeURIComponent(query)+"&hl=en-US&gl=US&ceid=US:en";
+  const res=await fetch(url,{signal:AbortSignal.timeout(2500)});
   if(!res.ok)return "\\nNews feed unavailable; do not claim live verification.";
   const xml=(await res.text()).slice(0,180000);
   const items=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0,8).map(m=>{
@@ -226,17 +226,18 @@ export async function onRequest({request,env}){
    const crimeContext=/crime|crimes|criminal|apradh|अपराध/i.test(recentUsers.slice(-5).join(" "));
    const listRequested=/\b(list|lista|headlines)\b/i.test(latestRequest);
    const feedStart=newsContext.indexOf(": [");
-   if(crimeContext&&listRequested&&feedStart>=0){
+   const trendContext=/trend\w*/i.test(recentUsers.slice(-5).join(" "))&&/world\s*wide|worl\s*wide|global|world/i.test(recentUsers.slice(-5).join(" "));
+   if((crimeContext||trendContext)&&listRequested&&feedStart>=0){
     let headlines=[];try{headlines=JSON.parse(newsContext.slice(feedStart+2))}catch{}
     if(headlines.length){
      const lines=headlines.slice(0,6).map((h,i)=>(i+1)+". "+h.title+"\n"+h.published+" · "+h.url);
-     return json({reply:"Recent crime news headlines (not verified trend rankings):\n\n"+lines.join("\n\n"),engine:"Google News RSS",intent:"text",is_draft:false,usage:{reset_at:reset}});
+     return json({reply:(trendContext?"Recent world news headlines (not verified search rankings):\n\n":"Recent crime news headlines (not verified trend rankings):\n\n")+lines.join("\n\n"),engine:"Google News RSS",intent:"text",is_draft:false,usage:{reset_at:reset}});
     }
    }
    const followAny=/koi sa bhi|koisa bhi|any one|anything|choose one/i.test(latestRequest);
    const requestedPost=recentUsers.some(m=>/post|caption/i.test(m)&&/bana|write|create|make|draft/i.test(m));
-   const followInstruction=followAny&&crimeContext&&requestedPost?"\nThe user already requested a post and delegated topic choice. Select one relevant headline from the feed if available and draft the post; do not ask for a topic. If feed unavailable, do not invent an event; offer a general crime-awareness post explicitly labeled as such.":"";
-   const result=await assistantReply(env,db,day,system+newsContext+followInstruction,messages,mode);
+   const followInstruction=followAny&&(crimeContext||trendContext)&&requestedPost?"\nThe user already requested a post and delegated topic choice. Select one relevant headline from the feed if available and draft the post; do not ask for a topic. If feed unavailable, do not invent an event; offer a general post explicitly labeled as such.":"";
+   const result=await assistantReply(env,db,day,system+newsContext+followInstruction+(trendContext?"\nFor worldwide trend requests use the supplied headlines as recent news topics, not measured popularity rankings. Give specific numbered topics with dates and sources. For short numeric selections use the previous assistant list. If no feed, explicitly say unavailable; do not substitute generic categories as live trends.":""),messages,mode);
 
    let images=null,imageEngine=null,imageError=null;
    const latest=messages.at(-1).content;
