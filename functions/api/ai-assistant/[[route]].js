@@ -1,6 +1,6 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const GEMINI_MODEL="gemini-2.5-flash";
-const WORKERS_TEXT_MODEL="@cf/meta/llama-3.1-8b-instruct";
+const WORKERS_TEXT_MODEL="@cf/zai-org/glm-4.7-flash";
 const WORKERS_WHISPER_MODEL="@cf/openai/whisper";
 const WORKERS_IMAGE_MODEL="@cf/black-forest-labs/flux-1-schnell";
 // No AIR SNATCHER per-user or global daily AI request caps. Provider quotas are handled by routing/fallback.
@@ -155,9 +155,9 @@ async function assistantReply(env,db,day,system,messages,mode){
  if(freeWorkersEnabled(env)&&!(pause&&Date.parse(pause.paused_until)>Date.now())){
   try{
    const result=await withTimeout(workersClassify(env,db,day,system,messages),15000,"Workers AI response timed out.");
-   return {...result,reply:result.reply_text,engine:"Cloudflare Workers AI · Llama 3.1 8B"};
+   return {...result,reply:result.reply_text,engine:"Cloudflare Workers AI · GLM-4.7 Flash"};
   }catch(error){
-   console.warn("AI Workers fallback failed",JSON.stringify({status:error?.status||null,kind:error?.code==="PROVIDER_TIMEOUT"?"timeout":"provider_error"}));
+   console.warn("AI Workers fallback failed",JSON.stringify({status:error?.status||error?.statusCode||null,code:safeString(error?.code||"",80),name:safeString(error?.name||"",80),message:safeString(error?.message||"Workers AI request failed",240),kind:error?.code==="PROVIDER_TIMEOUT"?"timeout":"provider_error"}));
    if(error?.status===429){
     await db.prepare("INSERT OR REPLACE INTO ai_assistant_provider_pauses(day_utc,provider,paused_until,reason) VALUES (?,'workers',?,?)").bind(day,resetUTC(),"Provider rate limit").run();
    }
