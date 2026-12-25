@@ -1,6 +1,6 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const GEMINI_MODEL="gemini-2.5-flash";
-const WORKERS_TEXT_MODEL="@cf/meta/llama-3.1-8b-instruct";
+const WORKERS_TEXT_MODEL="@cf/zai-org/glm-4.7-flash";
 const WORKERS_WHISPER_MODEL="@cf/openai/whisper";
 const WORKERS_IMAGE_MODEL="@cf/black-forest-labs/flux-1-schnell";
 // No AIR SNATCHER per-user or global daily AI request caps. Provider quotas are handled by routing/fallback.
@@ -58,7 +58,7 @@ function sanitizePublishablePost(value){
  if(flat.length>80){for(let cut=Math.max(40,half-20);cut<=half+20;cut++){if(flat.slice(0,cut).trim()===flat.slice(cut).trim()){result=result.slice(0,Math.floor(result.length/2)).trim();break;}}}
  return result;
 }
-function extractText(result){if(typeof result==="string")return result;if(typeof result?.response==="string")return result.response;if(Array.isArray(result?.content))return result.content.map(x=>x.text||"").join("\n");return""}
+function extractText(result){if(typeof result==="string")return result;if(typeof result?.response==="string")return result.response;if(Array.isArray(result?.content))return result.content.map(x=>x.text||"").join("\n");if(typeof result?.choices?.[0]?.message?.content==="string")return result.choices[0].message.content;if(typeof result?.result?.choices?.[0]?.message?.content==="string")return result.result.choices[0].message.content;return""}
 async function withTimeout(promise,ms,label){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error(label),{code:"PROVIDER_TIMEOUT"})),ms)})])}finally{clearTimeout(timer)}}
 async function gemini(env,system,messages,maxTokens=700){
  if(!env.GEMINI_API_KEY)throw Error("Gemini API key is missing. Add GEMINI_API_KEY in Cloudflare Pages Settings and trigger a fresh deployment.");
@@ -114,7 +114,7 @@ async function workersClassify(env,db,day,system,messages){
  await reserveWorkers(db,day,"text");
  const rules="Return one valid JSON object only, with keys intent,reply_text,image_prompt,image_options. Detect English, Hindi, Hinglish, typos and phonetic spellings. intent must be text, clarification, post_draft, image or campaign_pack. Use clarification when asking for missing topic or niche (e.g. give me a trending post). Only post_draft when reply_text is a complete publishable post on a known specific subject; image_prompt must describe the actual subject and scene of that post, not the request or generic social imagery. For text or clarification leave image_prompt empty and image_options empty. For image or campaign_pack without a known subject ask clarification instead. A thumbnail workspace is not a reason to invent a subject. For image or campaign_pack, provide exactly three distinct, highly specific concepts based on the user's exact subject; each image_options item must contain title,style,prompt,hook_text. Do not invent facts or use generic reusable thumbnail tropes. Vary visual storytelling only when relevant. Each prompt must be detailed English, 16:9, realistic and include no text, no letters, no watermark, no logos. hook_text must be uppercase and 2-4 words. Never ask the image model to draw text. For text, clarification and post_draft intents, image_options must be an empty array. reply_text must use the user's language and script.";
  const modelMessages=[{role:"system",content:system+"\\n\\n"+rules},...messages.map(m=>({role:m.role,content:m.content}))];
- const result=await env.AI.run(WORKERS_TEXT_MODEL,{messages:modelMessages,max_tokens:1800,temperature:.65,top_p:.9,response_format:{type:"json_object"}});
+ const result=await env.AI.run(WORKERS_TEXT_MODEL,{messages:modelMessages,max_tokens:1800,temperature:.65,top_p:.9});
  const raw=extractText(result).trim();let parsed;try{parsed=JSON.parse(raw)}catch{throw Error("Cloudflare Workers AI returned invalid structured creator output.");}
  if(!["text","clarification","post_draft","image","campaign_pack"].includes(parsed.intent)||typeof parsed.reply_text!=="string")throw Error("Cloudflare Workers AI returned incomplete creator output.");
  const image_options=Array.isArray(parsed.image_options)?parsed.image_options.slice(0,3).map((x,i)=>({title:safeString(x.title||"Concept "+(i+1),80),style:safeString(x.style,100),prompt:safeString(x.prompt,1800),hook_text:safeString(x.hook_text,32).toUpperCase()})):[];
@@ -154,7 +154,7 @@ async function assistantReply(env,db,day,system,messages,mode){
  if(freeWorkersEnabled(env)){
   try{
    const result=await withTimeout(workersClassify(env,db,day,system,messages),10000,"Workers AI response timed out.");
-   return {...result,reply:result.reply_text,engine:"Cloudflare Workers AI · Llama 3.1 8B Instruct"};
+   return {...result,reply:result.reply_text,engine:"Cloudflare Workers AI · GLM-4.7 Flash"};
   }catch(error){
    console.warn("AI Workers fallback failed",JSON.stringify({status:error?.status||error?.statusCode||null,code:safeString(error?.code||"",80),name:safeString(error?.name||"",80),message:safeString(error?.message||"Workers AI request failed",240),kind:error?.code==="PROVIDER_TIMEOUT"?"timeout":"provider_error"}));
    if(error?.status===429){
