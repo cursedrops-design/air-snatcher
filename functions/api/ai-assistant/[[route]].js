@@ -259,6 +259,7 @@ async function webSearchContext(messages){
  if(duckResult.status==="rejected")console.warn("AI DuckDuckGo search failed",JSON.stringify({name:safeString(duckResult.reason?.name,60),message:safeString(duckResult.reason?.message,180)}));
  if(googleRssResult.status==="rejected")console.warn("AI Google News RSS search failed",JSON.stringify({name:safeString(googleRssResult.reason?.name,60),message:safeString(googleRssResult.reason?.message,180)}));
  if(bingRssResult.status==="rejected")console.warn("AI Bing News RSS search failed",JSON.stringify({name:safeString(bingRssResult.reason?.name,60),message:safeString(bingRssResult.reason?.message,180)}));
+ console.log("AI web search provider counts",JSON.stringify({duck:duckResults.length,google:googleRssResults.length,bing:bingRssResults.length,duckStatus:duckResult.status,googleStatus:googleRssResult.status,bingStatus:bingRssResult.status,dated:wantsDatedNews(latest)}));
  const combined=wantsDatedNews(latest)?[...googleRssResults,...bingRssResults,...duckResults]:[...duckResults,...googleRssResults,...bingRssResults],seen=new Set(),results=[];
  for(const item of combined){
   const key=String(item.url||"").toLowerCase().replace(/\/$/,"")||String(item.title||"").toLowerCase();
