@@ -168,7 +168,8 @@ function formatDatedNewsReply(sources){
  const lines=recent.map(item=>{
   const date=new Date(item.published).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
   const publisher=String(item.publisher||"").trim()||new URL(item.url).hostname;
-  return "- ["+String(item.title).replace(/[\[\]]/g,"") +"]("+safePublicUrl(item.url).href+") — "+date+" · "+publisher;
+  const summary=String(item.snippet||"").replace(/\s+/g," ").trim().slice(0,220);
+  return "- ["+String(item.title).replace(/[\[\]]/g,"") +"]("+safePublicUrl(item.url).href+") — "+date+" · "+publisher+(summary?"\n  "+summary:"");
  });
  return "Latest news (past 7 days):\n\n"+lines.join("\n\n");
 }
@@ -195,6 +196,10 @@ function buildWebSearchQuery(latest){
   .replace(/\b(from|in|within) the last \d+ days?\b/gi," ")
   .replace(/\b(give each|each article|for each article|published in)\b/gi," ")
   .replace(/[.,:;!?]+/g," ").replace(/\s+/g," ").trim();
+ if(wantsDatedNews(latest)){
+  q=q.replace(/\b(relevant|world|global|top|breaking|today|this week|within|the|of|for|and|with|source|links?|dates?|summar(?:y|ies)|news|headlines?|published|articles?|stories|each|last|days?|five|[1-9])\b/gi," ").replace(/\s+/g," ").trim();
+  if(!q)q="world news";
+ }
  if(!q||q.length<2)q=String(latest||"").slice(0,120);
  return q.slice(0,160);
 }
@@ -208,7 +213,7 @@ async function googleNewsRssSearch(query){
   const getTag=name=>{const re=new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i");return decodeHtml(match[1].match(re)?.[1]||"");};
   const title=getTag("title"),url=getTag("link"),published=getTag("pubDate"),publisher=getTag("source"),safe=safePublicUrl(url),date=Date.parse(published);
   if(!title||!safe||!Number.isFinite(date)||date<cutoff)continue;
-  results.push({title:title.slice(0,220),url:safe.href,published:published.slice(0,100),publisher:publisher.slice(0,100),snippet:""});
+  results.push({title:title.slice(0,220),url:safe.href,published:published.slice(0,100),publisher:publisher.slice(0,100),snippet:getTag("description").slice(0,450)});
   if(results.length>=8)break;
  }
  return results;
@@ -222,7 +227,7 @@ async function bingNewsRssSearch(query){
   const getTag=name=>{const re=new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i");return decodeHtml(match[1].match(re)?.[1]||"");};
   const title=getTag("title"),url=getTag("link"),published=getTag("pubDate"),publisher=getTag("source"),safe=resolveNewsArticleUrl(url),date=Date.parse(published);
   if(!title||!safe||!Number.isFinite(date)||date<cutoff)continue;
-  results.push({title:title.slice(0,220),url:safe.href,published:published.slice(0,100),publisher:publisher.slice(0,100),snippet:""});
+  results.push({title:title.slice(0,220),url:safe.href,published:published.slice(0,100),publisher:publisher.slice(0,100),snippet:getTag("description").slice(0,450)});
   if(results.length>=8)break;
  }
  return results;
@@ -254,7 +259,7 @@ async function webSearchContext(messages){
  if(duckResult.status==="rejected")console.warn("AI DuckDuckGo search failed",JSON.stringify({name:safeString(duckResult.reason?.name,60),message:safeString(duckResult.reason?.message,180)}));
  if(googleRssResult.status==="rejected")console.warn("AI Google News RSS search failed",JSON.stringify({name:safeString(googleRssResult.reason?.name,60),message:safeString(googleRssResult.reason?.message,180)}));
  if(bingRssResult.status==="rejected")console.warn("AI Bing News RSS search failed",JSON.stringify({name:safeString(bingRssResult.reason?.name,60),message:safeString(bingRssResult.reason?.message,180)}));
- const combined=[...duckResults,...googleRssResults,...bingRssResults],seen=new Set(),results=[];
+ const combined=wantsDatedNews(latest)?[...googleRssResults,...bingRssResults,...duckResults]:[...duckResults,...googleRssResults,...bingRssResults],seen=new Set(),results=[];
  for(const item of combined){
   const key=String(item.url||"").toLowerCase().replace(/\/$/,"")||String(item.title||"").toLowerCase();
   if(!key||seen.has(key))continue;seen.add(key);results.push(item);
