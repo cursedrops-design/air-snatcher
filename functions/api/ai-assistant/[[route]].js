@@ -240,7 +240,7 @@ async function additionalNewsRssSearch(query,worldFeed=false){
  const xml=(await rss.text()).slice(0,300000),items=[...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)],results=[];
  const cutoff=Date.now()-7*86400000;
  for(const match of items){
-  const getTag=name=>{const re=new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i");return decodeHtml((match[1].match(re)?.[1]||"").replace(/<!\\[CDATA\\[|\\]\\]>/g,""));};
+  const getTag=name=>{const re=new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i");return decodeHtml((match[1].match(re)?.[1]||"").replaceAll("<![CDATA[","").replaceAll("]]>",""));};
   const title=getTag("title"),url=resolveNewsArticleUrl(getTag("link")),published=getTag("pubDate"),date=Date.parse(published);
   if(!title||!url||!Number.isFinite(date)||date<cutoff||date>Date.now()+86400000)continue;
   results.push({title:title.slice(0,220),url:url.href,published:published.slice(0,100),publisher:(getTag("source")||(worldFeed?"BBC News":"")).slice(0,100),snippet:getTag("description").slice(0,450)});
