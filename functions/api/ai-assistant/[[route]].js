@@ -310,23 +310,23 @@ async async function generalWebSearch(query,engine){
  const response=await fetch(endpoint,{headers:{"Accept":"text/html","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},signal:AbortSignal.timeout(6500)});
  if(!response.ok)throw Error(engine+" web search HTTP "+response.status);
  const html=(await response.text()).slice(0,260000),found=[],seen=new Set();
- const anchors=[...html.matchAll(/<a\\b[^>]*href=["']([^"'#]+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)];
+ const anchors=[...html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
  for(const match of anchors){
   let href=decodeHtml(match[1]);try{
    const parsed=new URL(href,endpoint);
    if((parsed.hostname==="www.google.com"||parsed.hostname==="google.com")&&parsed.pathname==="/url")href=parsed.searchParams.get("q")||parsed.searchParams.get("url")||href;
    else if(parsed.hostname.endsWith("bing.com")&&parsed.pathname==="/ck/a")href=parsed.searchParams.get("u")||href;
   }catch{}
-  const safe=safePublicUrl(href),title=decodeHtml(match[2].replace(/<[^>]+>/g," ")).replace(/\\s+/g," ").trim();
+  const safe=safePublicUrl(href),title=decodeHtml(match[2].replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
   if(!safe||!title||title.length<12||seen.has(safe.href))continue;
   const host=safe.hostname.toLowerCase();
-  if(host.includes("google.")||host.endsWith("bing.com")||host.endsWith("mojeek.com")||host.endsWith("duckduckgo.com")||/^(accounts|support|policies)\\./.test(host))continue;
+  if(host.includes("google.")||host.endsWith("bing.com")||host.endsWith("mojeek.com")||host.endsWith("duckduckgo.com")||/^(accounts|support|policies)\./.test(host))continue;
   if(/^(javascript:|mailto:|#)/i.test(href))continue;
   const pos=match.index||0,near=html.slice(Math.max(0,pos-900),Math.min(html.length,pos+1700));
-  const snippetMatch=near.match(/<(?:p|div)[^>]*>([\\s\\S]{30,700}?)<\\/(?:p|div)>/i);
-  const snippet=decodeHtml((snippetMatch?.[1]||"").replace(/<[^>]+>/g," ")).replace(/\\s+/g," ").trim();
+  const snippetMatch=near.match(/<(?:p|div)[^>]*>([\s\S]{30,700}?)<\/(?:p|div)>/i);
+  const snippet=decodeHtml((snippetMatch?.[1]||"").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
   seen.add(safe.href);
-  found.push({title:title.slice(0,220),url:safe.href,snippet:snippet.slice(0,450),publisher:host.replace(/^www\\./,"")});
+  found.push({title:title.slice(0,220),url:safe.href,snippet:snippet.slice(0,450),publisher:host.replace(/^www\./,"")});
   if(found.length>=6)break;
  }
  return found;
