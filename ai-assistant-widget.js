@@ -115,10 +115,22 @@ export function mountAiCreator(api){
  };
  const contextLabel=ctx=>ctx.section?ctx.page+" · "+ctx.section:ctx.page;
  const welcome=()=>{const ctx=pageContext(),label=contextLabel(ctx);lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ");messages.innerHTML="";add("assistant","Hi! I can guide you around "+label+".\n\nWhat are you trying to do here, or what would you like help understanding?");};
+  const renderMessageText=(container,value)=>{
+   const text=String(value??""),pattern=/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+   let cursor=0,match;
+   while((match=pattern.exec(text))){
+    if(match.index>cursor)container.appendChild(document.createTextNode(text.slice(cursor,match.index)));
+    let safeUrl=null;try{const parsed=new URL(match[2]);if(parsed.protocol==="https:"||parsed.protocol==="http:")safeUrl=parsed.href}catch{}
+    if(safeUrl){const link=document.createElement("a");link.href=safeUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent=match[1];container.appendChild(link)}
+    else container.appendChild(document.createTextNode(match[0]));
+    cursor=pattern.lastIndex;
+   }
+   if(cursor<text.length)container.appendChild(document.createTextNode(text.slice(cursor)));
+  };
   const add=(role,content,meta={})=>{
   const item=document.createElement("div");item.className="as-ai-msg "+role;
   if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
-  const textNode=document.createElement("div");textNode.textContent=content;item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
+  const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(Array.isArray(meta.images)&&meta.images.length){const grid=document.createElement("div");grid.className="as-ai-options";
    meta.images.forEach((option,index)=>{const card=document.createElement("article");card.className="as-ai-option";const heading=document.createElement("strong");heading.textContent=option.title||"Option "+(index+1);card.appendChild(heading);const styleLabel=document.createElement("div");styleLabel.className="as-ai-option-style";styleLabel.textContent=option.style||"Thumbnail concept";card.appendChild(styleLabel);
     const img=document.createElement("img");img.className="as-ai-source";img.alt=(option.title||"Thumbnail option")+" source";img.src=option.image;card.appendChild(img);
