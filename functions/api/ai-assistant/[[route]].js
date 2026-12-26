@@ -23,6 +23,31 @@ async function ensureSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS ai_assistant_conversation_memory (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,messages_json TEXT NOT NULL DEFAULT '[]',expires_at TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
 }
 const safeString=(v,n=100)=>String(v||"").slice(0,n);
+function wantsFileOutput(text){
+ const value=String(text||"").toLowerCase();
+ const action=/\b(create|generate|make|build|prepare|export|download|save|attach|provide|deliver|write|convert|give me|bana|banao|banado|taiyar|तैयार|बनाओ|बना दो)\b/i.test(value);
+ const format=/\.(?:pdf|json|csv|txt|md|py|js|mjs|cjs|ts|tsx|jsx|html|css|xml|ya?ml|sql|sh|bat|ps1|java|c|cpp|h|go|rs|php|rb|ipynb|toml|ini|env)\b|\b(pdf|json|csv|markdown|readme|python script|javascript file|typescript file|html file|css file|sql file|yaml|xml file|source file|code file)\b/i.test(value);
+ const downloadable=/\b(downloadable|download it|as a file|attached file|give me the file|file output|export file)\b/i.test(value);
+ return (action&&format)||downloadable;
+}
+function normalizeFileArtifacts(value){
+ const mimeByExtension={pdf:"application/pdf",json:"application/json",csv:"text/csv",txt:"text/plain",md:"text/markdown",py:"text/x-python",js:"text/javascript",mjs:"text/javascript",cjs:"text/javascript",ts:"text/typescript",tsx:"text/typescript",jsx:"text/javascript",html:"text/html",css:"text/css",xml:"application/xml",yml:"application/yaml",yaml:"application/yaml",sql:"application/sql",sh:"text/x-shellscript",bat:"text/plain",ps1:"text/plain",java:"text/plain",c:"text/plain",cpp:"text/plain",h:"text/plain",go:"text/plain",rs:"text/plain",php:"text/plain",rb:"text/plain",ipynb:"application/json",toml:"application/toml",ini:"text/plain",env:"text/plain"};
+ if(!Array.isArray(value))return [];
+ const files=[],seen=new Set();let total=0;
+ for(const item of value.slice(0,4)){
+  if(!item||typeof item!=="object")continue;
+  const filename=String(item.filename||"").replace(/\\/g,"/").split("/").pop().trim();
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(filename))continue;
+  const extension=filename.split(".").pop().toLowerCase(),mime=mimeByExtension[extension];
+  if(!mime||seen.has(filename.toLowerCase()))continue;
+  const content=typeof item.content==="string"?item.content:"";
+  if(!content.trim()||content.length>90000||total+content.length>220000)continue;
+  if(extension==="json"){try{JSON.parse(content)}catch{continue;}}
+  seen.add(filename.toLowerCase());total+=content.length;
+  files.push({filename,format:extension,mime_type:mime,description:safeString(item.description||"Generated file",180),content});
+ }
+ return files;
+}
 function wantsImage(text,mode){
  if(mode==="thumbnail")return true;
  const s=String(text||"").toLowerCase().normalize("NFKD");
