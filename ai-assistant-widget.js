@@ -147,8 +147,8 @@ export function mountAiCreator(api){
     const script=document.createElement("script");
     script.src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
     script.crossOrigin="anonymous";
-    script.onload=()=>window.jspdf?.jsPDF?resolve(window.jspdf.jsPDF):reject(Error("PDF library did not initialize."));
-    script.onerror=()=>reject(Error("PDF export library could not be loaded."));
+    script.onload=()=>{if(window.jspdf?.jsPDF)resolve(window.jspdf.jsPDF);else{delete window.__airSnatcherPdfLibrary;reject(Error("PDF library did not initialize."));}};
+    script.onerror=()=>{delete window.__airSnatcherPdfLibrary;reject(Error("PDF export library could not be loaded."));};
     document.head.appendChild(script);
    });
    return window.__airSnatcherPdfLibrary;
