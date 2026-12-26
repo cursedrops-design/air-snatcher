@@ -412,13 +412,11 @@ export async function onRequest({request,env}){
    const searchRequest=effectiveSearchRequest(messages);
    const searchRequested=wantsWebSearch(searchRequest);
    const searchSources=extractWebSearchSources(newsContext);
+   // Let the conversational model interpret search results in context, rather than
+   // returning a raw feed for every news question.
    if(searchRequested&&newsContext.includes("WEB SEARCH STATUS:")){
-    const reply=wantsDatedNews(searchRequest)?"Live search returned no recent, dated news articles this week. I can't verify a current headline right now, so I won't invent one. Please try again shortly.":"Live web search is temporarily unavailable. The free search providers did not return usable results, so I won't invent current facts or sources.";
+    const reply="Live search is temporarily unavailable. I can't verify current facts or sources right now. Please try again.";
     return json({reply,engine:"Live Web Search (free providers)",intent:"web_search",is_draft:false,usage:{reset_at:reset}});
-   }
-   if(searchRequested&&wantsDatedNews(searchRequest)){
-    const reply=formatDatedNewsReply(searchSources);
-    return json({reply,engine:"Live Web Search · Google News RSS / Bing News RSS",intent:"web_search",is_draft:false,sources:searchSources.filter(x=>x?.published&&safePublicUrl(x?.url)).slice(0,8),usage:{reset_at:reset}});
    }
    const crimeContext=/crime|crimes|criminal|apradh|अपराध/i.test(recentUsers.slice(-5).join(" "));
    const listRequested=/\b(list|lista|headlines)\b/i.test(latestRequest);
@@ -433,8 +431,9 @@ export async function onRequest({request,env}){
    }
    const followAny=/koi sa bhi|koisa bhi|any one|anything|choose one/i.test(latestRequest);
    const requestedPost=recentUsers.some(m=>/post|caption/i.test(m)&&/bana|write|create|make|draft/i.test(m));
-   const followInstruction=followAny&&(crimeContext||trendContext)&&requestedPost?"\nThe user already requested a post and delegated topic choice. Select one relevant headline from the feed if available and draft the post; do not ask for a topic. If feed unavailable, do not invent an event; offer a general post explicitly labeled as such.":"";
-   const result=await assistantReply(env,db,day,system+"\\nLatest user message controls response language and script, regardless of history. Latest message: "+JSON.stringify(latestRequest)+newsContext+calculatorContext+followInstruction+(trendContext?"\nFor worldwide trend requests use the supplied headlines as recent news topics, not measured popularity rankings. Give specific numbered topics with dates and sources. For short numeric selections use the previous assistant list. If no feed, explicitly say unavailable; do not substitute generic categories as live trends.":""),messages,mode);
+      const searchAnswerRules=searchRequested?"\nFor web questions, answer the user directly using the supplied sources, not just a raw feed. Respect requested dates, geography and topic. If sources do not support the requested facts, state the limitation. Cite each relevant item using its exact supplied URL in Markdown. Do not claim popularity rankings without evidence.":"";
+const followInstruction=followAny&&(crimeContext||trendContext)&&requestedPost?"\nThe user already requested a post and delegated topic choice. Select one relevant headline from the feed if available and draft the post; do not ask for a topic. If feed unavailable, do not invent an event; offer a general post explicitly labeled as such.":"";
+   const result=await assistantReply(env,db,day,system+searchAnswerRules+"\\nLatest user message controls response language and script, regardless of history. Latest message: "+JSON.stringify(latestRequest)+newsContext+calculatorContext+followInstruction+(trendContext?"\nFor worldwide trend requests use the supplied headlines as recent news topics, not measured popularity rankings. Give specific numbered topics with dates and sources. For short numeric selections use the previous assistant list. If no feed, explicitly say unavailable; do not substitute generic categories as live trends.":""),messages,mode);
 
    let images=null,imageEngine=null,imageError=null;
    const latest=messages.at(-1).content;
