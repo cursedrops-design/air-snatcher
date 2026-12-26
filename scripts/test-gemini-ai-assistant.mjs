@@ -31,6 +31,14 @@ globalThis.fetch=async(url,options={})=>{
   if(providerMode==="error")return new Response(JSON.stringify({error:{message:"Gemini provider error"}}),{status:500});
   if(providerMode==="quota")return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
   if(providerMode==="post")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"post_draft",reply_text:"AI tools can make research faster. Verify important facts before publishing. What tool do you use? #AI #Creators",image_prompt:"A creator researching AI tools at a laptop, realistic editorial photography",image_options:[]})}]}}],usageMetadata:{totalTokenCount:72}}),{status:200});
+  if(providerMode==="placeholderFiles"){
+   const artifacts=[{filename:"main.py",format:"py",description:"Calculator",content:"No external packages needed for this simple calculator."}];
+   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"Created calculator.",image_prompt:"",image_options:[],artifacts})}]}}],usageMetadata:{totalTokenCount:40}}),{status:200});
+  }
+  if(providerMode==="emptyFiles"){
+   const artifacts=[{filename:"empty.py",format:"py",description:"Empty test file",content:"   "}];
+   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"Created empty file.",image_prompt:"",image_options:[],artifacts})}]}}],usageMetadata:{totalTokenCount:40}}),{status:200});
+  }
   if(providerMode==="files"){
    const artifacts=[
     {filename:"main.py",format:"py",description:"Runnable calculator script",content:"def main():\n    print(2 + 2)\n\nif __name__ == \"__main__\":\n    main()\n"},
@@ -111,6 +119,13 @@ try{
  r=await call(baseEnv,{messages:[{role:"user",content:"Create downloadable main.py and README.md files for a small Python calculator project."}]});
  ok(r.status===200&&r.data.artifacts?.length===2&&r.data.artifacts[0].filename==="main.py"&&r.data.artifacts[0].mime_type==="text/x-python"&&r.data.artifacts[1].filename==="README.md","explicit file requests return validated Python and Markdown artifacts");
  ok(lastGeminiRequest.body.generationConfig.maxOutputTokens===8192&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("DOWNLOADABLE FILE OUTPUT REQUIRED"),"file requests receive expanded output instructions and token allowance");
+ providerMode="emptyFiles";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Create a downloadable empty test.py file"}]});
+ ok(r.status===200&&!r.data.artifacts&&Boolean(r.data.file_output_error),"empty provider artifacts are rejected and never offered as downloads");
+ providerMode="placeholderFiles";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Create a Python calculator project and download main.py"}]});
+ ok(r.status===200&&!r.data.artifacts&&Boolean(r.data.file_output_error),"descriptive placeholder text is rejected instead of being downloaded as source code");
+ providerMode="files";
  r=await call(baseEnv,{messages:[{role:"user",content:"Create a Python script for a small calculator project."}]});
  ok(r.status===200&&r.data.artifacts?.some(file=>file.filename==="main.py"),"natural-language Python script requests generate a downloadable main.py even without an explicit extension");
 
@@ -155,6 +170,8 @@ try{
  ok(widgetSource.includes('id="asAiMemory"')&&widgetSource.includes("memory_enabled:panel.querySelector")&&widgetSource.includes("clear_memory"),"AI widget exposes opt-in memory and a clear-memory action");
  ok(widgetSource.includes('link.target="_blank"')&&widgetSource.includes('link.rel="noopener noreferrer"')&&widgetSource.includes("renderMessageText(textNode,content)"),"chat renders safe Markdown links as clickable links that open in a new tab");
  ok(widgetSource.includes("renderFileArtifacts")&&widgetSource.includes("makePdfBlob")&&widgetSource.includes("jsPDF")&&widgetSource.includes('button.textContent="Download "+file.filename'),"chat UI renders downloadable source/data files and PDF exports");
+ ok(widgetSource.includes("   pageStart();")&&widgetSource.includes("const pageStart=()=>{ctx.fillStyle=\"#ffffff\""),"PDF export paints an opaque white page before rendering text");
+ ok(widgetSource.includes("preview.open=true")&&widgetSource.includes("if(typeof file.content!==\"string\"||!file.content.trim())throw Error"),"file previews open by default and empty downloads are blocked");
  r=await call(baseEnv,{messages:[{role:"user",content:"Summarize the attached report"}],file_context:"FILE: report.txt\\nThe report states revenue increased by 12 percent."});
  ok(r.status===200&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("USER-PROVIDED DOCUMENT EXTRACTS")&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("revenue increased by 12 percent"),"extracted file text is supplied to AI as untrusted document context");
  const callsBeforeOversize=providerCalls;
