@@ -151,7 +151,7 @@ try{
  ok(r.status===200&&r.data.memory_cleared===true&&db.sqlite.prepare("SELECT COUNT(*) AS n FROM ai_assistant_conversation_memory").get().n===0,"users can explicitly clear persistent AI memory");
  ok(widgetSource.includes('id="asAiMemory"')&&widgetSource.includes("memory_enabled:panel.querySelector")&&widgetSource.includes("clear_memory"),"AI widget exposes opt-in memory and a clear-memory action");
  ok(widgetSource.includes('link.target="_blank"')&&widgetSource.includes('link.rel="noopener noreferrer"')&&widgetSource.includes("renderMessageText(textNode,content)"),"chat renders safe Markdown links as clickable links that open in a new tab");
- ok(widgetSource.includes("renderFileArtifacts")&&widgetSource.includes("makePdfBlob")&&widgetSource.includes("jsPDF")&&widgetSource.includes("Download "+"file.filename"),"chat UI renders downloadable source/data files and PDF exports");
+ ok(widgetSource.includes("renderFileArtifacts")&&widgetSource.includes("makePdfBlob")&&widgetSource.includes("jsPDF")&&widgetSource.includes('button.textContent="Download "+file.filename'),"chat UI renders downloadable source/data files and PDF exports");
  r=await call(baseEnv,{messages:[{role:"user",content:"Summarize the attached report"}],file_context:"FILE: report.txt\\nThe report states revenue increased by 12 percent."});
  ok(r.status===200&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("USER-PROVIDED DOCUMENT EXTRACTS")&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("revenue increased by 12 percent"),"extracted file text is supplied to AI as untrusted document context");
  const callsBeforeOversize=providerCalls;
