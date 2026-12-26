@@ -90,6 +90,8 @@ try{
  r=await call(baseEnv,{messages:[{role:"user",content:"Latest AI news this week with source links and dates"}]});
  ok(r.status===200&&r.data.intent==="web_search"&&r.data.engine.includes("Live Web Search")&&r.data.reply.includes("[AI research breakthrough announced](https://news.google.com/rss/articles/ARTICLE-1)")&&r.data.reply.includes("Dec 24, 2026")&&r.data.reply.includes("[AI research update from Bing](https://www.reuters.com/press-releases/statino-ai-reporting-cookieless-web-analytics-2026-12-21/)")&&r.data.reply.includes("New AI safety benchmark released")&&r.data.reply.includes("Researchers publish new robotics study")&&r.data.reply.includes("Cloud computing research update")&&(r.data.reply.match(/^- \[/gm)||[]).length===5&&!r.data.reply.includes("RSS feed")&&!r.data.reply.includes("independently opened")&&providerCalls===callsBeforeNews,"latest news returns up to five dated RSS headlines with a clean, concise response");
  ok(r.data.reply.includes("www.reuters.com/")&&!r.data.reply.includes("bing.com/news/apiclick.aspx"),"Bing News tracking URLs are unwrapped to direct publisher article URLs");
+ r=await call(baseEnv,{messages:[{role:"user",content:"Search for the latest news published within the last 7 days. Show 5 relevant news articles."}]});
+ ok(r.status===200&&r.data.intent==="web_search"&&r.data.reply.split("\n").filter(line=>line.startsWith("- [")).length===5,"generic latest news request returns five dated feed items");
  rssSearchMode="empty";bingSearchMode="empty";
  const callsBeforeEmpty=providerCalls;
  r=await call(baseEnv,{messages:[{role:"user",content:"Latest AI news this week with source links and dates"}]});
