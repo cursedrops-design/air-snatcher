@@ -76,6 +76,16 @@ export function mountAiCreator(api){
  .as-ai-action{border:1px solid #cbd5e1;border-radius:9px;padding:8px 10px;background:#f8fafc;color:#334155;font-size:10px;font-weight:850}
  .as-ai-copy-box{padding:10px;border-radius:11px;background:#f8fafc;color:#334155;font-size:12px;line-height:1.55}
  .as-ai-copy-box strong{display:block;color:#0f172a;font-size:14px;margin-bottom:8px}
+ .as-ai-files{display:grid;gap:9px;margin-top:12px;width:min(100%,540px)}
+ .as-ai-file-card{border:1px solid #cbd5e1;border-radius:12px;background:#fff;padding:11px;min-width:0}
+ .as-ai-file-name{font-size:12px;font-weight:900;color:#0f172a;overflow-wrap:anywhere}
+ .as-ai-file-description{font-size:10px;color:#64748b;line-height:1.45;margin-top:4px}
+ .as-ai-file-preview{margin-top:8px}
+ .as-ai-file-preview summary{font-size:10px;font-weight:800;color:#475569;cursor:pointer}
+ .as-ai-file-preview pre{max-height:210px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:9px;font:10px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;color:#334155}
+ .as-ai-file-download{display:inline-block;margin-top:9px;padding:8px 11px;border:0;border-radius:8px;background:#334155;color:#fff;font-size:10px;font-weight:900;cursor:pointer}
+ .as-ai-file-download:disabled{opacity:.6;cursor:wait}
+ .as-ai-file-status{font-size:10px;color:#9a3412;margin-top:6px}
  .as-ai-copy-box p{white-space:pre-wrap;margin:7px 0;color:#475569}
  .as-ai-primary{width:100%;margin-top:10px;padding:11px;border:0;border-radius:10px;background:linear-gradient(120deg,#075c43,#0f766e);color:white;font-size:12px;font-weight:900}
  .as-ai-msg.user .as-ai-task-fill,.as-ai-msg.user .as-ai-use{display:none!important}
@@ -130,10 +140,85 @@ export function mountAiCreator(api){
    }
    if(cursor<text.length)container.appendChild(document.createTextNode(text.slice(cursor)));
   };
+  const loadPdfLibrary=()=>{
+   if(window.jspdf?.jsPDF)return Promise.resolve(window.jspdf.jsPDF);
+   if(window.__airSnatcherPdfLibrary)return window.__airSnatcherPdfLibrary;
+   window.__airSnatcherPdfLibrary=new Promise((resolve,reject)=>{
+    const script=document.createElement("script");
+    script.src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
+    script.crossOrigin="anonymous";
+    script.onload=()=>{if(window.jspdf?.jsPDF)resolve(window.jspdf.jsPDF);else{delete window.__airSnatcherPdfLibrary;reject(Error("PDF library did not initialize."));}};
+    script.onerror=()=>{delete window.__airSnatcherPdfLibrary;reject(Error("PDF export library could not be loaded."));};
+    document.head.appendChild(script);
+   });
+   return window.__airSnatcherPdfLibrary;
+  };
+  const makePdfBlob=async content=>{
+   const JsPDF=await loadPdfLibrary(),pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true});
+   const pageWidth=1240,pageHeight=1754,margin=84,lineWidth=pageWidth-margin*2,lineHeight=36;
+   const canvas=document.createElement("canvas");canvas.width=pageWidth;canvas.height=pageHeight;
+   const ctx=canvas.getContext("2d");if(!ctx)throw Error("PDF canvas is unavailable in this browser.");
+   let y=margin,usedPages=1,inCode=false;
+   const pageStart=()=>{ctx.fillStyle="#ffffff";ctx.fillRect(0,0,pageWidth,pageHeight);y=margin;};
+   const nextPage=()=>{
+    if(usedPages>=30)throw Error("PDF is longer than the 30-page export limit.");
+    pdf.addImage(canvas.toDataURL("image/jpeg",.9),"JPEG",0,0,595.28,841.89,undefined,"FAST");
+    pdf.addPage();usedPages++;pageStart();
+   };
+   const writeLine=(line,kind="body")=>{
+    const heading=kind==="heading",code=kind==="code";
+    ctx.font=heading?"bold 34px Arial, sans-serif":code?"24px ui-monospace, Consolas, monospace":"27px Arial, sans-serif";
+    ctx.fillStyle=heading?"#0f172a":code?"#334155":"#1f2937";
+    const maxWidth=code?lineWidth-16:lineWidth,words=String(line||" ").split(/(\s+)/);
+    let current="";const wrapped=[];
+    for(const part of words){const candidate=current+part;if(current&&ctx.measureText(candidate).width>maxWidth){wrapped.push(current);current=part.replace(/^\s+/,"")}else current=candidate;}
+    wrapped.push(current||" ");
+    for(const part of wrapped){if(y>pageHeight-margin)nextPage();ctx.fillText(part,margin+(code?10:0),y);y+=heading?45:lineHeight;}
+    if(heading)y+=10;
+   };
+   for(const raw of String(content||"").replace(/\r\n?/g,"\n").split("\n")){
+    const line=raw.slice(0,2000);
+    if(/^\s*\x60{3}/.test(line)){inCode=!inCode;y+=8;continue;}
+    if(!line.trim()){y+=18;if(y>pageHeight-margin)nextPage();continue;}
+    if(/^#{1,3}\s+/.test(line))writeLine(line.replace(/^#{1,3}\s+/,""),"heading");
+    else writeLine(line,inCode||/^\s{2,}/.test(line)?"code":"body");
+   }
+   pdf.addImage(canvas.toDataURL("image/jpeg",.9),"JPEG",0,0,595.28,841.89,undefined,"FAST");
+   return pdf.output("blob");
+  };
+  const renderFileArtifacts=(item,files)=>{
+   const valid=(Array.isArray(files)?files:[]).filter(file=>file&&typeof file.filename==="string"&&typeof file.content==="string"&&file.content.length<=90000);
+   if(!valid.length)return;
+   const wrap=document.createElement("section");wrap.className="as-ai-files";
+   valid.slice(0,4).forEach(file=>{
+    const card=document.createElement("article");card.className="as-ai-file-card";
+    const name=document.createElement("div");name.className="as-ai-file-name";name.textContent="📄 "+file.filename;card.appendChild(name);
+    if(file.description){const desc=document.createElement("div");desc.className="as-ai-file-description";desc.textContent=file.description;card.appendChild(desc);}
+    const preview=document.createElement("details");preview.className="as-ai-file-preview";
+    const summary=document.createElement("summary");summary.textContent="Preview file contents";
+    const pre=document.createElement("pre");pre.textContent=file.content.slice(0,4500)+(file.content.length>4500?"\n… preview truncated":"");
+    preview.append(summary,pre);card.appendChild(preview);
+    const button=document.createElement("button");button.type="button";button.className="as-ai-file-download";button.textContent="Download "+file.filename;
+    const status=document.createElement("div");status.className="as-ai-file-status";
+    button.addEventListener("click",async()=>{
+     button.disabled=true;button.textContent="Preparing download…";status.textContent="";
+     try{
+      const extension=String(file.format||file.filename.split(".").pop()).toLowerCase();
+      const blob=extension==="pdf"?await makePdfBlob(file.content):new Blob([file.content],{type:String(file.mime_type||"text/plain")+";charset=utf-8"});
+      const url=URL.createObjectURL(blob),anchor=document.createElement("a");anchor.href=url;anchor.download=file.filename;anchor.style.display="none";document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      button.textContent="Downloaded "+file.filename;
+     }catch(error){status.textContent=String(error?.message||"File export failed.");button.textContent="Retry download";button.disabled=false;return;}
+     button.disabled=false;
+    });
+    card.append(button,status);wrap.appendChild(card);
+   });
+   item.appendChild(wrap);
+  };
   const add=(role,content,meta={})=>{
   const item=document.createElement("div");item.className="as-ai-msg "+role;
   if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
   const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
+  if(role==="assistant"&&Array.isArray(meta.files)&&meta.files.length)renderFileArtifacts(item,meta.files);
   if(Array.isArray(meta.images)&&meta.images.length){const grid=document.createElement("div");grid.className="as-ai-options";
    meta.images.forEach((option,index)=>{const card=document.createElement("article");card.className="as-ai-option";const heading=document.createElement("strong");heading.textContent=option.title||"Option "+(index+1);card.appendChild(heading);const styleLabel=document.createElement("div");styleLabel.className="as-ai-option-style";styleLabel.textContent=option.style||"Thumbnail concept";card.appendChild(styleLabel);
     const img=document.createElement("img");img.className="as-ai-source";img.alt=(option.title||"Thumbnail option")+" source";img.src=option.image;card.appendChild(img);
@@ -240,8 +325,8 @@ export function mountAiCreator(api){
     const reply=String(result.reply||"").trim();
     if(!reply)throw Error("AI returned an empty response.");
     if(isProviderFailure(reply))throw Error(reply);
-    if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error})}
-    else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:""});}}
+    if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files:result.artifacts||[]});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files:result.artifacts||[]})}
+    else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack,files:result.artifacts||[]});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:"",files:result.artifacts||[]});}}
     history.push({role:"assistant",content:reply});if(selectedFiles.length){selectedFiles=[];renderAttachments()}
    }catch(error){
     const raw=String(error?.message||"AI provider unavailable");

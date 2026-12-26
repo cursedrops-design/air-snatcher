@@ -31,6 +31,13 @@ globalThis.fetch=async(url,options={})=>{
   if(providerMode==="error")return new Response(JSON.stringify({error:{message:"Gemini provider error"}}),{status:500});
   if(providerMode==="quota")return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
   if(providerMode==="post")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"post_draft",reply_text:"AI tools can make research faster. Verify important facts before publishing. What tool do you use? #AI #Creators",image_prompt:"A creator researching AI tools at a laptop, realistic editorial photography",image_options:[]})}]}}],usageMetadata:{totalTokenCount:72}}),{status:200});
+  if(providerMode==="files"){
+   const artifacts=[
+    {filename:"main.py",format:"py",description:"Runnable calculator script",content:"def main():\n    print(2 + 2)\n\nif __name__ == \"__main__\":\n    main()\n"},
+    {filename:"README.md",format:"md",description:"Project usage",content:"# Calculator\n\nRun with python main.py.\n"}
+   ];
+   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"I created the requested project files.",image_prompt:"",image_options:[],artifacts})}]}}],usageMetadata:{totalTokenCount:104}}),{status:200});
+  }
   if(providerMode==="malformedSearch")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"Found [Example Research Source]\\([https://example.com/research](https://example.com/research)\\). Also [fake](https://not-in-results.example).",image_prompt:"",image_options:[]})}]}}],usageMetadata:{totalTokenCount:62}}),{status:200});
   if(providerMode==="image")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"image",reply_text:"Teen thumbnail options bana raha hoon.",image_prompt:"",image_options:[{title:"Option 1",style:"Mystery",prompt:"Mystery close-up, no text, no letters, no watermark, no logos",hook_text:"NEVER CAUGHT!"},{title:"Option 2",style:"Chase",prompt:"Action chase, no text, no letters, no watermark, no logos",hook_text:"THE BIG CHASE"},{title:"Option 3",style:"Story",prompt:"Story hook, no text, no letters, no watermark, no logos",hook_text:"WHAT HAPPENED?"}]})}]}}],usageMetadata:{totalTokenCount:64}}),{status:200});
   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"Haan, bilkul! Main Hinglish mein step-by-step help karta hoon.",image_prompt:"",image_options:[]})}]}}],usageMetadata:{totalTokenCount:58}}),{status:200});
@@ -99,6 +106,14 @@ try{
  providerMode="post";
  r=await call(baseEnv,{messages:[{role:"user",content:"Write a post about AI tools"}]});
  ok(r.status===200&&r.data.is_draft===true&&r.data.intent==="post_draft"&&Boolean(r.data.reply)&&Boolean(r.data.image_prompt),"clear post requests return a publishable draft card");
+ ok(!r.data.artifacts,"ordinary post generation does not create unsolicited files");
+ providerMode="files";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Create downloadable main.py and README.md files for a small Python calculator project."}]});
+ ok(r.status===200&&r.data.artifacts?.length===2&&r.data.artifacts[0].filename==="main.py"&&r.data.artifacts[0].mime_type==="text/x-python"&&r.data.artifacts[1].filename==="README.md","explicit file requests return validated Python and Markdown artifacts");
+ ok(lastGeminiRequest.body.generationConfig.maxOutputTokens===8192&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("DOWNLOADABLE FILE OUTPUT REQUIRED"),"file requests receive expanded output instructions and token allowance");
+ r=await call(baseEnv,{messages:[{role:"user",content:"Create a Python script for a small calculator project."}]});
+ ok(r.status===200&&r.data.artifacts?.some(file=>file.filename==="main.py"),"natural-language Python script requests generate a downloadable main.py even without an explicit extension");
+
  providerMode="success";
  r=await call(baseEnv,{messages:[{role:"user",content:"Search the web for renewable energy storage latest research"}]});
  ok(r.status===200&&webSearchCalls>0&&r.data.intent==="web_search","explicit web search queries invoke the free web search provider and are identified as web_search");
@@ -139,6 +154,7 @@ try{
  ok(r.status===200&&r.data.memory_cleared===true&&db.sqlite.prepare("SELECT COUNT(*) AS n FROM ai_assistant_conversation_memory").get().n===0,"users can explicitly clear persistent AI memory");
  ok(widgetSource.includes('id="asAiMemory"')&&widgetSource.includes("memory_enabled:panel.querySelector")&&widgetSource.includes("clear_memory"),"AI widget exposes opt-in memory and a clear-memory action");
  ok(widgetSource.includes('link.target="_blank"')&&widgetSource.includes('link.rel="noopener noreferrer"')&&widgetSource.includes("renderMessageText(textNode,content)"),"chat renders safe Markdown links as clickable links that open in a new tab");
+ ok(widgetSource.includes("renderFileArtifacts")&&widgetSource.includes("makePdfBlob")&&widgetSource.includes("jsPDF")&&widgetSource.includes('button.textContent="Download "+file.filename'),"chat UI renders downloadable source/data files and PDF exports");
  r=await call(baseEnv,{messages:[{role:"user",content:"Summarize the attached report"}],file_context:"FILE: report.txt\\nThe report states revenue increased by 12 percent."});
  ok(r.status===200&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("USER-PROVIDED DOCUMENT EXTRACTS")&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("revenue increased by 12 percent"),"extracted file text is supplied to AI as untrusted document context");
  const callsBeforeOversize=providerCalls;
