@@ -387,6 +387,9 @@ async function webSearchContext(messages, countryCode=""){
  const seen=new Set(),titles=new Set(),results=[],publisherCounts=new Map();
  const candidates=[];
  for(let i=0;i<Math.max(...groups.map(g=>g.length),0);i++)for(const g of groups)if(g[i])candidates.push(g[i]);
+ const queryTerms=query.toLowerCase().split(/[^a-z0-9]+/).filter(term=>term.length>2);
+ const relevance=item=>{const text=(String(item.title||"")+" "+String(item.snippet||"")+" "+String(item.publisher||"")).toLowerCase();return queryTerms.reduce((score,term)=>score+(text.includes(term)?1:0),0);};
+ candidates.sort((a,b)=>relevance(b)-relevance(a)||(Date.parse(b.published||"")||0)-(Date.parse(a.published||"")||0));
  for(const item of candidates){
   const key=String(item.url||"").toLowerCase().replace(/\/$/,""),title=String(item.title||"").toLowerCase().replace(/\s+/g," ").trim();
   const publisher=String(item.publisher||"").toLowerCase().trim()||new URL(item.url).hostname;
