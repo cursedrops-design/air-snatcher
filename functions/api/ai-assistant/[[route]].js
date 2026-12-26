@@ -300,7 +300,7 @@ function effectiveSearchRequest(messages){
  }
  return latest;
 }
-async async function generalWebSearch(query,engine){
+async function generalWebSearch(query,engine){
  const endpoints={
   bing:"https://www.bing.com/search?q="+encodeURIComponent(query)+"&count=10",
   google:"https://www.google.com/search?q="+encodeURIComponent(query)+"&num=10",
@@ -344,7 +344,7 @@ async function runGeneralWebSearch(query){
  console.log("AI broad web search provider counts",JSON.stringify({counts,failures:failures.slice(0,6),queryVariants:variants.length}));
  return results;
 }
-function webSearchContext(messages, countryCode=""){
+async function webSearchContext(messages, countryCode=""){
  const latest=effectiveSearchRequest(messages);if(!wantsWebSearch(latest))return "";
  const deep=wantsDeepResearch(latest),baseQuery=buildWebSearchQuery(latest);
  const dated=wantsDatedNews(latest),last24=/\b(?:24\s*(?:hours?|hrs?|ghant(?:e|on|o)?|ghanto)|(?:pichle|pichhle|last|past)\s+(?:one\s+)?day)\b|24\s*घंट/i.test(latest);
