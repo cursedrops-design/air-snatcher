@@ -170,7 +170,10 @@ try{
  ok(widgetSource.includes('id="asAiMemory"')&&widgetSource.includes("memory_enabled:panel.querySelector")&&widgetSource.includes("clear_memory"),"AI widget exposes opt-in memory and a clear-memory action");
  ok(widgetSource.includes('link.target="_blank"')&&widgetSource.includes('link.rel="noopener noreferrer"')&&widgetSource.includes("renderMessageText(textNode,content)"),"chat renders safe Markdown links as clickable links that open in a new tab");
  ok(widgetSource.includes("renderFileArtifacts")&&widgetSource.includes("makePdfBlob")&&widgetSource.includes("jsPDF")&&widgetSource.includes('button.textContent="Download "+file.filename'),"chat UI renders downloadable source/data files and PDF exports");
- ok(widgetSource.includes("   pageStart();")&&widgetSource.includes("const pageStart=()=>{ctx.fillStyle=\"#ffffff\""),"PDF export paints an opaque white page before rendering text");
+ const pdfExportStart=widgetSource.indexOf("const makePdfBlob=async content=>");
+ const pdfExportEnd=widgetSource.indexOf("const renderFileArtifacts=",pdfExportStart);
+ const pdfExportSource=pdfExportStart>=0&&pdfExportEnd>pdfExportStart?widgetSource.slice(pdfExportStart,pdfExportEnd):"";
+ ok(pdfExportSource.includes("pdf.splitTextToSize")&&pdfExportSource.includes("pdf.text(part")&&pdfExportSource.includes("pdf.addPage()")&&!pdfExportSource.includes("canvas.toDataURL"),"PDF export renders wrapped text directly with jsPDF across pages without canvas-image conversion");
  ok(widgetSource.includes("preview.open=true")&&widgetSource.includes("if(typeof file.content!==\"string\"||!file.content.trim())throw Error"),"file previews open by default and empty downloads are blocked");
  r=await call(baseEnv,{messages:[{role:"user",content:"Summarize the attached report"}],file_context:"FILE: report.txt\\nThe report states revenue increased by 12 percent."});
  ok(r.status===200&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("USER-PROVIDED DOCUMENT EXTRACTS")&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("revenue increased by 12 percent"),"extracted file text is supplied to AI as untrusted document context");
