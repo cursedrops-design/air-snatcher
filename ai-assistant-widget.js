@@ -55,6 +55,9 @@ export function mountAiCreator(api){
  #asAiMessages{flex:1;min-height:0;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:12px;background:linear-gradient(180deg,#f8fafc,#e9eef4)}
  .as-ai-msg{max-width:94%;padding:12px 14px;border-radius:15px;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
  .as-ai-msg.assistant{align-self:flex-start;background:#fff;border:1px solid #d5dde6;color:#26384c;border-bottom-left-radius:5px}
+ .as-ai-msg.assistant a{color:#1557b0;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px;font-weight:700;cursor:pointer}
+ .as-ai-msg.assistant a:hover,.as-ai-msg.assistant a:focus-visible{color:#0b3e86;text-decoration-thickness:2px}
+ .as-ai-msg.assistant a:focus-visible{outline:2px solid #1557b0;outline-offset:2px;border-radius:2px}
  .as-ai-msg.user{align-self:flex-end;background:linear-gradient(120deg,#40556e,#718096);color:#fff;border-bottom-right-radius:5px}
  #asAiSuggestions{display:flex;gap:7px;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;padding:9px 12px;border-top:1px solid #d7dee7;background:#f8fafc;scrollbar-width:thin}#asAiSuggestions button{flex:0 0 auto}\n #asAiSuggestions button{border:1px solid #c6d0dc;border-radius:999px;padding:8px 11px;font-size:11px;font-weight:750;color:#42546a;background:#fff}
  #asAiForm{display:flex;align-items:flex-end;gap:9px;padding:13px 14px;border-top:1px solid #d7dee7;background:#fff}
