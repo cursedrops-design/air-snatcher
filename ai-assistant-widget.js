@@ -173,11 +173,28 @@ export function mountAiCreator(api){
    const addPageIfNeeded=height=>{
     if(y+height>footerY-18)addPage();
    };
+   const wrapWords=(value,width)=>{
+    const words=String(value??"").trim().split(/\s+/).filter(Boolean);
+    if(!words.length)return [" "];
+    const wrapped=[];
+    let line="";
+    for(const word of words){
+     const candidate=line?line+" "+word:word;
+     if(line&&pdf.getTextWidth(candidate)>width){
+      wrapped.push(line);
+      line=word;
+     }else{
+      line=candidate;
+     }
+    }
+    if(line)wrapped.push(line);
+    return wrapped;
+   };
    const writeWrapped=(value,{font="helvetica",style="normal",size=10.5,color=[31,41,55],lineHeight=15,indent=0}={})=>{
     pdf.setFont(font,style);
     pdf.setFontSize(size);
     pdf.setTextColor(color[0],color[1],color[2]);
-    const wrapped=pdf.splitTextToSize(String(value||" "),Math.max(40,maxWidth-indent));
+    const wrapped=wrapWords(value,Math.max(40,maxWidth-indent));
     for(const part of wrapped){
      addPageIfNeeded(lineHeight);
      pdf.text(part,margin+indent,y,{baseline:"alphabetic"});
