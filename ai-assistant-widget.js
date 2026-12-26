@@ -174,7 +174,7 @@ export function mountAiCreator(api){
     if(y+height>footerY-18)addPage();
    };
    const wrapWords=(value,width)=>{
-    const words=String(value??"").trim().split(/\\s+/).filter(Boolean);
+    const words=String(value??"").trim().split(/\s+/).filter(Boolean);
     if(!words.length)return [" "];
     const wrapped=[];
     let line="";
