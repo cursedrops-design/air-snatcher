@@ -174,6 +174,8 @@ try{
  const pdfExportEnd=widgetSource.indexOf("const renderFileArtifacts=",pdfExportStart);
  const pdfExportSource=pdfExportStart>=0&&pdfExportEnd>pdfExportStart?widgetSource.slice(pdfExportStart,pdfExportEnd):"";
  ok(pdfExportSource.includes("pdf.splitTextToSize")&&pdfExportSource.includes("pdf.text(part")&&pdfExportSource.includes("pdf.addPage()")&&!pdfExportSource.includes("canvas.toDataURL"),"PDF export renders wrapped text directly with jsPDF across pages without canvas-image conversion");
+ ok(pdfExportSource.includes("pdf.setFillColor(255,255,255)")&&pdfExportSource.includes("pdf.rect(0,0,pageWidth,pageHeight,\"F\")")&&pdfExportSource.includes("pdf.setTextColor(color[0],color[1],color[2])"),"PDF pages use an explicit white background and readable dark text");
+ ok(pdfExportSource.includes("pdf.roundedRect")&&pdfExportSource.includes("Page \"+page+\" of \"+totalPages")&&pdfExportSource.includes("size=10.5"),"PDF export formats code blocks, uses readable body text and adds page numbers");
  ok(widgetSource.includes("preview.open=true")&&widgetSource.includes("if(typeof file.content!==\"string\"||!file.content.trim())throw Error"),"file previews open by default and empty downloads are blocked");
  r=await call(baseEnv,{messages:[{role:"user",content:"Summarize the attached report"}],file_context:"FILE: report.txt\\nThe report states revenue increased by 12 percent."});
  ok(r.status===200&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("USER-PROVIDED DOCUMENT EXTRACTS")&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("revenue increased by 12 percent"),"extracted file text is supplied to AI as untrusted document context");
