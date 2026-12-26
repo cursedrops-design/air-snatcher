@@ -39,6 +39,15 @@ globalThis.fetch=async(url,options={})=>{
    const artifacts=[{filename:"empty.py",format:"py",description:"Empty test file",content:"   "}];
    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"Created empty file.",image_prompt:"",image_options:[],artifacts})}]}}],usageMetadata:{totalTokenCount:40}}),{status:200});
   }
+  if(["rawPdf","placeholderPdf","validPdf"].includes(providerMode)){
+   const documentContent=providerMode==="rawPdf"
+    ? "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\nxref\nstartxref\n%%EOF"
+    : providerMode==="placeholderPdf"
+     ? "# AI and Society\n\n## Introduction\nAI is changing many fields ...\n\n## Applications\nDetails ...\n\n## Risks\nMore ...\n\n## Conclusion\nTo be added."
+     : "# AI and Society: A Comprehensive Report\n\n## Introduction\nArtificial intelligence is a broad family of computational methods that enable systems to recognize patterns, generate content, support decisions and automate defined tasks. Its effects depend on the quality of data, the design of systems and the context in which people use them. This report reviews practical applications, social implications, governance and responsible adoption with an emphasis on evidence-based evaluation.\n\n## Applications Across Industries\nIn healthcare, AI can help organize medical information, support image analysis and reduce repetitive administrative work, while clinicians remain responsible for diagnosis and treatment. In education, adaptive tools can offer practice and feedback, but institutions should protect student data and ensure that automated recommendations do not replace human judgment. In manufacturing and logistics, predictive maintenance and demand forecasting can improve planning when models are monitored against real operating conditions.\n\n## Economic and Workforce Implications\nAutomation can change the mix of tasks within occupations rather than simply eliminating entire professions. Organizations should identify which activities are suitable for automation, involve affected workers in implementation and invest in training. Productivity gains are not guaranteed: poor integration, unreliable outputs and hidden maintenance costs can outweigh benefits. Evaluation should therefore include quality, total cost, accessibility and the distribution of gains.\n\n## Risks, Limitations and Governance\nAI systems can reproduce biases in their training data, expose sensitive information or generate confident but incorrect statements. Risk controls include data minimization, access restrictions, human review for consequential decisions, clear user disclosures, audit trails and ongoing performance testing. Teams should document intended use, known limitations, escalation procedures and accountability before deployment. Independent evaluation is especially important when systems affect safety, rights or access to essential services.\n\n## Practical Recommendations\nStart with a narrowly defined problem and a measurable baseline. Test the system on representative cases, including unusual inputs and failure conditions. Compare results with a non-AI alternative, monitor errors after launch and provide a straightforward way for people to challenge or correct outcomes. Procurement decisions should consider privacy, security, interoperability and the ability to leave a vendor without losing essential records.\n\n## Conclusion\nAI can create meaningful value when it is matched to an appropriate task and introduced with realistic expectations. Sustainable adoption requires reliable measurement, human accountability, privacy protection and regular review. Organizations should expand deployment only when demonstrated benefits exceed the operational and social risks.";
+   const artifacts=[{filename:"AI_Worldwide_Impact_Report.pdf",format:"pdf",description:"Comprehensive report",content:documentContent}];
+   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"I prepared the report content.",image_prompt:"",image_options:[],artifacts})}]}}],usageMetadata:{totalTokenCount:240}}),{status:200});
+  }
   if(providerMode==="files"){
    const artifacts=[
     {filename:"main.py",format:"py",description:"Runnable calculator script",content:"def main():\n    print(2 + 2)\n\nif __name__ == \"__main__\":\n    main()\n"},
@@ -125,6 +134,15 @@ try{
  providerMode="placeholderFiles";
  r=await call(baseEnv,{messages:[{role:"user",content:"Create a Python calculator project and download main.py"}]});
  ok(r.status===200&&!r.data.artifacts&&Boolean(r.data.file_output_error),"descriptive placeholder text is rejected instead of being downloaded as source code");
+ providerMode="rawPdf";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Create a downloadable comprehensive PDF report about AI."}]});
+ ok(r.status===200&&!r.data.artifacts&&Boolean(r.data.file_output_error),"raw PDF object syntax is rejected instead of being shown as preview text");
+ providerMode="placeholderPdf";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Create a downloadable comprehensive PDF report about AI."}]});
+ ok(r.status===200&&!r.data.artifacts&&Boolean(r.data.file_output_error),"PDF documents containing ellipses and placeholder sections are rejected");
+ providerMode="validPdf";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Create a downloadable comprehensive PDF report about AI."}]});
+ ok(r.status===200&&r.data.artifacts?.[0]?.format==="pdf"&&r.data.artifacts[0].content.includes("## Conclusion"),"complete Markdown PDF document content passes validation for browser-side PDF rendering");
  providerMode="files";
  r=await call(baseEnv,{messages:[{role:"user",content:"Create a Python script for a small calculator project."}]});
  ok(r.status===200&&r.data.artifacts?.some(file=>file.filename==="main.py"),"natural-language Python script requests generate a downloadable main.py even without an explicit extension");
