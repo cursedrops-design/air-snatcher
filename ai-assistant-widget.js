@@ -193,6 +193,7 @@ export function mountAiCreator(api){
    const writeWrapped=(value,{font="helvetica",style="normal",size=10.5,color=[31,41,55],lineHeight=15,indent=0}={})=>{
     pdf.setFont(font,style);
     pdf.setFontSize(size);
+    pdf.setCharSpace(0);
     pdf.setTextColor(color[0],color[1],color[2]);
     const wrapped=wrapWords(value,Math.max(40,maxWidth-indent));
     for(const part of wrapped){
@@ -207,6 +208,7 @@ export function mountAiCreator(api){
     const fontSize=8.5,lineHeight=12,pad=9;
     pdf.setFont("courier","normal");
     pdf.setFontSize(fontSize);
+    pdf.setCharSpace(0);
     const wrapped=lines.flatMap(line=>pdf.splitTextToSize(line||" ",maxWidth-pad*2-8));
     let offset=0;
     while(offset<wrapped.length){
@@ -220,6 +222,7 @@ export function mountAiCreator(api){
      pdf.roundedRect(margin,y-pad,maxWidth,h,4,4,"FD");
      pdf.setFont("courier","normal");
      pdf.setFontSize(fontSize);
+     pdf.setCharSpace(0);
      pdf.setTextColor(51,65,85);
      chunk.forEach((part,index)=>pdf.text(part,margin+pad+4,y+index*lineHeight));
      y+=h+7;
@@ -227,7 +230,7 @@ export function mountAiCreator(api){
      if(offset<wrapped.length)addPage();
     }
    };
-   const lines=String(content||"").replace(/\r\n?/g,"\n").split("\n");
+   const lines=String(content||"").replace(/\r\n?/g,"\n").split("\n").filter(line=>!/^\s*(?:-{2,}|\*{3,}|_{3,})\s*$/.test(line));
    let firstHeading=true;
    for(const raw of lines){
     const line=raw.slice(0,2000);
