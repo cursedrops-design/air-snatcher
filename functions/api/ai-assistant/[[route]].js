@@ -138,7 +138,7 @@ function resolveNewsArticleUrl(raw){
 }
 function decodeHtml(v){return String(v||"").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Math.min(Number(n),1114111))).replace(/\s+/g," ").trim();}
 function wantsWebSearch(text){
- return /\b(search|research|look\s*up|find\s+(?:out|sources?|information)|sources?|references?|latest|today|current|currently|recent|news|this week|right now|on the internet|online|web search|verify|fact.?check|compare\s+(?:the\s+)?(?:web|online|sources))\b|internet\s*(?:par|pe|se)|web\s*(?:par|pe|se)|google\s*(?:par|pe)|aaj\s*ki|taaza|taza|abhi\s*ka|haal\s*hi\s*mein|ताज़ा|आज की|इंटरनेट पर|खोजो|सर्च करो/i.test(String(text||""));
+ return /\b(search|research|look\s*up|find\s+(?:out|sources?|information)|sources?|references?|latest|today|current|currently|recent|news|this week|right now|on the internet|(?:search|check|look|find|browse)\\s+(?:it\\s+)?online|online\\s+(?:sources?|search|research)|web search|verify|fact.?check|compare\s+(?:the\s+)?(?:web|online|sources))\b|internet\s*(?:par|pe|se)|web\s*(?:par|pe|se)|google\s*(?:par|pe)|aaj\s*ki|taaza|taza|abhi\s*ka|haal\s*hi\s*mein|ताज़ा|आज की|इंटरनेट पर|खोजो|सर्च करो/i.test(String(text||""));
 }
 function wantsDeepResearch(text){
  return /\b(deep\s*research|in.?depth research|comprehensive research|research report|compare (?:multiple|several|different) sources|multiple sources|detailed analysis|investigate|literature review)\b|gehrai\s*se\s*research|detail\s*mein\s*research/i.test(String(text||""));
