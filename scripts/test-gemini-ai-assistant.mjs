@@ -123,6 +123,7 @@ try{
  r=await call(baseEnv,{messages:[{role:"user",content:"Latest AI news this week with source links and dates"}]});
  ok(r.status===200&&r.data.intent==="web_search"&&r.data.reply.includes("Live web search is temporarily unavailable")&&!r.data.reply.includes("AI research breakthrough announced")&&providerCalls===callsBeforeEmpty,"empty live news feeds return an explicit unavailable result instead of fabricated headlines");
  rssSearchMode="results";bingSearchMode="results";duckDuckGoMode="results";
+ generalSearchCalls=0;generalSearchRequests=[];
  r=await call(baseEnv,{messages:[{role:"user",content:"Do deep research on renewable energy storage and compare multiple sources"}]});
  ok(r.status===200&&webPageCalls>0,"deep research reads result pages rather than relying only on snippets");
  ok(generalSearchCalls>=9&&["bing.com","google.com","mojeek.com"].every(host=>generalSearchRequests.some(url=>url.includes(host))),"general research fans out across Bing, Google and Mojeek using multiple query variations");
