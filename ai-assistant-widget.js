@@ -155,34 +155,106 @@ export function mountAiCreator(api){
   };
   const makePdfBlob=async content=>{
    const JsPDF=await loadPdfLibrary();
-   const pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true});
+   const pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true,putOnlyUsedFonts:true});
    const pageWidth=pdf.internal.pageSize.getWidth(),pageHeight=pdf.internal.pageSize.getHeight();
-   const margin=48,maxWidth=pageWidth-margin*2;
-   let y=margin,inCode=false;
-   pdf.setProperties({title:"AIR SNATCHER generated document",subject:"AI-generated PDF document",creator:"AIR SNATCHER"});
-   const addPageIfNeeded=height=>{if(y+height>pageHeight-margin){pdf.addPage();y=margin;}};
-   const writeWrapped=(value,{font="helvetica",style="normal",size=10,color=[31,41,55],lineHeight=14,indent=0}={})=>{
-    pdf.setFont(font,style);pdf.setFontSize(size);pdf.setTextColor(...color);
-    const wrapped=pdf.splitTextToSize(String(value||" "),Math.max(40,maxWidth-indent));
-    for(const part of wrapped){addPageIfNeeded(lineHeight);pdf.text(part,margin+indent,y);y+=lineHeight;}
+   const margin=54,maxWidth=pageWidth-margin*2,footerY=pageHeight-30;
+   let y=margin+18,inCode=false,codeLines=[];
+   const paintWhitePage=()=>{
+    pdf.setFillColor(255,255,255);
+    pdf.rect(0,0,pageWidth,pageHeight,"F");
    };
-   const codeFence=String.fromCharCode(96).repeat(3);
-   for(const raw of String(content||"").replace(/\r\n?/g,"\n").split("\n")){
-    const line=raw.slice(0,2000);
-    if(line.trimStart().startsWith(codeFence)){inCode=!inCode;y+=5;continue;}
-    if(!line.trim()){y+=8;addPageIfNeeded(8);continue;}
-    if(!inCode&&/^#{1,3}\s+/.test(line)){
-     y+=5;writeWrapped(line.replace(/^#{1,3}\s+/,""),{font:"helvetica",style:"bold",size:16,color:[15,23,42],lineHeight:21});y+=4;
-    }else if(inCode||/^\s{2,}/.test(line)){
-     writeWrapped(line,{font:"courier",style:"normal",size:8,color:[51,65,85],lineHeight:11,indent:8});
-    }else if(/^\s*[-*+]\s+/.test(line)){
-     writeWrapped("- "+line.replace(/^\s*[-*+]\s+/,""),{size:10,lineHeight:14,indent:8});
-    }else if(/^\s*\d+[.)]\s+/.test(line)){
-     writeWrapped(line.trim(),{size:10,lineHeight:14,indent:8});
-    }else{
-     const clean=line.replace(/\*\*(.*?)\*\*/g,"$1").replace(/\*(.*?)\*/g,"$1");
-     writeWrapped(clean,{size:10,lineHeight:14});
+   paintWhitePage();
+   pdf.setProperties({title:"AIR SNATCHER generated document",subject:"AI-generated PDF document",creator:"AIR SNATCHER"});
+   const addPage=()=>{
+    pdf.addPage();
+    paintWhitePage();
+    y=margin+18;
+   };
+   const addPageIfNeeded=height=>{
+    if(y+height>footerY-18)addPage();
+   };
+   const writeWrapped=(value,{font="helvetica",style="normal",size=10.5,color=[31,41,55],lineHeight=15,indent=0}={})=>{
+    pdf.setFont(font,style);
+    pdf.setFontSize(size);
+    pdf.setTextColor(color[0],color[1],color[2]);
+    const wrapped=pdf.splitTextToSize(String(value||" "),Math.max(40,maxWidth-indent));
+    for(const part of wrapped){
+     addPageIfNeeded(lineHeight);
+     pdf.text(part,margin+indent,y,{baseline:"alphabetic"});
+     y+=lineHeight;
     }
+   };
+   const flushCode=()=>{
+    if(!codeLines.length)return;
+    const lines=codeLines.splice(0);
+    const fontSize=8.5,lineHeight=12,pad=9;
+    pdf.setFont("courier","normal");
+    pdf.setFontSize(fontSize);
+    const wrapped=lines.flatMap(line=>pdf.splitTextToSize(line||" ",maxWidth-pad*2-8));
+    let offset=0;
+    while(offset<wrapped.length){
+     if(y+lineHeight+pad*2>footerY-18)addPage();
+     const available=Math.max(lineHeight,footerY-y-18-pad*2);
+     const fit=Math.max(1,Math.floor(available/lineHeight));
+     const chunk=wrapped.slice(offset,offset+fit);
+     const h=chunk.length*lineHeight+pad*2;
+     pdf.setFillColor(245,247,250);
+     pdf.setDrawColor(226,232,240);
+     pdf.roundedRect(margin,y-pad,maxWidth,h,4,4,"FD");
+     pdf.setFont("courier","normal");
+     pdf.setFontSize(fontSize);
+     pdf.setTextColor(51,65,85);
+     chunk.forEach((part,index)=>pdf.text(part,margin+pad+4,y+index*lineHeight));
+     y+=h+7;
+     offset+=fit;
+     if(offset<wrapped.length)addPage();
+    }
+   };
+   const lines=String(content||"").replace(/\r\n?/g,"\n").split("\n");
+   let firstHeading=true;
+   for(const raw of lines){
+    const line=raw.slice(0,2000);
+    if(line.trimStart().startsWith(String.fromCharCode(96).repeat(3))){
+     if(inCode){inCode=false;flushCode();y+=3;}
+     else{inCode=true;codeLines=[];y+=3;}
+     continue;
+    }
+    if(inCode){codeLines.push(line);continue;}
+    if(!line.trim()){y+=7;addPageIfNeeded(7);continue;}
+    const heading=line.match(/^(#{1,4})\s+(.+)$/);
+    if(heading){
+     const level=heading[1].length,title=heading[2].replace(/\*\*/g,"").trim();
+     y+=level===1?12:8;
+     const size=level===1?20:level===2?15:level===3?12:11;
+     addPageIfNeeded(size+9);
+     writeWrapped(title,{font:"helvetica",style:"bold",size,color:level===1?[15,23,42]:[30,64,92],lineHeight:size+5});
+     if(level===1&&firstHeading){firstHeading=false;y+=5;}
+     else y+=3;
+     continue;
+    }
+    if(/^[-*+]\s+/.test(line)){
+     writeWrapped("-  "+line.replace(/^[-*+]\s+/,"").replace(/\*\*(.*?)\*\*/g,"$1"),{size:10.5,lineHeight:15,indent:5});
+     continue;
+    }
+    if(/^\d+[.)]\s+/.test(line)){
+     writeWrapped(line.replace(/\*\*(.*?)\*\*/g,"$1"),{size:10.5,lineHeight:15,indent:5});
+     continue;
+    }
+    const clean=line.replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1").replace(/\*(.*?)\*/g,"$1");
+    writeWrapped(clean,{size:10.5,lineHeight:15});
+   }
+   if(inCode)flushCode();
+   const totalPages=pdf.internal.getNumberOfPages();
+   for(let page=1;page<=totalPages;page++){
+    pdf.setPage(page);
+    pdf.setDrawColor(226,232,240);
+    pdf.setLineWidth(.6);
+    pdf.line(margin,footerY-10,pageWidth-margin,footerY-10);
+    pdf.setFont("helvetica","normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(100,116,139);
+    pdf.text("AIR SNATCHER  -  Generated document",margin,footerY+5);
+    pdf.text("Page "+page+" of "+totalPages,pageWidth-margin,footerY+5,{align:"right"});
    }
    return pdf.output("blob");
   };
