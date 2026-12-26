@@ -46,7 +46,7 @@ let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;console.log("PASS "+m)};
 try{
  const groqEnv={...baseEnv,GROQ_API_KEY:"groq-test-secret",GROQ_FREE_TIER_CONFIRMED:"true"};
  let r=await call(groqEnv);
- console.log("Groq test diagnostics", {status:r.status,engine:r.data.engine,groqCalls,providerCalls,workerCalls});
+ console.log("Groq test diagnostics", {status:r.status,error:r.data.error,engine:r.data.engine,groqCalls,providerCalls,workerCalls});
  ok(r.status===200&&r.data.engine?.includes("Groq")&&groqCalls===1&&providerCalls===0&&workerCalls===0,"Groq is the primary text provider");
  ok(lastGroqRequest.body.model==="llama-3.3-70b-versatile"&&lastGroqRequest.headers.Authorization==="Bearer groq-test-secret"&&!JSON.stringify(r.data).includes("groq-test-secret"),"Groq model and server-side key are correct");
  groqMode="error";
