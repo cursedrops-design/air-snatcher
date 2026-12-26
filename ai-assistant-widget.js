@@ -160,28 +160,27 @@ export function mountAiCreator(api){
    const margin=48,maxWidth=pageWidth-margin*2;
    let y=margin,inCode=false;
    pdf.setProperties({title:"AIR SNATCHER generated document",subject:"AI-generated PDF document",creator:"AIR SNATCHER"});
-   const addPageIfNeeded=height=>{
-    if(y+height>pageHeight-margin){pdf.addPage();y=margin;}
-   };
+   const addPageIfNeeded=height=>{if(y+height>pageHeight-margin){pdf.addPage();y=margin;}};
    const writeWrapped=(value,{font="helvetica",style="normal",size=10,color=[31,41,55],lineHeight=14,indent=0}={})=>{
     pdf.setFont(font,style);pdf.setFontSize(size);pdf.setTextColor(...color);
     const wrapped=pdf.splitTextToSize(String(value||" "),Math.max(40,maxWidth-indent));
     for(const part of wrapped){addPageIfNeeded(lineHeight);pdf.text(part,margin+indent,y);y+=lineHeight;}
    };
-   for(const raw of String(content||"").replace(/\\r\\n?/g,"\\n").split("\\n")){
+   const codeFence=String.fromCharCode(96).repeat(3);
+   for(const raw of String(content||"").replace(/\r\n?/g,"\n").split("\n")){
     const line=raw.slice(0,2000);
-    if(/^\\s*`{3}/.test(line)){inCode=!inCode;y+=5;continue;}
+    if(line.trimStart().startsWith(codeFence)){inCode=!inCode;y+=5;continue;}
     if(!line.trim()){y+=8;addPageIfNeeded(8);continue;}
-    if(!inCode&&/^#{1,3}\\s+/.test(line)){
-     y+=5;writeWrapped(line.replace(/^#{1,3}\\s+/,""),{font:"helvetica",style:"bold",size:16,color:[15,23,42],lineHeight:21});y+=4;
-    }else if(inCode||/^\\s{2,}/.test(line)){
+    if(!inCode&&/^#{1,3}\s+/.test(line)){
+     y+=5;writeWrapped(line.replace(/^#{1,3}\s+/,""),{font:"helvetica",style:"bold",size:16,color:[15,23,42],lineHeight:21});y+=4;
+    }else if(inCode||/^\s{2,}/.test(line)){
      writeWrapped(line,{font:"courier",style:"normal",size:8,color:[51,65,85],lineHeight:11,indent:8});
-    }else if(/^\\s*[-*+]\\s+/.test(line)){
-     writeWrapped("- "+line.replace(/^\\s*[-*+]\\s+/,""),{size:10,lineHeight:14,indent:8});
-    }else if(/^\\s*\\d+[.)]\\s+/.test(line)){
+    }else if(/^\s*[-*+]\s+/.test(line)){
+     writeWrapped("- "+line.replace(/^\s*[-*+]\s+/,""),{size:10,lineHeight:14,indent:8});
+    }else if(/^\s*\d+[.)]\s+/.test(line)){
      writeWrapped(line.trim(),{size:10,lineHeight:14,indent:8});
     }else{
-     const clean=line.replace(/\\*\\*(.*?)\\*\\*/g,"$1").replace(/\\*(.*?)\\*/g,"$1").replace(/\\x60(.*?)\\x60/g,"$1");
+     const clean=line.replace(/\*\*(.*?)\*\*/g,"$1").replace(/\*(.*?)\*/g,"$1");
      writeWrapped(clean,{size:10,lineHeight:14});
     }
    }
