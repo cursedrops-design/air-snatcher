@@ -379,9 +379,11 @@ async function webSearchContext(messages, countryCode=""){
  if(googleRssResult.status==="rejected")console.warn("AI Google News RSS search failed",JSON.stringify({name:safeString(googleRssResult.reason?.name,60),message:safeString(googleRssResult.reason?.message,180)}));
  if(bingRssResult.status==="rejected")console.warn("AI Bing News RSS search failed",JSON.stringify({name:safeString(bingRssResult.reason?.name,60),message:safeString(bingRssResult.reason?.message,180)}));
  console.log("AI web search provider counts",JSON.stringify({duck:duckResults.length,google:googleRssResults.length,bing:bingRssResults.length,duckStatus:duckResult.status,googleStatus:googleRssResult.status,bingStatus:bingRssResult.status,dated:wantsDatedNews(latest)}));
- const yahooResults=yahooResult.status==="fulfilled"?yahooResult.value:[],bbcResults=bbcResult.status==="fulfilled"?bbcResult.value:[],globalResults=globalResult.status==="fulfilled"?globalResult.value:[],generalResults=generalResult.status==="fulfilled"?generalResult.value:[];\n if(generalResult.status==="rejected")console.warn("AI broad web search failed",JSON.stringify({message:safeString(generalResult.reason?.message,180)}));
+ const yahooResults=yahooResult.status==="fulfilled"?yahooResult.value:[],bbcResults=bbcResult.status==="fulfilled"?bbcResult.value:[],globalResults=globalResult.status==="fulfilled"?globalResult.value:[],generalResults=generalResult.status==="fulfilled"?generalResult.value:[];
+ if(generalResult.status==="rejected")console.warn("AI broad web search failed",JSON.stringify({message:safeString(generalResult.reason?.message,180)}));
  console.log("AI additional news feed counts",JSON.stringify({yahoo:yahooResults.length,bbc:bbcResults.length,global:globalResults.length,yahooStatus:yahooResult.status,bbcStatus:bbcResult.status,globalStatus:globalResult.status,worldGeneral}));
- const groups=wantsDatedNews(latest)?[googleRssResults,bingRssResults,yahooResults,globalResults,bbcResults,duckResults,generalResults]:[generalResults,duckResults,googleRssResults,bingRssResults,yahooResults];\n const maxResults=deep?20:12;
+ const groups=wantsDatedNews(latest)?[googleRssResults,bingRssResults,yahooResults,globalResults,bbcResults,duckResults,generalResults]:[generalResults,duckResults,googleRssResults,bingRssResults,yahooResults];
+ const maxResults=deep?20:12;
  const seen=new Set(),titles=new Set(),results=[],publisherCounts=new Map();
  const candidates=[];
  for(let i=0;i<Math.max(...groups.map(g=>g.length),0);i++)for(const g of groups)if(g[i])candidates.push(g[i]);
