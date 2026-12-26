@@ -113,7 +113,7 @@ try{
  rssSearchMode="empty";bingSearchMode="empty";
  const callsBeforeEmpty=providerCalls;
  r=await call(baseEnv,{messages:[{role:"user",content:"Latest AI news this week with source links and dates"}]});
- ok(r.status===200&&r.data.intent==="web_search"&&r.data.reply.includes("no recent, dated news articles")&&!r.data.reply.includes("AI research breakthrough announced")&&providerCalls===callsBeforeEmpty,"empty live news feeds return an explicit unavailable result instead of fabricated headlines");
+ ok(r.status===200&&r.data.intent==="web_search"&&r.data.reply.includes("Live web search is temporarily unavailable")&&!r.data.reply.includes("AI research breakthrough announced")&&providerCalls===callsBeforeEmpty,"empty live news feeds return an explicit unavailable result instead of fabricated headlines");
  rssSearchMode="results";bingSearchMode="results";duckDuckGoMode="results";
  r=await call(baseEnv,{messages:[{role:"user",content:"Do deep research on renewable energy storage and compare multiple sources"}]});
  ok(r.status===200&&webPageCalls>0,"deep research reads result pages rather than relying only on snippets");
