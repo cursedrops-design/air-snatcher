@@ -176,6 +176,7 @@ export function mountAiCreator(api){
     for(const part of wrapped){if(y>pageHeight-margin)nextPage();ctx.fillText(part,margin+(code?10:0),y);y+=heading?45:lineHeight;}
     if(heading)y+=10;
    };
+   pageStart();
    for(const raw of String(content||"").replace(/\r\n?/g,"\n").split("\n")){
     const line=raw.slice(0,2000);
     if(/^\s*\x60{3}/.test(line)){inCode=!inCode;y+=8;continue;}
@@ -195,7 +196,7 @@ export function mountAiCreator(api){
     const name=document.createElement("div");name.className="as-ai-file-name";name.textContent="📄 "+file.filename;card.appendChild(name);
     if(file.description){const desc=document.createElement("div");desc.className="as-ai-file-description";desc.textContent=file.description;card.appendChild(desc);}
     const preview=document.createElement("details");preview.className="as-ai-file-preview";
-    const summary=document.createElement("summary");summary.textContent="Preview file contents";
+    const summary=document.createElement("summary");summary.textContent="Preview file contents";preview.open=true;
     const pre=document.createElement("pre");pre.textContent=file.content.slice(0,4500)+(file.content.length>4500?"\n… preview truncated":"");
     preview.append(summary,pre);card.appendChild(preview);
     const button=document.createElement("button");button.type="button";button.className="as-ai-file-download";button.textContent="Download "+file.filename;
@@ -203,8 +204,10 @@ export function mountAiCreator(api){
     button.addEventListener("click",async()=>{
      button.disabled=true;button.textContent="Preparing download…";status.textContent="";
      try{
+      if(typeof file.content!=="string"||!file.content.trim())throw Error("This file has no content. It was not downloaded.");
       const extension=String(file.format||file.filename.split(".").pop()).toLowerCase();
       const blob=extension==="pdf"?await makePdfBlob(file.content):new Blob([file.content],{type:String(file.mime_type||"text/plain")+";charset=utf-8"});
+      if(!blob.size)throw Error("The generated file is empty. Please retry generation.");
       const url=URL.createObjectURL(blob),anchor=document.createElement("a");anchor.href=url;anchor.download=file.filename;anchor.style.display="none";document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
       button.textContent="Downloaded "+file.filename;
      }catch(error){status.textContent=String(error?.message||"File export failed.");button.textContent="Retry download";button.disabled=false;return;}
