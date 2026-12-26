@@ -31,6 +31,10 @@ globalThis.fetch=async(url,options={})=>{
   if(providerMode==="error")return new Response(JSON.stringify({error:{message:"Gemini provider error"}}),{status:500});
   if(providerMode==="quota")return new Response(JSON.stringify({error:{message:"RESOURCE_EXHAUSTED quota exceeded"}}),{status:429});
   if(providerMode==="post")return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"post_draft",reply_text:"AI tools can make research faster. Verify important facts before publishing. What tool do you use? #AI #Creators",image_prompt:"A creator researching AI tools at a laptop, realistic editorial photography",image_options:[]})}]}}],usageMetadata:{totalTokenCount:72}}),{status:200});
+  if(providerMode==="placeholderFiles"){
+   const artifacts=[{filename:"main.py",format:"py",description:"Calculator",content:"No external packages needed for this simple calculator."}];
+   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"Created calculator.",image_prompt:"",image_options:[],artifacts})}]}}],usageMetadata:{totalTokenCount:40}}),{status:200});
+  }
   if(providerMode==="emptyFiles"){
    const artifacts=[{filename:"empty.py",format:"py",description:"Empty test file",content:"   "}];
    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({intent:"text",reply_text:"Created empty file.",image_prompt:"",image_options:[],artifacts})}]}}],usageMetadata:{totalTokenCount:40}}),{status:200});
@@ -118,6 +122,9 @@ try{
  providerMode="emptyFiles";
  r=await call(baseEnv,{messages:[{role:"user",content:"Create a downloadable empty test.py file"}]});
  ok(r.status===200&&!r.data.artifacts&&Boolean(r.data.file_output_error),"empty provider artifacts are rejected and never offered as downloads");
+ providerMode="placeholderFiles";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Create a Python calculator project and download main.py"}]});
+ ok(r.status===200&&!r.data.artifacts&&Boolean(r.data.file_output_error),"descriptive placeholder text is rejected instead of being downloaded as source code");
  providerMode="files";
  r=await call(baseEnv,{messages:[{role:"user",content:"Create a Python script for a small calculator project."}]});
  ok(r.status===200&&r.data.artifacts?.some(file=>file.filename==="main.py"),"natural-language Python script requests generate a downloadable main.py even without an explicit extension");
