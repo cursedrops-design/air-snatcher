@@ -300,6 +300,50 @@ function effectiveSearchRequest(messages){
  }
  return latest;
 }
+async function generalWebSearch(query,engine){
+ const endpoints={
+  bing:"https://www.bing.com/search?q="+encodeURIComponent(query)+"&count=10",
+  google:"https://www.google.com/search?q="+encodeURIComponent(query)+"&num=10",
+  mojeek:"https://www.mojeek.com/search?q="+encodeURIComponent(query)
+ };
+ const endpoint=endpoints[engine];if(!endpoint)return [];
+ const response=await fetch(endpoint,{headers:{"Accept":"text/html","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},signal:AbortSignal.timeout(6500)});
+ if(!response.ok)throw Error(engine+" web search HTTP "+response.status);
+ const html=(await response.text()).slice(0,260000),found=[],seen=new Set();
+ const anchors=[...html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+ for(const match of anchors){
+  let href=decodeHtml(match[1]);try{
+   const parsed=new URL(href,endpoint);
+   if((parsed.hostname==="www.google.com"||parsed.hostname==="google.com")&&parsed.pathname==="/url")href=parsed.searchParams.get("q")||parsed.searchParams.get("url")||href;
+   else if(parsed.hostname.endsWith("bing.com")&&parsed.pathname==="/ck/a"){const encoded=parsed.searchParams.get("u")||"";try{href=encoded.startsWith("a1")?atob(encoded.slice(2).replace(/-/g,"+").replace(/_/g,"/")):encoded||href;}catch{href=encoded||href;}}
+  }catch{}
+  const safe=safePublicUrl(href),title=decodeHtml(match[2].replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
+  if(!safe||!title||title.length<12||seen.has(safe.href))continue;
+  const host=safe.hostname.toLowerCase();
+  if(host.includes("google.")||host.endsWith("bing.com")||host.endsWith("mojeek.com")||host.endsWith("duckduckgo.com")||/^(accounts|support|policies)\./.test(host))continue;
+  if(/^(javascript:|mailto:|#)/i.test(href))continue;
+  const pos=match.index||0,near=html.slice(Math.max(0,pos-900),Math.min(html.length,pos+1700));
+  const snippetMatch=near.match(/<(?:p|div)[^>]*>([\s\S]{30,700}?)<\/(?:p|div)>/i);
+  const snippet=decodeHtml((snippetMatch?.[1]||"").replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
+  seen.add(safe.href);
+  found.push({title:title.slice(0,220),url:safe.href,snippet:snippet.slice(0,450),publisher:host.replace(/^www\./,"")});
+  if(found.length>=6)break;
+ }
+ return found;
+}
+async function runGeneralWebSearch(query){
+ const variants=[query,query+" official sources",query+" research analysis"];
+ const jobs=[];
+ for(const engine of ["bing","google","mojeek"])for(const variant of variants)jobs.push({engine,query:variant,promise:generalWebSearch(variant,engine)});
+ const settled=await Promise.allSettled(jobs.map(job=>job.promise)),results=[],counts={bing:0,google:0,mojeek:0},failures=[];
+ settled.forEach((entry,index)=>{
+  const job=jobs[index];
+  if(entry.status==="fulfilled"){counts[job.engine]+=entry.value.length;results.push(...entry.value);}
+  else failures.push({engine:job.engine,message:safeString(entry.reason?.message,160)});
+ });
+ console.log("AI broad web search provider counts",JSON.stringify({counts,failures:failures.slice(0,6),queryVariants:variants.length}));
+ return results;
+}
 async function webSearchContext(messages, countryCode=""){
  const latest=effectiveSearchRequest(messages);if(!wantsWebSearch(latest))return "";
  const deep=wantsDeepResearch(latest),baseQuery=buildWebSearchQuery(latest);
@@ -327,7 +371,7 @@ async function webSearchContext(messages, countryCode=""){
  };
  // Query both free sources concurrently: a slow/blocked first provider no longer prevents fallback.
  const worldGeneral=wantsDatedNews(latest)&&(explicitWorld||query==="world news");
- const [duckResult,googleRssResult,bingRssResult,yahooResult,bbcResult,globalResult]=await Promise.allSettled([searchDuckDuckGo(),googleNewsRssSearch(dated&&last24?query+" when:1d":query),bingNewsRssSearch(query),additionalNewsRssSearch(query),worldGeneral?additionalNewsRssSearch(query,true):Promise.resolve([]),worldGeneral?globalNewsRssSearch():Promise.resolve([])]);
+ const [duckResult,googleRssResult,bingRssResult,yahooResult,bbcResult,globalResult,generalResult]=await Promise.allSettled([searchDuckDuckGo(),googleNewsRssSearch(dated&&last24?query+" when:1d":query),bingNewsRssSearch(query),additionalNewsRssSearch(query),worldGeneral?additionalNewsRssSearch(query,true):Promise.resolve([]),worldGeneral?globalNewsRssSearch():Promise.resolve([]),runGeneralWebSearch(query)]);
  const duckResults=duckResult.status==="fulfilled"?duckResult.value:[];
  const googleRssResults=googleRssResult.status==="fulfilled"?googleRssResult.value:[];
  const bingRssResults=bingRssResult.status==="fulfilled"?bingRssResult.value:[];
@@ -335,18 +379,24 @@ async function webSearchContext(messages, countryCode=""){
  if(googleRssResult.status==="rejected")console.warn("AI Google News RSS search failed",JSON.stringify({name:safeString(googleRssResult.reason?.name,60),message:safeString(googleRssResult.reason?.message,180)}));
  if(bingRssResult.status==="rejected")console.warn("AI Bing News RSS search failed",JSON.stringify({name:safeString(bingRssResult.reason?.name,60),message:safeString(bingRssResult.reason?.message,180)}));
  console.log("AI web search provider counts",JSON.stringify({duck:duckResults.length,google:googleRssResults.length,bing:bingRssResults.length,duckStatus:duckResult.status,googleStatus:googleRssResult.status,bingStatus:bingRssResult.status,dated:wantsDatedNews(latest)}));
- const yahooResults=yahooResult.status==="fulfilled"?yahooResult.value:[],bbcResults=bbcResult.status==="fulfilled"?bbcResult.value:[],globalResults=globalResult.status==="fulfilled"?globalResult.value:[];
+ const yahooResults=yahooResult.status==="fulfilled"?yahooResult.value:[],bbcResults=bbcResult.status==="fulfilled"?bbcResult.value:[],globalResults=globalResult.status==="fulfilled"?globalResult.value:[],generalResults=generalResult.status==="fulfilled"?generalResult.value:[];
+ if(generalResult.status==="rejected")console.warn("AI broad web search failed",JSON.stringify({message:safeString(generalResult.reason?.message,180)}));
  console.log("AI additional news feed counts",JSON.stringify({yahoo:yahooResults.length,bbc:bbcResults.length,global:globalResults.length,yahooStatus:yahooResult.status,bbcStatus:bbcResult.status,globalStatus:globalResult.status,worldGeneral}));
- const groups=wantsDatedNews(latest)?[googleRssResults,bingRssResults,yahooResults,globalResults,bbcResults,duckResults]:[duckResults,googleRssResults,bingRssResults,yahooResults];
+ const groups=wantsDatedNews(latest)?[googleRssResults,bingRssResults,yahooResults,globalResults,bbcResults,duckResults,generalResults]:[generalResults,duckResults,googleRssResults,bingRssResults,yahooResults];
+ const maxResults=deep?20:12;
  const seen=new Set(),titles=new Set(),results=[],publisherCounts=new Map();
  const candidates=[];
  for(let i=0;i<Math.max(...groups.map(g=>g.length),0);i++)for(const g of groups)if(g[i])candidates.push(g[i]);
+ const queryTerms=query.toLowerCase().split(/[^a-z0-9]+/).filter(term=>term.length>2);
+ const relevance=item=>{const text=(String(item.title||"")+" "+String(item.snippet||"")+" "+String(item.publisher||"")).toLowerCase();return queryTerms.reduce((score,term)=>score+(text.includes(term)?1:0),0);};
+ candidates.sort((a,b)=>relevance(b)-relevance(a)||(Date.parse(b.published||"")||0)-(Date.parse(a.published||"")||0));
  for(const item of candidates){
+  if(dated&&!Number.isFinite(Date.parse(item.published||"")))continue;
   const key=String(item.url||"").toLowerCase().replace(/\/$/,""),title=String(item.title||"").toLowerCase().replace(/\s+/g," ").trim();
   const publisher=String(item.publisher||"").toLowerCase().trim()||new URL(item.url).hostname;
   if(!key||seen.has(key)||titles.has(title)||(publisherCounts.get(publisher)||0)>=2)continue;
   seen.add(key);titles.add(title);publisherCounts.set(publisher,(publisherCounts.get(publisher)||0)+1);results.push(item);
-  if(results.length>=12)break;
+  if(results.length>=maxResults)break;
  }
  if(!results.length)return "\nWEB SEARCH STATUS: The free search and news feeds did not return usable results. Do not invent sources, headlines, dates, or URLs. Tell the user live search is temporarily unavailable.";
  const hoursMatch=latest.match(/(?:last|past|pichle|pichhle|pichli|pichhli|within)\s+(\d{1,3})\s*(?:hours?|hrs?|ghant(?:e|on|o|a)?)\b|(\d{1,3})\s*(?:घंटे|घंटों|घंटा)/i);
