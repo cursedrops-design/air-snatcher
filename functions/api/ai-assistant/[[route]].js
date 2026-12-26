@@ -315,7 +315,7 @@ async function generalWebSearch(query,engine){
   let href=decodeHtml(match[1]);try{
    const parsed=new URL(href,endpoint);
    if((parsed.hostname==="www.google.com"||parsed.hostname==="google.com")&&parsed.pathname==="/url")href=parsed.searchParams.get("q")||parsed.searchParams.get("url")||href;
-   else if(parsed.hostname.endsWith("bing.com")&&parsed.pathname==="/ck/a")href=parsed.searchParams.get("u")||href;
+   else if(parsed.hostname.endsWith("bing.com")&&parsed.pathname==="/ck/a"){const encoded=parsed.searchParams.get("u")||"";try{href=encoded.startsWith("a1")?atob(encoded.slice(2).replace(/-/g,"+").replace(/_/g,"/")):encoded||href;}catch{href=encoded||href;}}
   }catch{}
   const safe=safePublicUrl(href),title=decodeHtml(match[2].replace(/<[^>]+>/g," ")).replace(/\s+/g," ").trim();
   if(!safe||!title||title.length<12||seen.has(safe.href))continue;
