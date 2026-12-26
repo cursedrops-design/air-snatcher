@@ -391,6 +391,7 @@ async function webSearchContext(messages, countryCode=""){
  const relevance=item=>{const text=(String(item.title||"")+" "+String(item.snippet||"")+" "+String(item.publisher||"")).toLowerCase();return queryTerms.reduce((score,term)=>score+(text.includes(term)?1:0),0);};
  candidates.sort((a,b)=>relevance(b)-relevance(a)||(Date.parse(b.published||"")||0)-(Date.parse(a.published||"")||0));
  for(const item of candidates){
+  if(dated&&!Number.isFinite(Date.parse(item.published||"")))continue;
   const key=String(item.url||"").toLowerCase().replace(/\/$/,""),title=String(item.title||"").toLowerCase().replace(/\s+/g," ").trim();
   const publisher=String(item.publisher||"").toLowerCase().trim()||new URL(item.url).hostname;
   if(!key||seen.has(key)||titles.has(title)||(publisherCounts.get(publisher)||0)>=2)continue;
