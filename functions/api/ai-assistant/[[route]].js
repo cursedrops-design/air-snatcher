@@ -339,7 +339,7 @@ function calculateToolContext(text){
 async function groqClassify(env,system,messages){
  if(!env.GROQ_API_KEY||env.GROQ_FREE_TIER_CONFIRMED!=="true")throw Error("Groq free tier not configured");
  const rules='Return a JSON object with intent, reply_text, image_prompt, image_options. intent must be text, clarification, post_draft, image, or campaign_pack. Answer general questions directly in the user language, use chat history and provided web sources with Markdown links. Only use post_draft for a requested complete publishable social post; questions are clarification. For image or campaign_pack return exactly three distinct image_options objects with title, style, prompt, hook_text; prompts must be subject-specific, realistic, 16:9, no text, no letters, no watermark, no logos. For other intents image_options is [] and image_prompt is empty except post_draft, which needs a subject-specific image_prompt. Never invent live facts.';
- const res=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"llama-3.3-70b-versatile",messages:[{role:"system",content:system+"\n"+rules},...messages],response_format:{type:"json_object"},temperature:0.65,max_tokens:4096}),signal:AbortSignal.timeout(5500)});
+ const res=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"openai/gpt-oss-120b",messages:[{role:"system",content:system+"\n"+rules},...messages],response_format:{type:"json_object"},temperature:0.65,max_tokens:4096}),signal:AbortSignal.timeout(5500)});
  if(!res.ok)throw Object.assign(Error("Groq unavailable"),{status:res.status});
  const data=await res.json(),parsed=JSON.parse(data.choices?.[0]?.message?.content||"{}");
  if(!["text","clarification","post_draft","image","campaign_pack"].includes(parsed.intent)||typeof parsed.reply_text!=="string"||!parsed.reply_text.trim())throw Error("Invalid Groq response");
@@ -350,7 +350,7 @@ async function groqClassify(env,system,messages){
 async function assistantReply(env,db,day,system,messages,mode){
  try{
   const result=await groqClassify(env,system,messages);
-  return {reply:result.reply_text,engine:"Groq · Llama 3.3 70B",intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
+  return {reply:result.reply_text,engine:"Groq · GPT-OSS 120B",intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options};
  }catch(error){console.warn("AI Groq unavailable",JSON.stringify({status:error?.status||null}));}
  let geminiError;
  try{

@@ -48,7 +48,7 @@ try{
  let r=await call(groqEnv);
  console.log("Groq test diagnostics", {status:r.status,error:r.data.error,engine:r.data.engine,groqCalls,providerCalls,workerCalls});
  ok(r.status===200&&r.data.engine?.includes("Groq")&&groqCalls===1&&providerCalls===0&&workerCalls===0,"Groq is the primary text provider");
- ok(lastGroqRequest.body.model==="llama-3.3-70b-versatile"&&lastGroqRequest.headers.Authorization==="Bearer groq-test-secret"&&!JSON.stringify(r.data).includes("groq-test-secret"),"Groq model and server-side key are correct");
+ ok(lastGroqRequest.body.model==="openai/gpt-oss-120b"&&lastGroqRequest.headers.Authorization==="Bearer groq-test-secret"&&!JSON.stringify(r.data).includes("groq-test-secret"),"Groq model and server-side key are correct");
  groqMode="error";
  r=await call(groqEnv);
  ok(r.status===200&&r.data.engine.includes("Gemini AI")&&providerCalls===1&&workerCalls===0,"Groq failure falls back to Gemini");
