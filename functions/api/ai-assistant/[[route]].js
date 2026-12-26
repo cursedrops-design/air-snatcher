@@ -262,6 +262,28 @@ async function additionalNewsRssSearch(query,worldFeed=false){
  return results;
 }
 // Resolve short follow-ups against the user's preceding search topic.
+async function globalNewsRssSearch(){
+ const feeds=[
+  {url:"https://www.theguardian.com/world/rss",publisher:"The Guardian"},
+  {url:"https://www.aljazeera.com/xml/rss/all.xml",publisher:"Al Jazeera"},
+  {url:"https://rss.dw.com/xml/rss-en-all",publisher:"DW"},
+  {url:"https://feeds.npr.org/1004/rss.xml",publisher:"NPR"}
+ ];
+ const settled=await Promise.allSettled(feeds.map(async feed=>{
+  const response=await fetch(feed.url,{headers:{"Accept":"application/rss+xml,application/xml,text/xml","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},signal:AbortSignal.timeout(6000)});
+  if(!response.ok)throw Error(feed.publisher+" RSS HTTP "+response.status);
+  const xml=(await response.text()).slice(0,240000),items=[...xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)],results=[];
+  for(const match of items){
+   const getTag=name=>{const re=new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i");return decodeHtml((match[1].match(re)?.[1]||"").replaceAll("<![CDATA[","").replaceAll("]]>",""));};
+   const title=getTag("title"),url=resolveNewsArticleUrl(getTag("link")),published=getTag("pubDate")||getTag("published")||getTag("date"),date=Date.parse(published);
+   if(!title||!url||!Number.isFinite(date)||date>Date.now()+86400000)continue;
+   results.push({title:title.slice(0,220),url:url.href,published:published.slice(0,100),publisher:feed.publisher,snippet:getTag("description").slice(0,450)});
+   if(results.length>=8)break;
+  }
+  return results;
+ }));
+ return settled.flatMap((item,i)=>item.status==="fulfilled"?item.value:(console.warn("AI global RSS feed failed",JSON.stringify({publisher:feeds[i].publisher,message:safeString(item.reason?.message,140)})),[]));
+}
 function effectiveSearchRequest(messages){
  const latest=String(messages.at(-1)?.content||"");
  const prior=messages.slice(0,-1).filter(m=>m.role==="user").map(m=>m.content).reverse();
@@ -286,7 +308,7 @@ async function webSearchContext(messages, countryCode=""){
  const explicitLocation=/\b(india|indian|bharat|usa|america|uk|europe|china|japan|canada|australia|near me|local)\b|भारत|इंडिया/i.test(latest);
  const countryNames={IN:"India",US:"United States",GB:"United Kingdom",CA:"Canada",AU:"Australia",DE:"Germany",FR:"France",JP:"Japan",BR:"Brazil",AE:"United Arab Emirates",PK:"Pakistan",BD:"Bangladesh",SG:"Singapore",ZA:"South Africa"};
  const localCountry=countryNames[String(countryCode).toUpperCase()]||"";
- const query=dated&&!explicitWorld&&!explicitLocation&&localCountry ? baseQuery+" "+localCountry : baseQuery;
+ const query=dated&&explicitWorld ? "world news" : dated&&!explicitLocation&&localCountry ? baseQuery+" "+localCountry : baseQuery;
  const searchDuckDuckGo=async()=>{
   const endpoint="https://html.duckduckgo.com/html/?q="+encodeURIComponent(query);
   const response=await fetch(endpoint,{headers:{"Accept":"text/html","User-Agent":"Mozilla/5.0 (compatible; AirSnatcherResearch/1.0)"},signal:AbortSignal.timeout(10000)});
@@ -304,8 +326,8 @@ async function webSearchContext(messages, countryCode=""){
   return found;
  };
  // Query both free sources concurrently: a slow/blocked first provider no longer prevents fallback.
- const worldGeneral=wantsDatedNews(latest)&&query==="world news";
- const [duckResult,googleRssResult,bingRssResult,yahooResult,bbcResult]=await Promise.allSettled([searchDuckDuckGo(),googleNewsRssSearch(dated&&last24?query+" when:1d":query),bingNewsRssSearch(query),additionalNewsRssSearch(query),worldGeneral?additionalNewsRssSearch(query,true):Promise.resolve([])]);
+ const worldGeneral=wantsDatedNews(latest)&&(explicitWorld||query==="world news");
+ const [duckResult,googleRssResult,bingRssResult,yahooResult,bbcResult,globalResult]=await Promise.allSettled([searchDuckDuckGo(),googleNewsRssSearch(dated&&last24?query+" when:1d":query),bingNewsRssSearch(query),additionalNewsRssSearch(query),worldGeneral?additionalNewsRssSearch(query,true):Promise.resolve([]),worldGeneral?globalNewsRssSearch():Promise.resolve([])]);
  const duckResults=duckResult.status==="fulfilled"?duckResult.value:[];
  const googleRssResults=googleRssResult.status==="fulfilled"?googleRssResult.value:[];
  const bingRssResults=bingRssResult.status==="fulfilled"?bingRssResult.value:[];
@@ -313,9 +335,9 @@ async function webSearchContext(messages, countryCode=""){
  if(googleRssResult.status==="rejected")console.warn("AI Google News RSS search failed",JSON.stringify({name:safeString(googleRssResult.reason?.name,60),message:safeString(googleRssResult.reason?.message,180)}));
  if(bingRssResult.status==="rejected")console.warn("AI Bing News RSS search failed",JSON.stringify({name:safeString(bingRssResult.reason?.name,60),message:safeString(bingRssResult.reason?.message,180)}));
  console.log("AI web search provider counts",JSON.stringify({duck:duckResults.length,google:googleRssResults.length,bing:bingRssResults.length,duckStatus:duckResult.status,googleStatus:googleRssResult.status,bingStatus:bingRssResult.status,dated:wantsDatedNews(latest)}));
- const yahooResults=yahooResult.status==="fulfilled"?yahooResult.value:[],bbcResults=bbcResult.status==="fulfilled"?bbcResult.value:[];
- console.log("AI additional news feed counts",JSON.stringify({yahoo:yahooResults.length,bbc:bbcResults.length,yahooStatus:yahooResult.status,bbcStatus:bbcResult.status,worldGeneral}));
- const groups=wantsDatedNews(latest)?[googleRssResults,bingRssResults,yahooResults,bbcResults,duckResults]:[duckResults,googleRssResults,bingRssResults,yahooResults];
+ const yahooResults=yahooResult.status==="fulfilled"?yahooResult.value:[],bbcResults=bbcResult.status==="fulfilled"?bbcResult.value:[],globalResults=globalResult.status==="fulfilled"?globalResult.value:[];
+ console.log("AI additional news feed counts",JSON.stringify({yahoo:yahooResults.length,bbc:bbcResults.length,global:globalResults.length,yahooStatus:yahooResult.status,bbcStatus:bbcResult.status,globalStatus:globalResult.status,worldGeneral}));
+ const groups=wantsDatedNews(latest)?[googleRssResults,bingRssResults,yahooResults,globalResults,bbcResults,duckResults]:[duckResults,googleRssResults,bingRssResults,yahooResults];
  const seen=new Set(),titles=new Set(),results=[],publisherCounts=new Map();
  const candidates=[];
  for(let i=0;i<Math.max(...groups.map(g=>g.length),0);i++)for(const g of groups)if(g[i])candidates.push(g[i]);
