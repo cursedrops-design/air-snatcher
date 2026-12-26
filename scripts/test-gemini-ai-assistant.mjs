@@ -7,12 +7,18 @@ class Statement{constructor(db,sql,args=[]){this.db=db;this.sql=sql;this.args=ar
 class D1{constructor(){this.sqlite=new DatabaseSync(":memory:");this.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT,status TEXT);INSERT INTO users VALUES ('user-1','USER','ACTIVE')")}prepare(sql){return new Statement(this.sqlite,sql)}}
 const db=new D1(),project="gemini-test",user={id:"user-1",email:"creator@example.test"};
 const payload=Buffer.from(JSON.stringify({aud:project,iss:"https://securetoken.google.com/"+project,sub:user.id})).toString("base64url"),token="h."+payload+".s";
+let groqCalls=0,groqMode="success",lastGroqRequest=null;
 const originalFetch=globalThis.fetch;let providerMode="success",workerMode="success",providerCalls=0,workerCalls=0,lastWorkerRequest=null,lastGeminiRequest=null,lastImageRequest=null,webSearchCalls=0,webPageCalls=0,duckDuckGoMode="results",rssSearchCalls=0,rssSearchMode="results",bingSearchMode="results";
 globalThis.fetch=async(url,options={})=>{
  if(String(url).includes("html.duckduckgo.com/html/")){webSearchCalls++;return new Response(duckDuckGoMode==="empty"?"<html><body>No results</body></html>":'<div class="result"><a class="result__a" href="https://example.com/research">Example Research Source</a><a class="result__snippet">A factual source snippet for testing web search.</a></div>',{status:200,headers:{"Content-Type":"text/html"}})}
  if(String(url).includes("news.google.com/rss/search")){rssSearchCalls++;return new Response(rssSearchMode==="empty"?"<rss><channel></channel></rss>":'<rss><channel><item><title>AI research breakthrough announced</title><link>https://news.google.com/rss/articles/ARTICLE-1</link><pubDate>Thu, 24 Dec 2026 12:00:00 GMT</pubDate><source>Example Science</source></item><item><title>New AI safety benchmark released</title><link>https://news.google.com/rss/articles/ARTICLE-2</link><pubDate>Wed, 23 Dec 2026 12:00:00 GMT</pubDate><source>Example Tech</source></item><item><title>Researchers publish new robotics study</title><link>https://news.google.com/rss/articles/ARTICLE-3</link><pubDate>Tue, 22 Dec 2026 12:00:00 GMT</pubDate><source>Example Journal</source></item></channel></rss>',{status:200,headers:{"Content-Type":"application/rss+xml"}})};
  if(String(url).includes("www.bing.com/news/search"))return new Response(bingSearchMode==="empty"?"<rss><channel></channel></rss>":"<rss><channel><item><title>AI research update from Bing</title><link>https://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.reuters.com%2fpress-releases%2fstatino-ai-reporting-cookieless-web-analytics-2026-12-21%2f</link><pubDate>Thu, 24 Dec 2026 13:00:00 GMT</pubDate><source>Reuters</source></item><item><title>Cloud computing research update</title><link>https://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.reuters.com%2fworld%2ftech%2fcloud-computing-update-2026-12-20%2f</link><pubDate>Sun, 20 Dec 2026 13:00:00 GMT</pubDate><source>Reuters</source></item></channel></rss>",{status:200,headers:{"Content-Type":"application/rss+xml"}});
  if(String(url)==="https://example.com/research"){webPageCalls++;return new Response("<html><body><main><h1>Research finding</h1><p>Deep research source content says the verified example value is 42.</p></main></body></html>",{status:200,headers:{"Content-Type":"text/html"}})}
+ if(String(url).includes("api.groq.com/openai/v1/chat/completions")){
+  groqCalls++;lastGroqRequest={url:String(url),headers:options.headers||{},body:JSON.parse(options.body||"{}")};
+  if(groqMode==="error")return new Response(JSON.stringify({error:{message:"mock unavailable"}}),{status:503});
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({intent:"text",reply_text:"Groq test reply",image_prompt:"",image_options:[]})}}]}),{status:200});
+ }
  if(String(url).includes("identitytoolkit.googleapis.com"))return new Response(JSON.stringify({users:[{localId:user.id,email:user.email,emailVerified:true}]}),{status:200});
  if(String(url).includes("generativelanguage.googleapis.com")){
   providerCalls++;lastGeminiRequest={url:String(url),headers:options.headers||{},body:JSON.parse(options.body||"{}")};
@@ -38,8 +44,19 @@ async function call(env,body={messages:[{role:"user",content:"kya karna he"}],pa
 }
 let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++;console.log("PASS "+m)};
 try{
- let r=await call(baseEnv);
- ok(r.status===200&&r.data.engine.includes("Gemini AI"),"Gemini is the primary text provider");
+ const groqEnv={...baseEnv,GROQ_API_KEY:"groq-test-secret",GROQ_FREE_TIER_CONFIRMED:"true"};
+ let r=await call(groqEnv);
+ ok(r.status===200&&r.data.engine.includes("Groq")&&groqCalls===1&&providerCalls===0&&workerCalls===0,"Groq is the primary text provider");
+ ok(lastGroqRequest.body.model==="llama-3.3-70b-versatile"&&lastGroqRequest.headers.Authorization==="Bearer groq-test-secret"&&!JSON.stringify(r.data).includes("groq-test-secret"),"Groq model and server-side key are correct");
+ groqMode="error";
+ r=await call(groqEnv);
+ ok(r.status===200&&r.data.engine.includes("Gemini AI")&&providerCalls===1&&workerCalls===0,"Groq failure falls back to Gemini");
+ providerMode="error";
+ r=await call(groqEnv);
+ ok(r.status===200&&r.data.engine.includes("Cloudflare Workers AI"),"Groq and Gemini failure falls back to Workers AI");
+ groqMode="success";providerMode="success";providerCalls=0;workerCalls=0;
+ r=await call(baseEnv);
+ ok(r.status===200&&r.data.engine.includes("Gemini AI"),"Gemini is used when Groq is not configured");
  ok(providerCalls===1&&workerCalls===0&&lastGeminiRequest.url.includes("models/gemini-3.5-flash-lite:generateContent"),"Gemini 3.5 Flash-Lite is called before Workers AI");
  ok(lastGeminiRequest&&lastGeminiRequest.body.systemInstruction,"Gemini primary request includes structured system instructions");
  ok(source.includes("AbortSignal.timeout(5000)"),"Gemini provider calls have a strict five-second timeout");
