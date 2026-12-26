@@ -111,6 +111,10 @@ try{
  r=await call(baseEnv,{messages:[{role:"user",content:"Create downloadable main.py and README.md files for a small Python calculator project."}]});
  ok(r.status===200&&r.data.artifacts?.length===2&&r.data.artifacts[0].filename==="main.py"&&r.data.artifacts[0].mime_type==="text/x-python"&&r.data.artifacts[1].filename==="README.md","explicit file requests return validated Python and Markdown artifacts");
  ok(lastGeminiRequest.body.generationConfig.maxOutputTokens===8192&&lastGeminiRequest.body.systemInstruction.parts[0].text.includes("DOWNLOADABLE FILE OUTPUT REQUIRED"),"file requests receive expanded output instructions and token allowance");
+ providerMode="emptyFiles";
+ r=await call(baseEnv,{messages:[{role:"user",content:"Create a downloadable empty test.py file"}]});
+ ok(r.status===200&&!r.data.artifacts&&Boolean(r.data.file_output_error),"empty provider artifacts are rejected and never offered as downloads");
+ providerMode="success";
  r=await call(baseEnv,{messages:[{role:"user",content:"Create a Python script for a small calculator project."}]});
  ok(r.status===200&&r.data.artifacts?.some(file=>file.filename==="main.py"),"natural-language Python script requests generate a downloadable main.py even without an explicit extension");
 
