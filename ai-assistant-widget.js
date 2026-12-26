@@ -154,37 +154,36 @@ export function mountAiCreator(api){
    return window.__airSnatcherPdfLibrary;
   };
   const makePdfBlob=async content=>{
-   const JsPDF=await loadPdfLibrary(),pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true});
-   const pageWidth=1240,pageHeight=1754,margin=84,lineWidth=pageWidth-margin*2,lineHeight=36;
-   const canvas=document.createElement("canvas");canvas.width=pageWidth;canvas.height=pageHeight;
-   const ctx=canvas.getContext("2d");if(!ctx)throw Error("PDF canvas is unavailable in this browser.");
-   let y=margin,usedPages=1,inCode=false;
-   const pageStart=()=>{ctx.fillStyle="#ffffff";ctx.fillRect(0,0,pageWidth,pageHeight);y=margin;};
-   const nextPage=()=>{
-    if(usedPages>=30)throw Error("PDF is longer than the 30-page export limit.");
-    pdf.addImage(canvas.toDataURL("image/jpeg",.9),"JPEG",0,0,595.28,841.89,undefined,"FAST");
-    pdf.addPage();usedPages++;pageStart();
+   const JsPDF=await loadPdfLibrary();
+   const pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true});
+   const pageWidth=pdf.internal.pageSize.getWidth(),pageHeight=pdf.internal.pageSize.getHeight();
+   const margin=48,maxWidth=pageWidth-margin*2;
+   let y=margin,inCode=false;
+   pdf.setProperties({title:"AIR SNATCHER generated document",subject:"AI-generated PDF document",creator:"AIR SNATCHER"});
+   const addPageIfNeeded=height=>{if(y+height>pageHeight-margin){pdf.addPage();y=margin;}};
+   const writeWrapped=(value,{font="helvetica",style="normal",size=10,color=[31,41,55],lineHeight=14,indent=0}={})=>{
+    pdf.setFont(font,style);pdf.setFontSize(size);pdf.setTextColor(...color);
+    const wrapped=pdf.splitTextToSize(String(value||" "),Math.max(40,maxWidth-indent));
+    for(const part of wrapped){addPageIfNeeded(lineHeight);pdf.text(part,margin+indent,y);y+=lineHeight;}
    };
-   const writeLine=(line,kind="body")=>{
-    const heading=kind==="heading",code=kind==="code";
-    ctx.font=heading?"bold 34px Arial, sans-serif":code?"24px ui-monospace, Consolas, monospace":"27px Arial, sans-serif";
-    ctx.fillStyle=heading?"#0f172a":code?"#334155":"#1f2937";
-    const maxWidth=code?lineWidth-16:lineWidth,words=String(line||" ").split(/(\s+)/);
-    let current="";const wrapped=[];
-    for(const part of words){const candidate=current+part;if(current&&ctx.measureText(candidate).width>maxWidth){wrapped.push(current);current=part.replace(/^\s+/,"")}else current=candidate;}
-    wrapped.push(current||" ");
-    for(const part of wrapped){if(y>pageHeight-margin)nextPage();ctx.fillText(part,margin+(code?10:0),y);y+=heading?45:lineHeight;}
-    if(heading)y+=10;
-   };
-   pageStart();
+   const codeFence=String.fromCharCode(96).repeat(3);
    for(const raw of String(content||"").replace(/\r\n?/g,"\n").split("\n")){
     const line=raw.slice(0,2000);
-    if(/^\s*\x60{3}/.test(line)){inCode=!inCode;y+=8;continue;}
-    if(!line.trim()){y+=18;if(y>pageHeight-margin)nextPage();continue;}
-    if(/^#{1,3}\s+/.test(line))writeLine(line.replace(/^#{1,3}\s+/,""),"heading");
-    else writeLine(line,inCode||/^\s{2,}/.test(line)?"code":"body");
+    if(line.trimStart().startsWith(codeFence)){inCode=!inCode;y+=5;continue;}
+    if(!line.trim()){y+=8;addPageIfNeeded(8);continue;}
+    if(!inCode&&/^#{1,3}\s+/.test(line)){
+     y+=5;writeWrapped(line.replace(/^#{1,3}\s+/,""),{font:"helvetica",style:"bold",size:16,color:[15,23,42],lineHeight:21});y+=4;
+    }else if(inCode||/^\s{2,}/.test(line)){
+     writeWrapped(line,{font:"courier",style:"normal",size:8,color:[51,65,85],lineHeight:11,indent:8});
+    }else if(/^\s*[-*+]\s+/.test(line)){
+     writeWrapped("- "+line.replace(/^\s*[-*+]\s+/,""),{size:10,lineHeight:14,indent:8});
+    }else if(/^\s*\d+[.)]\s+/.test(line)){
+     writeWrapped(line.trim(),{size:10,lineHeight:14,indent:8});
+    }else{
+     const clean=line.replace(/\*\*(.*?)\*\*/g,"$1").replace(/\*(.*?)\*/g,"$1");
+     writeWrapped(clean,{size:10,lineHeight:14});
+    }
    }
-   pdf.addImage(canvas.toDataURL("image/jpeg",.9),"JPEG",0,0,595.28,841.89,undefined,"FAST");
    return pdf.output("blob");
   };
   const renderFileArtifacts=(item,files)=>{
