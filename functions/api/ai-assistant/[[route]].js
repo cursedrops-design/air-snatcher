@@ -436,6 +436,10 @@ export async function onRequest({request,env}){
     const reply="Live web search is temporarily unavailable. I cannot verify current facts or sources right now.";
     return json({reply,engine:"Live Web Search (free providers)",intent:"web_search",is_draft:false,usage:{reset_at:reset}});
    }
+   if(searchRequested&&wantsDatedNews(searchRequest)&&!wantsDeepResearch(searchRequest)&&!/\b(post|caption|draft|write|bana|banao|likho)\b/i.test(latestRequest)){
+    const reply=formatDatedNewsReply(searchSources);
+    return json({reply,engine:"Live Web Search (free providers)",intent:"web_search",is_draft:false,usage:{reset_at:reset}});
+   }
    const followAny=/koi sa bhi|koisa bhi|any one|anything|choose one/i.test(latestRequest);
    const requestedPost=recentUsers.some(m=>/post|caption/i.test(m)&&/bana|write|create|make|draft/i.test(m));
    const followInstruction=followAny&&searchRequested&&requestedPost?"\nThe user already requested a post and delegated topic choice. Select one relevant headline from the feed if available and draft the post; do not ask for a topic. If feed unavailable, do not invent an event; offer a general post explicitly labeled as such.":"";
