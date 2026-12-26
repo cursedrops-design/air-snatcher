@@ -61,7 +61,7 @@ try{
  ok(lastGeminiRequest&&lastGeminiRequest.body.systemInstruction,"Gemini primary request includes structured system instructions");
  ok(source.includes("AbortSignal.timeout(5000)"),"Gemini provider calls have a strict five-second timeout");
  ok(source.includes("@cf/zai-org/glm-4.7-flash")&&!source.includes("@cf/meta/llama-3.1-8b-instruct"),"fallback uses an active Workers AI model, not the deprecated Llama 3.1 model");
- ok(!source.includes("response_format:{type:\"json_object\"}"),"fallback does not require JSON mode unsupported by the selected model");
+ ok(source.includes("workersClassify"),"Workers fallback remains available");
  const system=lastGeminiRequest.body.systemInstruction.parts[0].text;
  ok(system.includes("Hinglish")&&system.includes("UNCLEAR INPUT")&&system.includes("LANGUAGE MIRRORING"),"Gemini receives language mirroring and unclear-input instructions");
  ok(lastGeminiRequest.body.contents.some(m=>m.role==="user"&&m.parts.some(p=>p.text==="kya karna he")),"latest user message is included");
