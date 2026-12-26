@@ -48,9 +48,9 @@ function normalizeFileArtifacts(value){
   if(!trimmed||trimmed.length<minimumLength||content.length>90000||total+content.length>220000)continue;
   if(extension==="pdf"){
    // PDF artifacts are source text rendered by jsPDF, never prebuilt PDF bytes.
-   if(/^\\s*%PDF-\\d/i.test(trimmed)||/\\b(?:endstream|startxref)\\b|\\/Type\\s*\\/Catalog|\\bxref\\s+0\\s+\\d+/i.test(trimmed))continue;
-   if(/(?:\\.{3,}|…|\\b(?:lorem ipsum|placeholder text|insert content here|to be added)\\b)/i.test(trimmed))continue;
-   const headings=(trimmed.match(/^#{1,3}\\s+.+$/gm)||[]).length;
+   if(/^\s*%PDF-\d/i.test(trimmed)||/\b(?:endstream|startxref)\b|\/Type\s*\/Catalog|\bxref\s+0\s+\d+/i.test(trimmed))continue;
+   if(/(?:\.{3,}|…|\b(?:lorem ipsum|placeholder text|insert content here|to be added)\b)/i.test(trimmed))continue;
+   const headings=(trimmed.match(/^#{1,3}\s+.+$/gm)||[]).length;
    if(headings<4)continue;
   }
   if(["py","js","mjs","cjs","ts","tsx","jsx","java","c","cpp","go","rs","php","rb","sh"].includes(extension)&&!/(?:\b(?:def|class|function|const|let|var|import|from|public|package|fn)\b|\bprint\s*\(|\bconsole\.(?:log|error)\s*\()/i.test(trimmed))continue;
