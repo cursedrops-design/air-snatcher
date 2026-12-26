@@ -28,7 +28,9 @@ function wantsFileOutput(text){
  const action=/\b(create|generate|make|build|prepare|export|download|save|attach|provide|deliver|write|convert|give me|bana|banao|banado|taiyar|तैयार|बनाओ|बना दो)\b/i.test(value);
  const format=/\.(?:pdf|json|csv|txt|md|py|js|mjs|cjs|ts|tsx|jsx|html|css|xml|ya?ml|sql|sh|bat|ps1|java|c|cpp|h|go|rs|php|rb|ipynb|toml|ini|env)\b|\b(pdf|json|csv|markdown|readme|python script|javascript file|typescript file|html file|css file|sql file|yaml|xml file|source file|code file)\b/i.test(value);
  const downloadable=/\b(downloadable|download it|as a file|attached file|give me the file|file output|export file)\b/i.test(value);
- return (action&&format)||downloadable;
+ const genericFile=/\b(create|generate|make|build|prepare|export|download|save|write|provide|deliver|give me|convert|fix|update|edit|modify|rewrite)\b[\s\S]{0,70}\b(file|files|document|report|spreadsheet|workbook|resume|cv|invoice)\b/i.test(value);
+ const codeProject=action&&/\b(python|javascript|typescript|node(?:\.js)?|java|golang|rust|php|ruby|bash|shell)\b[\s\S]{0,55}\b(script|program|app|project|code|tool)\b/i.test(value);
+ return (action&&format)||downloadable||genericFile||codeProject;
 }
 function normalizeFileArtifacts(value){
  const mimeByExtension={pdf:"application/pdf",json:"application/json",csv:"text/csv",txt:"text/plain",md:"text/markdown",py:"text/x-python",js:"text/javascript",mjs:"text/javascript",cjs:"text/javascript",ts:"text/typescript",tsx:"text/typescript",jsx:"text/javascript",html:"text/html",css:"text/css",xml:"application/xml",yml:"application/yaml",yaml:"application/yaml",sql:"application/sql",sh:"text/x-shellscript",bat:"text/plain",ps1:"text/plain",java:"text/plain",c:"text/plain",cpp:"text/plain",h:"text/plain",go:"text/plain",rs:"text/plain",php:"text/plain",rb:"text/plain",ipynb:"application/json",toml:"application/toml",ini:"text/plain",env:"text/plain"};
@@ -572,7 +574,7 @@ export async function onRequest({request,env}){
     const reply="Current date (UTC): "+day+".\n\nLive web search is temporarily unavailable. I cannot verify current news or source links right now.";
     return json({reply,engine:"Live Web Search (free providers)",intent:"web_search",is_draft:false,usage:{reset_at:reset}});
    }
-   if(searchRequested&&wantsDatedNews(searchRequest)&&!wantsDeepResearch(searchRequest)&&!/\b(post|caption|draft|write|bana|banao|likho)\b/i.test(latestRequest)){
+   if(searchRequested&&wantsDatedNews(searchRequest)&&!wantsDeepResearch(searchRequest)&&!fileOutputRequested&&!/\b(post|caption|draft|write|bana|banao|likho)\b/i.test(latestRequest)){
     const reply=formatDatedNewsReply(searchSources);
     return json({reply,engine:"Live Web Search (free providers)",intent:"web_search",is_draft:false,usage:{reset_at:reset}});
    }
