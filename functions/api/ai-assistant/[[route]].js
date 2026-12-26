@@ -342,9 +342,12 @@ function calculateToolContext(text){
 async function groqClassify(env,system,messages){
  if(!env.GROQ_API_KEY||env.GROQ_FREE_TIER_CONFIRMED!=="true")throw Error("Groq free tier not configured");
  const rules='Return a JSON object with intent, reply_text, image_prompt, image_options. intent must be text, clarification, post_draft, image, or campaign_pack. Answer general questions directly in the user language, use chat history and provided web sources with Markdown links. Only use post_draft for a requested complete publishable social post; questions are clarification. For image or campaign_pack return exactly three distinct image_options objects with title, style, prompt, hook_text; prompts must be subject-specific, realistic, 16:9, no text, no letters, no watermark, no logos. For other intents image_options is [] and image_prompt is empty except post_draft, which needs a subject-specific image_prompt. Never invent live facts.';
- const res=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"openai/gpt-oss-120b",messages:[{role:"system",content:system+"\n"+rules},...messages],response_format:{type:"json_object"},temperature:0.65,max_tokens:4096}),signal:AbortSignal.timeout(5500)});
+ const res=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"openai/gpt-oss-120b",messages:[{role:"system",content:system+"\n"+rules},...messages],response_format:{type:"json_object"},temperature:0.65,reasoning_effort:"low",max_tokens:8192}),signal:AbortSignal.timeout(5500)});
  if(!res.ok)throw Object.assign(Error("Groq unavailable"),{status:res.status});
- const data=await res.json(),parsed=JSON.parse(data.choices?.[0]?.message?.content||"{}");
+ const data=await res.json();
+ const choice=data.choices?.[0];
+ if(choice?.finish_reason==="length")throw Error("Groq response truncated");
+ const parsed=JSON.parse(choice?.message?.content||"{}");
  if(!["text","clarification","post_draft","image","campaign_pack"].includes(parsed.intent)||typeof parsed.reply_text!=="string"||!parsed.reply_text.trim())throw Error("Invalid Groq response");
  const options=Array.isArray(parsed.image_options)?parsed.image_options.slice(0,3).map(x=>({title:safeString(x.title,80),style:safeString(x.style,100),prompt:safeString(x.prompt,1800),hook_text:safeString(x.hook_text,32).toUpperCase()})):[];
  if(["image","campaign_pack"].includes(parsed.intent)&&(options.length!==3||options.some(x=>!x.prompt)))throw Error("Incomplete image options");
