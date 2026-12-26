@@ -141,6 +141,9 @@ function wantsLinkSearch(text){
  return /\b(link|links|url|watch|stream|streaming|trailer|official|where to watch)\b|लिंक/i.test(String(text||""));
 }
 function wantsWebSearch(text){
+ // A request to learn how to build a search tool is not itself a live search.
+ const topic=String(text||"");
+ if(/\b(how (?:to|do i|can i)|explain|tutorial|guide)\b/i.test(topic)&&/\b(web search|search engine|search tool|search api)\b/i.test(topic)&&! /\b(latest|today|current|recent|news|this week|right now|look up|search for|find sources)\b/i.test(topic))return false;
  if(wantsLinkSearch(text))return true;
  return /\b(search|research|look\s*up|find\s+(?:out|sources?|information)|sources?|references?|latest|today|current|currently|recent|news|this week|right now|on the internet|(?:search|check|look|find|browse)\\s+(?:it\\s+)?online|online\\s+(?:sources?|search|research)|web search|verify|fact.?check|compare\s+(?:the\s+)?(?:web|online|sources))\b|internet\s*(?:par|pe|se)|web\s*(?:par|pe|se)|google\s*(?:par|pe)|aaj\s*ki|taaza|taza|abhi\s*ka|haal\s*hi\s*mein|ताज़ा|आज की|इंटरनेट पर|खोजो|सर्च करो/i.test(String(text||""));
 }
