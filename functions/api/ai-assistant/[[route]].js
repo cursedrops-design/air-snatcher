@@ -190,7 +190,12 @@ async function readSearchResult(url){
  }catch{return "";}
 }
 function buildWebSearchQuery(latest){
- let q=String(latest||"").replace(/\b(please|plz|can you|could you|find|search|look up|give me|show me|list)\b/gi," ")
+ // Search only the topic, not instructions about result count or formatting.
+ let topic=String(latest||"");
+ if(wantsDatedNews(topic)){
+  topic=topic.split(/[.!?;\n]+/)[0].replace(/\b(?:give|show|provide|include|return|list)\s+(?:me\s+)?\d+(?:\s*[-–]\s*\d+)?\b[\s\S]*$/i,"").trim();
+ }
+ let q=topic.replace(/\b(please|plz|can you|could you|find|search|look up|give me|show me|list)\b/gi," ")
   .replace(/\b(the )?\d+\s+(latest|recent|newest)?\s*(articles?|stories|results?)\b/gi," ")
   .replace(/\b(latest|recent|newest|published|publication date|exact headline|direct article url|short summary|source name|last \d+ days?|past week|do not invent|verify)\b/gi," ")
   .replace(/\b(from|in|within) the last \d+ days?\b/gi," ")
@@ -198,6 +203,7 @@ function buildWebSearchQuery(latest){
   .replace(/[.,:;!?]+/g," ").replace(/\s+/g," ").trim();
  if(wantsDatedNews(latest)){
   q=q.replace(/\b(relevant|world|global|top|breaking|today|this week|within|the|of|for|and|with|source|links?|dates?|summar(?:y|ies)|news|headlines?|published|articles?|stories|each|last|days?|five|[1-9])\b/gi," ").replace(/\s+/g," ").trim();
+  q=q.replace(/\b(clickable|link|links|sources|source|give|me|with|about|on|to|in)\b/gi," ").replace(/\s+/g," ").trim();
   if(!q)q="world news";
  }
  if(!q||q.length<2)q=String(latest||"").slice(0,120);
