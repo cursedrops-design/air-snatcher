@@ -224,11 +224,11 @@ export function mountAiCreator(api){
    const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(value=>clean(value).replace(/^\s*(?:[•●▪◦‣⁃]+\s*|[-–—]\s+)/,"").replace(/\s+(?:[•●▪◦‣⁃]+|[-–—])\s*$/,"").trim());
    const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
    const table=rows=>{
-    const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?3.5:5,size=invoiceDocument?8.5:9.5,leading=invoiceDocument?10.2:12.5;
+    const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?5:5,size=invoiceDocument?8.5:9.5,leading=invoiceDocument?10.2:12.5;
     const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|unit cost|tax|tax amount|vat|gst|amount|subtotal|sub total|grand total|total|line total|price|discount|balance due|total due)\b/i.test((header[i]||"").trim()));
     const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?|#)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
     const sum=weights.reduce((a,b)=>a+b,0),ws=weights.map(v=>width*v/sum);
-    if(invoiceDocument&&/^#$/i.test((header[0]||"").trim())&&n>1){const first=30,remaining=width-first,rest=weights.slice(1).reduce((a,b)=>a+b,0);ws[0]=first;for(let j=1;j<n;j++)ws[j]=remaining*weights[j]/rest;}
+    if(invoiceDocument&&/^#$/i.test((header[0]||"").trim())&&n>1){const first=35,remaining=width-first,rest=weights.slice(1).reduce((a,b)=>a+b,0);ws[0]=first;for(let j=1;j<n;j++)ws[j]=remaining*weights[j]/rest;}
     ws[n-1]=width-ws.slice(0,-1).reduce((a,b)=>a+b,0);
     if(ws.some(w=>w<2*pad+size))throw Error("Too many PDF table columns");
     const measure=(row,bold)=>{
@@ -279,7 +279,7 @@ export function mountAiCreator(api){
      const depth=Math.min(4,Math.floor(bullet[1].replace(/\t/g,"    ").length/2));
      write(bullet[3],{indent:8+depth*16,marker:/^\d/.test(bullet[2])?bullet[2]:"\u2022"});gap(3);continue;
     }
-    write(line,{mono:code,size:code?9:11});
+    write(line,{mono:code,size:code?9:11,bold:!code&&/^\s*(?:\*\*)?grand\s+total\b/i.test(line)});
    }
    while(pdf.getNumberOfPages()>1&&!pageHasContent[pdf.getNumberOfPages()-1])pdf.deletePage(pdf.getNumberOfPages());
    const count=pdf.getNumberOfPages();
@@ -536,7 +536,7 @@ item.append(actions,status);
     }
     // Local demo invoice export does not depend on a text provider or its file claims.
     if(!hasFiles && /\binvoice\b/i.test(content) && /\b(demo|sample|example|template|po)\b|koi\s*bhi|bana\s*(?:ke|kar|do)|create|generate|pdf/i.test(content)){
-     const invoiceText=["# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","","Invoice number: INV-2026-001","PO number: PO-2026-001","Invoice date: 27 Dec 2026","Payment terms: Net 30 days","","## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","","## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |","| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","","Subtotal: $110.00","Tax (example 10%): $11.00","Total: $121.00","","All names, amounts and terms are fictional and provided for demonstration only."].join("\n");
+     const invoiceText=["# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","","Invoice number: INV-2026-001","PO number: PO-2026-001",`Invoice date: ${new Intl.DateTimeFormat("en-CA").format(new Date())}`,"Payment terms: Net 30 days","","## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","","## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |","| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","","Subtotal: $110.00","Tax (example 10%): $11.00","Total: $121.00","","All names, amounts and terms are fictional and provided for demonstration only."].join("\n");
      pending.remove();
      const message="Sample PO invoice ready. Download the PDF below.";
      add("assistant",message,{engine:"Invoice export",files:[{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText}]});
@@ -553,7 +553,7 @@ item.append(actions,status);
     if(sampleInvoice){
      const invoiceText=[
       "# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","",
-      "Invoice number: INV-2026-001","PO number: PO-2026-001","Invoice date: 27 Dec 2026","Payment terms: Net 30 days","",
+      "Invoice number: INV-2026-001","PO number: PO-2026-001",`Invoice date: ${new Intl.DateTimeFormat("en-CA").format(new Date())}`,"Payment terms: Net 30 days","",
       "## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","",
       "## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |",
       "| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","",
