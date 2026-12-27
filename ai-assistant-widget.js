@@ -501,9 +501,9 @@ export function mountAiCreator(api){
    const value=String(meta.pdfContent||content||"").trim();
    const attachedFiles=Array.isArray(meta.files)?meta.files:[];
    const hasFileCard=attachedFiles.some(file=>file&&typeof file.filename==="string"&&typeof file.content==="string"&&file.content.trim());
-   const lineCount=value.split(/\\n/).filter(line=>line.trim()).length;
-   const paragraphCount=value.split(/\\n\\s*\\n+/).filter(part=>part.trim()).length;
-   const hasStructuredData=/(?:^|\\n)\\s*\\|?\\s*[^\\n|]+\\s*\\|[^\\n]+\\n\\s*\\|?\\s*:?-{3,}:?\\s*\\|/m.test(value)||/^```[\\s\\S]*?```/m.test(value)||/^\\s{0,3}#{1,6}\\s+\\S/m.test(value)||/^\\s*[{[]\\s*[\\s\\S]*[}]]\\s*$/m.test(value)||/^(?:[\\w -]+,){2,}[^\\n]+(?:\\n[^\\n]+){2,}$/m.test(value);
+   const lineCount=value.split(/\n/).filter(line=>line.trim()).length;
+   const paragraphCount=value.split(/\n\s*\n+/).filter(part=>part.trim()).length;
+   const hasStructuredData=/(?:^|\n)\s*\|?\s*[^\n|]+\s*\|[^\n]+\n\s*\|?\s*:?-{3,}:?\s*\|/m.test(value)||value.includes("\x60\x60\x60")||/^\s{0,3}#{1,6}\s+\S/m.test(value)||/^\s*[{[]\s*[\s\S]*[}]]\s*$/m.test(value)||/^(?:[\w -]+,){2,}[^\n]+(?:\n[^\n]+){2,}$/m.test(value);
    const isLongForm=value.length>=500&&(lineCount>=5||paragraphCount>=3);
    const isExportable=hasStructuredData||isLongForm;
    if(!hasFileCard&&isExportable){
@@ -513,7 +513,7 @@ export function mountAiCreator(api){
     for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
      const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.style.margin="0";action.textContent="Download "+format.toUpperCase();
      action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";
-      try{await exportDocument(value,format,/\\binvoice\\b/i.test(value)?"invoice":"air-snatcher-document");wrap.open=false;}
+      try{await exportDocument(value,format,/\binvoice\b/i.test(value)?"invoice":"air-snatcher-document");wrap.open=false;}
       catch(e){const status=document.createElement("div");status.className="as-ai-file-status";status.textContent=String(e.message||"Export failed.");menu.appendChild(status);}
       finally{action.disabled=false;action.textContent="Download "+format.toUpperCase();}
      });menu.appendChild(action);
