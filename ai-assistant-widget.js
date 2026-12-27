@@ -394,11 +394,26 @@ export function mountAiCreator(api){
     if(voiceBlob){payload=new FormData();payload.append("audio",voiceBlob,"voice.webm");payload.append("messages",JSON.stringify(history.slice(-10)));payload.append("page_context",JSON.stringify(pageContext()));payload.append("memory_enabled",String(panel.querySelector("#asAiMemory").checked));payload.append("file_context",fileContext)}
     else payload=JSON.stringify({messages:history.slice(-10),page_context:pageContext(),memory_enabled:panel.querySelector("#asAiMemory").checked,file_context:fileContext});
     const result=await api("/api/ai-assistant/chat",{method:"POST",body:payload});
+    const files=Array.isArray(result.artifacts)?result.artifacts.slice():[];
+    // A demo invoice is a local sample document, not a request for real billing data.
+    // Keep a downloadable PDF available even if the provider omits its artifact.
+    if(/\b(?:demo|sample|example|template)\s+(?:[\w-]+\s+){0,3}invoice\b/i.test(content) && !files.some(f=>String(f?.filename||"").toLowerCase().endsWith(".pdf"))){
+     files.push({filename:"demo-company-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample company invoice",content:[
+      "# INVOICE","SAMPLE - Not a payment request","",
+      "Invoice number: DEMO-001","Invoice date: [Date]","Payment terms: Net 30","",
+      "## Seller","[Your company name]","[Company address]","",
+      "## Bill to","[Client company name]","[Client address]","",
+      "## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |",
+      "| Consulting services | 2 | 100.00 | 200.00 |","| Design services | 1 | 150.00 | 150.00 |","",
+      "Subtotal: USD 350.00","Tax: [Applicable tax]","Total: USD 350.00 plus applicable tax","",
+      "## Payment instructions","[Add payment details and reference.]"
+     ].join("\n")});
+    }
     const reply=String(result.reply||"").trim();
     if(!reply)throw Error("AI returned an empty response.");
     if(isProviderFailure(reply))throw Error(reply);
-    if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files:result.artifacts||[]});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files:result.artifacts||[]})}
-    else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack,files:result.artifacts||[]});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:"",files:result.artifacts||[]});}}
+    if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files})}
+    else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack,files});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:"",files});}}
     history.push({role:"assistant",content:reply});if(selectedFiles.length){selectedFiles=[];renderAttachments()}
    }catch(error){
     const raw=String(error?.message||"AI provider unavailable");
