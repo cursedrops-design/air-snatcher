@@ -183,20 +183,14 @@ export function mountAiCreator(api){
     pdf.setFont(font,style);pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(color[0],color[1],color[2]);
     const availableWidth=Math.max(1,pageWidth-margin-(margin+indent));
     const cleaned=cleanInline(value),wrapped=wrapWords(cleaned,availableWidth);
-    // Render pre-wrapped line arrays in page-sized chunks. Never pass maxWidth
-    // to text(); jsPDF's maxWidth path can distort spacing around hyphens/dashes.
-    pdf.setLineHeightFactor(lineHeight / size);
-    let offset=0;
-    while(offset<wrapped.length){
+    // Position each wrapped line explicitly so PDF text state cannot stretch
+    // subsequent lines or introduce implicit line spacing.
+    for(const part of wrapped){
      addPageIfNeeded(lineHeight);
-     const availableHeight=Math.max(lineHeight,footerY-18-y);
-     const linesPerPage=Math.max(1,Math.floor(availableHeight/lineHeight));
-     const chunk=wrapped.slice(offset,offset+linesPerPage);
-     pdf.setCharSpace(0);
-     pdf.text(chunk,margin+indent,y,{baseline:"alphabetic",align:"left"});
-     y+=chunk.length*lineHeight;
-     offset+=chunk.length;
-     if(offset<wrapped.length)addPage();
+     pdf.setFont(font,style);pdf.setFontSize(size);pdf.setCharSpace(0);
+     pdf.setTextColor(color[0],color[1],color[2]);
+     pdf.text(part,margin+indent,y,{align:"left",baseline:"alphabetic",charSpace:0});
+     y+=lineHeight;
     }
    };
    const flushCode=()=>{
@@ -257,7 +251,7 @@ export function mountAiCreator(api){
      continue;
     }
     if(inCode){codeLines.push(raw);continue;}
-    if(!trimmed||/^(?:-{2,}|\*{3,}|_{3,})$/.test(trimmed)){if(!trimmed){y+=5;addPageIfNeeded(5);}continue;}
+    if(!trimmed||/^(?:-{2,}|\*{3,}|_{3,})$/.test(trimmed)){if(!trimmed){if(y+5<=footerY-18)y+=5;}continue;}
     if(index+1<lines.length&&trimmed.includes("|")&&isTableSeparator(lines[index+1].trim())){
      const tableRows=[parseCells(raw)];index+=2;
      while(index<lines.length&&lines[index].trim().includes("|")&&lines[index].trim()){tableRows.push(parseCells(lines[index]));index++;}
