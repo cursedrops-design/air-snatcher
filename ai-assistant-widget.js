@@ -171,6 +171,7 @@ export function mountAiCreator(api){
     .replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1")
     .replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1")
     .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g,"$1").replace(/~~(.*?)~~/g,"$1")
+    .replace(/(?:\.{3,}|…)/g,"")
     .replace(/<[^>]*>/g,"").trim();
    const wrapWords=(value,width)=>{
     const words=String(value??"").trim().split(/\s+/).filter(Boolean);
@@ -239,8 +240,14 @@ export function mountAiCreator(api){
    let firstHeading=true;
    for(let index=0;index<lines.length;index++){
     const raw=lines[index],trimmed=raw.trim();
-    if(/^(?:\x60{3,}|~{3,})/.test(trimmed)){
-     if(inCode){inCode=false;flushCode();y+=3;}else{inCode=true;codeLines=[];y+=3;}
+    const fence=trimmed.match(/^(\x60{3,}|~{3,})/);
+    if(fence){
+     if(inCode){inCode=false;flushCode();y+=3;}
+     else{
+      const marker=fence[1][0].repeat(fence[1].length);
+      const hasClosingFence=lines.slice(index+1).some(candidate=>candidate.trim().startsWith(marker));
+      if(hasClosingFence){inCode=true;codeLines=[];y+=3;}
+     }
      continue;
     }
     if(inCode){codeLines.push(raw);continue;}
