@@ -511,7 +511,7 @@ item.append(actions,status);
   busy=true;send.disabled=true;panel.querySelector("#asAiMic").disabled=true;attachButton.disabled=true;if(content||hasFiles){add("user",visibleContent);history.push({role:"user",content:visibleContent})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{
     // Short PDF follow-ups export the last substantive assistant response, for any topic.
-    const pdfFollowup=/^(?:please\s+)?(?:pdf|(?:download|export|send|give|create|generate|make)(?:\s+(?:it|this|the|as|in|a|to))*\s+pdf)[\s?!.,]*$/i.test(content);
+    const pdfFollowup=/^(?:please\s+)?(?:pdf|(?:download|export|send|give|create|generate|make)(?:\s+(?:it|this|the|as|in|a|to))*\s+pdf|(?:pdf\s+(?:banao|bana\s*do|mein\s+do|me\s+do|de\s+do))|(?:invoice|document|report)\s+(?:ko\s+)?pdf\s+(?:banao|bana\s*do|mein\s+do|me\s+do|de\s+do))\s*[?!.,]*$/i.test(content);
     const wantsPdf=/\bpdf\b/i.test(content);
     // A generic sample PDF needs actual document content, not an AI attachment claim.
     if(!hasFiles && wantsPdf && /\b(sample|demo|example)\b/i.test(content) && !/\b(invoice|report|contract|resume|cv|letter|purchase|po)\b/i.test(content)){
@@ -522,7 +522,7 @@ item.append(actions,status);
      history.push({role:"assistant",content:message});return;
     }
     if(!hasFiles && pdfFollowup){
-     const previous=history.slice(0,-1).reverse().find(m=>m.role==="assistant" && m.content.trim().length>100 && !/^(?:attached|here is the|download the pdf)/i.test(m.content));
+     const previous=history.slice(0,-1).reverse().find(m=>m.role==="assistant" && m.content.trim().length>100 && !/^(?:attached|here is the|download the pdf)/i.test(m.content) && !/(?:mere paas.*copy nahi|no copy|do not have.*invoice|cannot.*invoice)/i.test(m.content));
      if(previous){
       pending.remove();
       const message="Download the PDF of your previous document below.";
@@ -545,7 +545,7 @@ item.append(actions,status);
     const result=await api("/api/ai-assistant/chat",{method:"POST",body:payload});
     const files=Array.isArray(result.artifacts)?result.artifacts.slice():[];
     // Sample invoices are generated locally, even if the text provider only promises a file.
-    const sampleInvoice = /\binvoice\b/i.test(content) && /\b(demo|sample|example|template|po)\b|koi\s*bhi|bana\s*(?:ke|kar|do)|create|generate|pdf/i.test(content);
+    const sampleInvoice = /\binvoice\b/i.test(content) && /\b(demo|sample|example|template)\b/i.test(content);
     if(sampleInvoice){
      const invoiceText=[
       "# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","",
