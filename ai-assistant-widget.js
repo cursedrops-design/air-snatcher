@@ -421,6 +421,15 @@ export function mountAiCreator(api){
   const visibleContent=content||(hasFiles?"Please review the attached file(s): "+selectedFiles.map(file=>file.name).join(", "):"");
   busy=true;send.disabled=true;panel.querySelector("#asAiMic").disabled=true;attachButton.disabled=true;if(content||hasFiles){add("user",visibleContent);history.push({role:"user",content:visibleContent})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{
+    // Local demo invoice export does not depend on a text provider or its file claims.
+    if(!hasFiles && /\binvoice\b/i.test(content) && /\b(demo|sample|example|template|po)\b|koi\s*bhi|bana\s*(?:ke|kar|do)|create|generate|pdf/i.test(content)){
+     const invoiceText=["# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","","Invoice number: INV-2026-001","PO number: PO-2026-001","Invoice date: 27 Dec 2026","Payment terms: Net 30 days","","## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","","## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |","| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","","Subtotal: $110.00","Tax (example 10%): $11.00","Total: $121.00","","All names, amounts and terms are fictional and provided for demonstration only."].join("\n");
+     pending.remove();
+     const message="Sample PO invoice ready. Download the PDF below.";
+     add("assistant",message,{engine:"Invoice export",files:[{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText}]});
+     history.push({role:"assistant",content:message});
+     return;
+    }
     let payload;const fileContext=await extractAttachments(selectedFiles);
     if(voiceBlob){payload=new FormData();payload.append("audio",voiceBlob,"voice.webm");payload.append("messages",JSON.stringify(history.slice(-10)));payload.append("page_context",JSON.stringify(pageContext()));payload.append("memory_enabled",String(panel.querySelector("#asAiMemory").checked));payload.append("file_context",fileContext)}
     else payload=JSON.stringify({messages:history.slice(-10),page_context:pageContext(),memory_enabled:panel.querySelector("#asAiMemory").checked,file_context:fileContext});
