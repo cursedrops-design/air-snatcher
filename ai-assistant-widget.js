@@ -182,14 +182,20 @@ export function mountAiCreator(api){
    const nextPage=()=>{save();clear();};
    const ensure=height=>{if(height>bottom-margin)throw Error("PDF block exceeds printable page");if(y+height>bottom)nextPage();};
    const gap=(n=6)=>{y=Math.min(bottom,y+n);};
-   const write=(value,{size=11,bold=false,indent=0,leading=size*1.4,color="#1f2937",mono=false}={})=>{
-    font(size,bold,mono);const lines=wrap(value,usableWidth-indent-2);
-    for(const line of lines){ensure(leading);font(size,bold,mono);ctx.textAlign="left";ctx.fillStyle=color;ctx.fillText(line,margin+indent,y+size);y+=leading;}
+   const write=(value,{size=11,bold=false,indent=0,leading=size*1.45,color="#1f2937",mono=false,marker=""}={})=>{
+    font(size,bold,mono);
+    const markerWidth=marker?Math.max(15,ctx.measureText(marker).width+7):0;
+    const lines=wrap(value,usableWidth-indent-markerWidth-4);
+    for(let i=0;i<lines.length;i++){
+     ensure(leading);font(size,bold,mono);ctx.textAlign="left";ctx.fillStyle=color;
+     if(i===0&&marker)ctx.fillText(marker,margin+indent,y+size);
+     ctx.fillText(lines[i],margin+indent+markerWidth,y+size);y+=leading;
+    }
    };
    const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(clean);
    const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
    const table=rows=>{
-    const n=Math.max(...rows.map(r=>r.length)),pad=6,size=9,leading=13;
+    const n=Math.max(...rows.map(r=>r.length)),pad=7,size=10,leading=15;
     const header=rows[0];const numeric=header.map(h=>/^(qty|quantity|rate|unit price|tax|gst|amount|total|line total|price|discount)(\b|$)/i.test(h));
     const weights=header.map((h,i)=>numeric[i]?1:/description|item|product|service|details/i.test(h)?2.5:1.3);
     while(weights.length<n)weights.push(1.3);
@@ -235,7 +241,7 @@ export function mountAiCreator(api){
    const invoice=/\b(?:tax\s+invoice|invoice)\b/i.test(lines.slice(0,4).join(" "));
    let code=false;
    for(let i=0;i<lines.length;i++){
-    const line=lines[i].trim();
+    const rawLine=lines[i];const line=rawLine.trim();
     if(/^(\x60{3,}|~{3,})/.test(line)){code=!code;continue;}
     if(!line){gap(5);continue;}
     if(invoice&&!code&&/^\|?[^|]+\|[^|]+\|?$/.test(line)&&i+1<lines.length&&separator(lines[i+1])){
@@ -267,7 +273,8 @@ export function mountAiCreator(api){
     const heading=!code&&line.match(/^(#{1,4})\s+(.+)$/);
     if(heading){const size=heading[1].length===1?19:heading[1].length===2?15:12;gap(7);font(size,true);const h=wrap(heading[2],usableWidth-2).length*(size+5);if(h+16<=bottom-margin)ensure(h+16);write(heading[2],{size,bold:true,leading:size+5,color:"#17324d"});gap(3);continue;}
     if(!code&&/^(?:-{3,}|\*{3,}|_{3,})$/.test(line))continue;
-    if(!code&&/^[-*+]\s+/.test(line)){write("- "+line.replace(/^[-*+]\s+/,""),{indent:10});continue;}
+    const bullet=!code&&rawLine.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
+    if(bullet){const depth=Math.min(4,Math.floor(bullet[1].replace(/\t/g,"    ").length/2));write(bullet[3],{indent:8+depth*16,marker:/^\d/.test(bullet[2])?bullet[2]:"•"});gap(3);continue;}
     write(line,{mono:code,size:code?9:11,leading:code?13:15});
    }
    save();
