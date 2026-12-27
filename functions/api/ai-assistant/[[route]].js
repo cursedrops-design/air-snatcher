@@ -28,9 +28,9 @@ function wantsFileOutput(text){
  // A demo invoice is a document request even without an explicit verb or extension.
  if(/\b(?:demo|sample|example|template)(?:[\s-]+[\w-]+){0,3}[\s-]+invoice\b/i.test(value))return true;
  const action=/\b(create|generate|make|build|prepare|export|download|save|attach|provide|deliver|write|convert|give me|bana|banao|banado|taiyar|तैयार|बनाओ|बना दो)\b/i.test(value);
- const format=/\.(?:pdf|json|csv|txt|md|py|js|mjs|cjs|ts|tsx|jsx|html|css|xml|ya?ml|sql|sh|bat|ps1|java|c|cpp|h|go|rs|php|rb|ipynb|toml|ini|env)\b|\b(pdf|json|csv|markdown|readme|python script|javascript file|typescript file|html file|css file|sql file|yaml|xml file|source file|code file)\b/i.test(value);
+ const format=/\.(?:pdf|json|csv|txt|md|py|js|mjs|cjs|ts|tsx|jsx|html|css|xml|ya?ml|sql|sh|bat|ps1|java|c|cpp|h|go|rs|php|rb|ipynb|toml|ini|env)\b|\b(pdf|invoice|purchase order|json|csv|markdown|readme|python script|javascript file|typescript file|html file|css file|sql file|yaml|xml file|source file|code file)\b/i.test(value);
  const downloadable=/\b(downloadable|download it|as a file|attached file|give me the file|file output|export file)\b/i.test(value);
- const genericFile=/\b(create|generate|make|build|prepare|export|download|save|write|provide|deliver|give me|convert|fix|update|edit|modify|rewrite)\b[\s\S]{0,70}\b(file|files|document|report|spreadsheet|workbook|resume|cv|invoice)\b/i.test(value);
+ const genericFile=/\b(create|generate|make|build|prepare|export|download|save|write|provide|deliver|give me|convert|fix|update|edit|modify|rewrite|bana|banao|banado|taiyar|तैयार|बनाओ|बना दो)\b[\s\S]{0,70}\b(file|files|document|report|spreadsheet|workbook|resume|cv|invoice)\b/i.test(value)||/\b(invoice|pdf)\b[\s\S]{0,45}\b(bana|banao|banado|taiyar|बनाओ|बना दो|कर दो|बनाकर)\b/i.test(value);
  const codeProject=action&&/\b(python|javascript|typescript|node(?:\.js)?|java|golang|rust|php|ruby|bash|shell)\b[\s\S]{0,55}\b(script|program|app|project|code|tool)\b/i.test(value);
  return (action&&format)||downloadable||genericFile||codeProject;
 }
