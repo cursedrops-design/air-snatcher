@@ -254,8 +254,107 @@ export function mountAiCreator(api){
    };
    const lines=normalizeDocumentText(content).replace(/\s+$/,"").split("\n");let code=false;
    const invoice=invoiceDocument;
-   if(invoice){font(8,true);pdf.setTextColor(71,85,105);drawText("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+7);pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;y+=12;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=5;}
-   for(let i=0;i<lines.length;i++){
+
+   const renderStructuredInvoice=sourceLines=>{
+    const sections={},all=[],meta={};
+    let section="General",itemRows=[];
+    const strip=v=>clean(String(v||"").replace(/^\s*[-*+]\s*/,"").replace(/^\*\*|\*\*$/g,""));
+    const placeholder=v=>/^\[?\s*(?:fill\s+in|add\s+your|insert|your\s+(?:company|client|bank|account)|not\s+provided)\b/i.test(String(v||"").trim());
+    const keep=v=>{const s=strip(v);return s&&!placeholder(s)&&!/\b(?:IBAN|SWIFT|BIC|IFSC|Account Number)\s*:\s*\[?/i.test(s);};
+    for(let i=0;i<sourceLines.length;i++){
+     const raw=sourceLines[i].trim(),heading=raw.match(/^#{1,4}\s+(.+)$/);
+     if(heading){section=strip(heading[1]).toLowerCase();sections[section]??=[];continue;}
+     if(!raw)continue;
+     all.push(raw);sections[section]??=[];
+     if(raw.includes("|")&&i+1<sourceLines.length&&separator(sourceLines[i+1])){
+      const rows=[cells(raw)];i++;
+      while(i+1<sourceLines.length&&sourceLines[i+1].includes("|")&&sourceLines[i+1].trim())rows.push(cells(sourceLines[++i]));
+      if(["items","item details","particulars","description"].includes(section)||!itemRows.length)itemRows=rows;
+      sections[section].push("__TABLE__");continue;
+     }
+     sections[section].push(raw);
+    }
+    const valueFor=(label)=>{
+     const re=new RegExp("^\\\\s*(?:\\\\*\\\\*)?"+label+"(?:\\\\*\\\\*)?\\\\s*[:#-]\\\\s*(.*)$","i");
+     const line=all.find(v=>re.test(v.replace(/\\*\\*/g,"")));
+     if(!line)return "";
+     const m=line.replace(/\\*\\*/g,"").match(re);return keep(m?.[1])?strip(m[1]):"";
+    };
+    const sectionLines=name=>(sections[name]||[]).filter(v=>v!=="__TABLE__"&&keep(v)).map(strip);
+    const seller=sectionLines("seller"),bill=sectionLines("bill to").length?sectionLines("bill to"):sectionLines("buyer"),ship=sectionLines("ship to");
+    const payment=sectionLines("payment details").length?sectionLines("payment details"):sectionLines("payment instructions");
+    const invoiceNo=valueFor("Invoice\\\\s*(?:No\\\\.?|Number|#)")||valueFor("Invoice ID");
+    const invoiceDate=valueFor("Invoice\\\\s*Date|Date");
+    const dueDate=valueFor("Due\\\\s*Date");
+    const terms=valueFor("Payment\\\\s*Terms|Terms");
+    const amountWords=valueFor("Amount\\\\s*Chargeable\\\\s*\\\\(in words\\\\)|Amount\\\\s*in\\\\s*Words");
+    const totals=[];
+    for(const raw of all){const m=raw.replace(/\\*\\*/g,"").match(/^\\s*(Subtotal|Sub\\s*total|Tax(?:\\s*\\([^)]*\\))?|GST|VAT|Grand\\s*Total|Total)\\s*[:|-]\\s*(.+)$/i);if(m&&keep(m[2]))totals.push([strip(m[1]),strip(m[2])]);}
+    const totalValue=(totals.find(x=>/^grand\s*total$/i.test(x[0]))||totals.find(x=>/^total$/i.test(x[0]))||[])[1]||"";
+    const sectionTitle=txt=>txt.replace(/^#{1,4}\s*/,"").replace(/\*\*/g,"");
+    const drawBox=(x,topY,w,h,title,bodyLines,opts={})=>{
+     pdf.setDrawColor(148,163,184);pdf.setLineWidth(.65);pdf.setFillColor(255,255,255);pdf.rect(x,topY,w,h,"FD");
+     pdf.setFillColor(241,245,249);pdf.rect(x,topY,w,opts.titleH||18,"F");
+     pdf.setDrawColor(203,213,225);pdf.line(x,topY+(opts.titleH||18),x+w,topY+(opts.titleH||18));
+     font(8.2,true);drawText(title,x+7,topY+12);
+     let yy=topY+(opts.titleH||18)+11;
+     for(const item of bodyLines){const lines=wrap(item,w-14);font(opts.fontSize||8.3,false);for(const ln of lines){if(yy>topY+h-4)break;drawText(ln,x+7,yy);yy+=(opts.leading||10.5);}}
+    };
+    const blockHeight=(arr,w,min=56)=>Math.max(min,20+arr.reduce((n,v)=>n+wrap(v,w-14).length*10.5,0)+5);
+    // Boxed two-column header: logo + seller on the left, invoice metadata on the right.
+    const metaW=190,gapX=10,leftW=width-metaW-gapX,headH=104,headY=y;
+    pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.rect(left,headY,leftW,headH,"FD");
+    pdf.setFillColor(241,245,249);pdf.rect(left,headY,66,headH,"F");
+    pdf.setDrawColor(203,213,225);pdf.line(left+66,headY,left+66,headY+headH);
+    pdf.setDrawColor(148,163,184);pdf.rect(left+10,headY+15,46,42,"S");
+    font(7,true);drawText("LOGO",left+33,headY+39,{align:"center"});
+    font(7,false);drawText("Company logo",left+33,headY+68,{align:"center"});
+    let sy=headY+19;
+    for(const line of seller){const wrapped=wrap(line,leftW-82);font(8.5,line===seller[0]);for(const t of wrapped){drawText(t,left+75,sy);sy+=11;}}
+    if(!seller.length){font(8,true);drawText("Seller details",left+75,headY+23);}
+    const mx=left+leftW+gapX,cellW=metaW/2,rowH=headH/4;
+    const metadata=[["Invoice No.",invoiceNo],["Date",invoiceDate],["Due Date",dueDate],["Payment Terms",terms]];
+    pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.rect(mx,headY,metaW,headH,"S");
+    metadata.forEach((pair,i)=>{const col=i%2,row=Math.floor(i/2),xx=mx+col*cellW,yy=headY+row*rowH;if(col)pdf.line(xx,yy,xx,yy+rowH);if(row)pdf.line(xx,yy,xx+cellW,yy);font(7,true);drawText(pair[0],xx+5,yy+10);font(8,false);const val=pair[1]||"";wrap(val,cellW-10).slice(0,2).forEach((t,j)=>drawText(t,xx+5,yy+21+j*9));});
+    y=headY+headH+9;
+    // Side-by-side Bill To / optional Ship To party boxes.
+    const partyGap=8,partyW=ship.length?(width-partyGap)/2:width;
+    const billH=blockHeight(bill,partyW,60),shipH=ship.length?blockHeight(ship,partyW,60):0,partyH=Math.max(billH,shipH);
+    drawBox(left,y,partyW,partyH,"Bill To",bill);
+    if(ship.length)drawBox(left+partyW+partyGap,y,partyW,partyH,"Ship To",ship);
+    y+=partyH+9;
+    // Item table: remove a legacy '#' column, preserve a properly sized Sl. No. column.
+    if(itemRows.length>1){
+     let rows=itemRows.map(r=>r.slice());
+     if(/^#$/i.test((rows[0][0]||"").trim()))rows=rows.map(r=>r.slice(1));
+     const totalRowPresent=rows.slice(1).some(r=>r.some(v=>/^(grand\s+total|total)\b/i.test(v)));
+     if(!totalRowPresent&&totalValue){const row=Array(rows[0].length).fill("");row[0]="Total";row[row.length-1]=totalValue;rows.push(row);}
+     table(rows);
+    }
+    // Amount chargeable in words and compact, right-aligned tax summary.
+    if(amountWords){font(8.2,true);write("Amount Chargeable (in words):",{size:8.2,bold:true});write(amountWords,{size:8.2});gap(5);}
+    if(totals.length){
+     const boxW=210,rowHeight=16,summaryH=20+totals.length*rowHeight,boxX=right-boxW;
+     ensure(summaryH+8);pdf.setDrawColor(148,163,184);pdf.setLineWidth(.7);pdf.rect(boxX,y,boxW,summaryH,"S");
+     pdf.setFillColor(241,245,249);pdf.rect(boxX,y,boxW,19,"F");font(8.2,true);drawText("Tax Summary",boxX+7,y+13);
+     totals.forEach((pair,i)=>{const yy=y+19+i*rowHeight;const bold=/grand\s*total|^total$/i.test(pair[0]);if(bold){pdf.setFillColor(226,232,240);pdf.rect(boxX,yy,boxW,rowHeight,"F");}font(8.2,bold);drawText(pair[0],boxX+7,yy+11);drawText(pair[1],boxX+boxW-7,yy+11,{align:"right"});});
+     y+=summaryH+8;
+    }
+    // Bottom bordered payment/signatory panels. Missing banking fields are omitted.
+    const sign=["Signature: ____________________","Name / Designation:","Date:"];
+    const footH=70,footGap=8,footW=(width-footGap)/2;
+    if(y+footH>bottom)page();
+    drawBox(left,y,footW,footH,"Payment Details",payment,{fontSize:7.7,leading:9.2,titleH:18});
+    pdf.setDrawColor(148,163,184);pdf.setLineWidth(.65);pdf.rect(left+footW+footGap,y,footW,footH,"S");
+    pdf.setFillColor(241,245,249);pdf.rect(left+footW+footGap,y,footW,18,"F");
+    pdf.setDrawColor(203,213,225);pdf.line(left+footW+footGap,y+18,right,y+18);
+    font(8.2,true);drawText("Authorised Signatory",left+footW+footGap+7,y+12);
+    pdf.setDrawColor(148,163,184);pdf.line(right-112,y+47,right-12,y+47);
+    font(7.5,false);drawText("Signature / Stamp",right-62,y+60,{align:"center"});
+    y+=footH+5;pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;
+   };
+   if(invoice){renderStructuredInvoice(lines);}
+   for(let i=invoice?lines.length:0;i<lines.length;i++){
     const raw=lines[i],line=raw.trim();
     if(/^(\x60{3,}|~{3,})/.test(line)){code=!code;continue;}
     if(!line){gap(invoiceDocument?1.5:3.5);continue;}
