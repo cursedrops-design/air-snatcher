@@ -429,9 +429,9 @@ export function mountAiCreator(api){
   busy=true;send.disabled=true;panel.querySelector("#asAiMic").disabled=true;attachButton.disabled=true;if(content||hasFiles){add("user",visibleContent);history.push({role:"user",content:visibleContent})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{
     // Export the previous document on short follow-up requests, without asking the AI to invent an attachment.
-    const pdfFollowup=/^(?:please\\s+)?(?:pdf|pdf\\s*(?:please|pls|\\?)|(?:download|export|send|give|create|generate)(?:\\s+(?:it|this|the|as|in|a|to))*\\s+pdf)[\\s?!.,]*$/i.test(content);
+    const pdfFollowup=/^(?:please\s+)?(?:pdf|pdf\s*(?:please|pls|\?)|(?:download|export|send|give|create|generate)(?:\s+(?:it|this|the|as|in|a|to))*\s+pdf)[\s?!.,]*$/i.test(content);
     if(!hasFiles && pdfFollowup){
-     const previous=history.slice(0,-1).reverse().find(m=>m.role==="assistant" && /\\b(?:purchase order|invoice|PO)\\b/i.test(m.content) && /\\|/.test(m.content));
+     const previous=history.slice(0,-1).reverse().find(m=>m.role==="assistant" && /\b(?:purchase order|invoice|PO)\b/i.test(m.content) && /\|/.test(m.content));
      if(previous){
       pending.remove();
       const message="Download the PDF of your previous document below.";
