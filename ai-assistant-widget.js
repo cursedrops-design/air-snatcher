@@ -219,7 +219,7 @@ export function mountAiCreator(api){
      drawText(lines[i],x,y+size,{align:"left"});y+=leading;
     }
    };
-   const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(clean);
+   const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(value=>clean(value).replace(/^\s*(?:[•●▪◦‣⁃]+\s*|[-–—]\s+)/,"").replace(/\s+(?:[•●▪◦‣⁃]+|[-–—])\s*$/,"").trim());
    const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
    const table=rows=>{
     const n=Math.max(...rows.map(r=>r.length)),pad=5,size=9.5,leading=12.5;
@@ -266,9 +266,9 @@ export function mountAiCreator(api){
     const heading=!code&&line.match(/^(#{1,4})\s+(.+)$/);
     if(heading){
      const size=heading[1].length===1?20:heading[1].length===2?15:12;
-     font(size,true);const h=wrap(heading[2],width-2).length*size*1.45;
+     font(size,true);const h=wrap(heading[2],width-2).length*size*1.32;
      if(h+30<=bottom-top)ensure(h+30);
-     gap(8);write(heading[2],{size,bold:true});gap(4);continue;
+     gap(5);write(heading[2],{size:size===20?18:size===15?13.5:11,bold:true});gap(2.5);continue;
     }
     if(!code&&/^(?:-{3,}|\*{3,}|_{3,})$/.test(line))continue;
     const bullet=!code&&raw.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
