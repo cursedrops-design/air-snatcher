@@ -182,7 +182,7 @@ export function mountAiCreator(api){
    const JsPDF=await loadPdfLibrary();
    const pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true});
    const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight();
-   const invoiceDocument=/\\b(invoice|purchase order)\\b/i.test(normalizeDocumentText(content).split("\\n").slice(0,10).join(" "));
+   const invoiceDocument=/\b(invoice|purchase order)\b/i.test(normalizeDocumentText(content).split("\n").slice(0,10).join(" "));
    const left=invoiceDocument?30:42,right=W-(invoiceDocument?30:42),top=invoiceDocument?26:38,bottom=H-(invoiceDocument?30:42),width=right-left;
    let y=top;
    // Reset PDF character spacing explicitly before each text operation.
