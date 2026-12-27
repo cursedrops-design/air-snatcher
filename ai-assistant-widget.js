@@ -409,7 +409,7 @@ export function mountAiCreator(api){
       "## Payment instructions","[Add payment details and reference.]"
      ].join("\n")});
     }
-    const reply=String(result.reply||"").replace(/\n\nThe assistant could not assemble a valid downloadable file in this response\.[\s\S]*$/,"").trim();
+    const reply=(String(result.reply||"").replace(/\s*The assistant could not assemble a valid downloadable file in this response\.[\s\S]*$/i,"").trim() || (files.length ? "Your file is ready to download below." : ""));
     if(!reply)throw Error("AI returned an empty response.");
     if(isProviderFailure(reply))throw Error(reply);
     if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files})}
