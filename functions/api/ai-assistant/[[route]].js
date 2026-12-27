@@ -25,6 +25,8 @@ async function ensureSchema(db){
 const safeString=(v,n=100)=>String(v||"").slice(0,n);
 function wantsFileOutput(text){
  const value=String(text||"").toLowerCase();
+ // A demo invoice is a document request even without an explicit verb or extension.
+ if(/\b(?:demo|sample|example|template)\s+(?:company\s+)?invoice\b/i.test(value))return true;
  const action=/\b(create|generate|make|build|prepare|export|download|save|attach|provide|deliver|write|convert|give me|bana|banao|banado|taiyar|तैयार|बनाओ|बना दो)\b/i.test(value);
  const format=/\.(?:pdf|json|csv|txt|md|py|js|mjs|cjs|ts|tsx|jsx|html|css|xml|ya?ml|sql|sh|bat|ps1|java|c|cpp|h|go|rs|php|rb|ipynb|toml|ini|env)\b|\b(pdf|json|csv|markdown|readme|python script|javascript file|typescript file|html file|css file|sql file|yaml|xml file|source file|code file)\b/i.test(value);
  const downloadable=/\b(downloadable|download it|as a file|attached file|give me the file|file output|export file)\b/i.test(value);
@@ -621,6 +623,22 @@ export async function onRequest({request,env}){
    }
    let cleanReply=intent==="post_draft"?sanitizePublishablePost(result.reply):String(result.reply||"").trim();
    let artifacts=fileOutputRequested?normalizeFileArtifacts(result.artifacts):[];
+   // Demo invoices should always have a downloadable PDF, even if the model
+   // responds with a short acknowledgement or omits the artifact.
+   if(fileOutputRequested && /\b(?:demo|sample|example|template)\s+(?:company\s+)?invoice\b/i.test(latestUserText) && !artifacts.some(a=>a.format==="pdf")){
+    const invoice=[
+     "# INVOICE","**SAMPLE / DEMO — Not a payment request**","",
+     "**Invoice number:** DEMO-001","**Invoice date:** [Date]","**Payment terms:** Net 30","",
+     "## Seller","[Your company name]\n[Company address]\n[Company email]",
+     "## Bill to","[Client company name]\n[Client billing address]\n[Client email]",
+     "## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |",
+     "| Consulting services (sample) | 2 | 100.00 | 200.00 |",
+     "| Design services (sample) | 1 | 150.00 | 150.00 |","",
+     "**Subtotal:** 350.00","**Tax:** [Applicable tax]","**Total:** 350.00 + applicable tax",
+     "**Currency:** USD (example only)","## Payment instructions","[Add your payment details and reference.]"
+    ].join("\n");
+    artifacts.push({filename:"demo-company-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample company invoice",content:invoice});
+   }
    // PDF export must not depend on the model duplicating a long report in JSON.
    // Prefer the previous assistant document for follow-up export requests.
    if(fileOutputRequested&&!artifacts.length&&/\bpdf\b|\.pdf\b/i.test(latestUserText)){
