@@ -339,7 +339,7 @@ export function mountAiCreator(api){
     }
     // Side-by-side compact footer; keep both boxes on the invoice page.
     const footH=54,footGap=7,footW=(width-footGap)/2;
-    if(y+footH>bottom){y=Math.max(y,bottom-footH);}
+    if(y+footH>bottom){y=Math.min(y,bottom-footH);}
     drawBox(left,y,footW,footH,"Payment Details",payment,{fontSize:7.1,leading:8,titleH:15});
     const signX=left+footW+footGap;
     pdf.setDrawColor(148,163,184);pdf.setLineWidth(.6);pdf.rect(signX,y,footW,footH,"S");
@@ -349,7 +349,7 @@ export function mountAiCreator(api){
     pdf.setDrawColor(148,163,184);pdf.line(signX+footW-96,y+39,signX+footW-8,y+39);
     font(7,false);drawText("Signature / Stamp",signX+footW-52,y+49,{align:"center"});
     y+=footH+3;pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;
-   };;
+   };
    if(invoice){renderStructuredInvoice(lines);}
    for(let i=invoice?lines.length:0;i<lines.length;i++){
     const raw=lines[i],line=raw.trim();
