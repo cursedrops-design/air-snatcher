@@ -227,7 +227,7 @@ export function mountAiCreator(api){
     let rows=inputRows.map(row=>row.slice());
     // Remove the legacy auto-number column at the renderer boundary, not just in invoice parsing.
     if(invoiceDocument&&rows.length&&/^#$/i.test(String(rows[0][0]||"").trim()))rows=rows.map(row=>row.slice(1));
-    const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?3:5,size=invoiceDocument?7.8:9.5,leading=invoiceDocument?8.8:12.5;
+    const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?3:5,size=invoiceDocument?9.5:9.5,leading=invoiceDocument?10.8:12.5;
     const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|unit cost|tax|tax amount|vat|gst|amount|subtotal|sub total|grand total|total|line total|price|discount|balance due|total due)\b/i.test((header[i]||"").trim()));
     const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?|sl\.?\s*no\.?|serial\s*no\.?|#)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
     const sum=weights.reduce((a,b)=>a+b,0),ws=weights.map(v=>width*v/sum);
@@ -298,11 +298,11 @@ export function mountAiCreator(api){
      pdf.setDrawColor(148,163,184);pdf.setLineWidth(.6);pdf.setFillColor(255,255,255);pdf.rect(x,topY,w,h,"FD");
      const titleH=opts.titleH||15;pdf.setFillColor(241,245,249);pdf.rect(x,topY,w,titleH,"F");
      pdf.setDrawColor(203,213,225);pdf.line(x,topY+titleH,x+w,topY+titleH);
-     font(7.7,true);drawText(title,x+6,topY+10.5);
+     font(8.8,true);drawText(title,x+6,topY+11);
      let yy=topY+titleH+10;
-     for(const item of bodyLines){const lines=wrap(item,w-12);font(opts.fontSize||8.1,false);for(const ln of lines){if(yy>topY+h-3)break;drawText(ln,x+6,yy);yy+=(opts.leading||9.3);}}
+     for(const item of bodyLines){const lines=wrap(item,w-12);font(opts.fontSize||9.2,false);for(const ln of lines){if(yy>topY+h-3)break;drawText(ln,x+6,yy);yy+=(opts.leading||10.2);}}
     };
-    const boxHeight=(arr,w,min=34)=>Math.max(min,17+arr.reduce((n,v)=>n+wrap(v,w-12).length*9.3,0)+4);
+    const boxHeight=(arr,w,min=34)=>Math.max(min,17+arr.reduce((n,v)=>n+wrap(v,w-12).length*10.2,0)+4);
     // Compact 2-column header: Seller / Bill To / Ship To stacked on the left;
     // Invoice Details is a single bordered metadata panel on the right.
     font(14,true);drawText("INVOICE",left,y+13);y+=19;
@@ -317,9 +317,9 @@ export function mountAiCreator(api){
     pdf.setDrawColor(148,163,184);pdf.setLineWidth(.6);pdf.setFillColor(255,255,255);pdf.rect(mx,headY,metaW,metaH,"FD");
     pdf.setFillColor(241,245,249);pdf.rect(mx,headY,metaW,metaTitleH,"F");
     pdf.setDrawColor(203,213,225);pdf.line(mx,headY+metaTitleH,mx+metaW,headY+metaTitleH);
-    font(7.7,true);drawText("Invoice Details",mx+6,headY+11);
+    font(8.8,true);drawText("Invoice Details",mx+6,headY+11);
     const metadata=[["Invoice No.",invoiceNo],["Date",invoiceDate],["Due Date",dueDate],["Payment Terms",terms]];
-    metadata.forEach((pair,i)=>{const col=i%2,row=Math.floor(i/2),xx=mx+col*cellW,yy=headY+metaTitleH+row*metaRowH;if(col)pdf.line(xx,yy,xx,yy+metaRowH);if(row)pdf.line(xx,yy,mx+metaW,yy);font(6.8,true);drawText(pair[0],xx+5,yy+9);font(7.8,false);const val=pair[1]||"—";wrap(val,cellW-10).slice(0,2).forEach((t,j)=>drawText(t,xx+5,yy+19+j*8));});
+    metadata.forEach((pair,i)=>{const col=i%2,row=Math.floor(i/2),xx=mx+col*cellW,yy=headY+metaTitleH+row*metaRowH;if(col)pdf.line(xx,yy,xx,yy+metaRowH);if(row)pdf.line(xx,yy,mx+metaW,yy);font(8.2,true);drawText(pair[0],xx+5,yy+10);font(9.2,false);const val=pair[1]||"—";wrap(val,cellW-10).slice(0,2).forEach((t,j)=>drawText(t,xx+5,yy+21+j*9));});
     y=headY+metaH+7;
     if(itemRows.length>1){
      let rows=itemRows.map(r=>r.slice());
@@ -329,12 +329,12 @@ export function mountAiCreator(api){
      table(rows);
     }
     // Amount in words and a compact, right-aligned totals panel.
-    if(amountWords){font(7.8,true);write("Amount Chargeable (in words):",{size:7.8,bold:true});write(amountWords,{size:7.8});gap(3);}
+    if(amountWords){font(9.2,true);write("Amount Chargeable (in words):",{size:9.2,bold:true});write(amountWords,{size:9.2});gap(3);}
     if(totals.length){
      const boxW=190,rowHeight=12,summaryH=16+totals.length*rowHeight,boxX=right-boxW;
      ensure(summaryH+5);pdf.setDrawColor(148,163,184);pdf.setLineWidth(.6);pdf.rect(boxX,y,boxW,summaryH,"S");
-     pdf.setFillColor(241,245,249);pdf.rect(boxX,y,boxW,16,"F");font(7.6,true);drawText("Summary",boxX+6,y+11);
-     totals.forEach((pair,i)=>{const yy=y+16+i*rowHeight,bold=/grand\s*total|^total$/i.test(pair[0]);if(bold){pdf.setFillColor(226,232,240);pdf.rect(boxX,yy,boxW,rowHeight,"F");}font(7.6,bold);drawText(pair[0],boxX+6,yy+9);drawText(pair[1],boxX+boxW-6,yy+9,{align:"right"});});
+     pdf.setFillColor(241,245,249);pdf.rect(boxX,y,boxW,16,"F");font(8.8,true);drawText("Summary",boxX+6,y+11);
+     totals.forEach((pair,i)=>{const yy=y+16+i*rowHeight,bold=/grand\s*total|^total$/i.test(pair[0]);if(bold){pdf.setFillColor(226,232,240);pdf.rect(boxX,yy,boxW,rowHeight,"F");}font(8.8,bold);drawText(pair[0],boxX+6,yy+9);drawText(pair[1],boxX+boxW-6,yy+9,{align:"right"});});
      y+=summaryH+5;
     }
     // Side-by-side compact footer; keep both boxes on the invoice page.
@@ -345,9 +345,9 @@ export function mountAiCreator(api){
     pdf.setDrawColor(148,163,184);pdf.setLineWidth(.6);pdf.rect(signX,y,footW,footH,"S");
     pdf.setFillColor(241,245,249);pdf.rect(signX,y,footW,15,"F");
     pdf.setDrawColor(203,213,225);pdf.line(signX,y+15,signX+footW,y+15);
-    font(7.7,true);drawText("Authorised Signatory",signX+6,y+10.5);
+    font(8.8,true);drawText("Authorised Signatory",signX+6,y+10.5);
     pdf.setDrawColor(148,163,184);pdf.line(signX+footW-96,y+39,signX+footW-8,y+39);
-    font(7,false);drawText("Signature / Stamp",signX+footW-52,y+49,{align:"center"});
+    font(8,false);drawText("Signature / Stamp",signX+footW-52,y+49,{align:"center"});
     y+=footH+3;pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;
    };
    if(invoice){renderStructuredInvoice(lines);}
