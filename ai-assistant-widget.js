@@ -217,7 +217,7 @@ export function mountAiCreator(api){
     for(let i=0;i<lines.length;i++){
      ensure(leading);font(size,bold,mono);
      if(i===0&&marker)drawText(marker,left+indent,y+size,{align:"left"});
-     drawText(lines[i],x,y+size,{align:"left"});pageHasContent[pdf.getCurrentPageInfo().pageNumber-1]=true;y+=leading;
+     drawText(lines[i],x,y+size,{align:"left"});pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;y+=leading;
     }
    };
    const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(value=>clean(value).replace(/^\s*(?:[•●▪◦‣⁃]+\s*|[-–—]\s+)/,"").replace(/\s+(?:[•●▪◦‣⁃]+|[-–—])\s*$/,"").trim());
@@ -245,7 +245,7 @@ export function mountAiCreator(api){
       font(size,bold);
       const centered=/^#$/i.test((header[i]||"").trim());lines.forEach((line,j)=>drawText(line,centered?x+w/2:numeric[i]?x+w-pad:x+pad,y+pad+size+j*leading,{align:centered?"center":numeric[i]?"right":"left"}));
       x+=w;
-     });pageHasContent[pdf.getCurrentPageInfo().pageNumber-1]=true;y+=row.h;
+     });pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;y+=row.h;
     };
     ensure(head.h+(body[0]?.h||0));draw(head,true);
     for(const row of body){if(y+row.h>bottom){page();draw(head,true);}draw(row,!!row.emphasis);}
@@ -274,7 +274,7 @@ export function mountAiCreator(api){
     }
     if(!code&&/^(?:-{3,}|\*{3,}|_{3,})$/.test(line))continue;
     const paymentDetail=!code&&line.match(/^[-*+]\s*(Bank|Account Number|Account Name|IFSC|SWIFT|Branch|UPI ID)\s*:\s*(.*)$/i);
-    if(paymentDetail){const label=paymentDetail[1]+":";font(9.5,true);drawText(label,left+12,y+9);const labelWidth=pdf.getTextWidth(label)+6;write(paymentDetail[2],{size:9.5,indent:12+labelWidth});continue;}
+    if(paymentDetail){const label=paymentDetail[1]+":";font(9.5,true);drawText(label,left+12,y+9);pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;const labelWidth=pdf.getTextWidth(label)+6;write(paymentDetail[2],{size:9.5,indent:12+labelWidth});continue;}
     const bullet=!code&&raw.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
     if(bullet){
      const depth=Math.min(4,Math.floor(bullet[1].replace(/\t/g,"    ").length/2));
