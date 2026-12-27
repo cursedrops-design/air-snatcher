@@ -38,7 +38,7 @@ export async function mountAiCreatorForCurrentUser(){
 }
 export function mountAiCreator(api){
  if(document.getElementById("asAiLauncher"))return;
- const style=document.createElement("style");style.textContent=`
+ const style=document.createElement("style");style.textContent=` .as-ai-markdown{white-space:normal;overflow-wrap:anywhere}.as-ai-markdown p{margin:0 0 8px}.as-ai-markdown h2,.as-ai-markdown h3,.as-ai-markdown h4,.as-ai-markdown h5,.as-ai-markdown h6{font-weight:700;margin:10px 0 6px;line-height:1.3}.as-ai-markdown ul,.as-ai-markdown ol{padding-left:22px;margin:6px 0}.as-ai-table-scroll{overflow-x:auto;margin:10px 0}.as-ai-markdown table{border-collapse:collapse;width:100%;font-size:inherit}.as-ai-markdown th,.as-ai-markdown td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;vertical-align:top}.as-ai-markdown th{background:#e2e8f0;color:#1e293b;font-weight:700}
  #asAiLauncher{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 14px;border:1px solid #d6e0ea;border-radius:13px;background:linear-gradient(125deg,#fff,#e4ebf3);color:#26384c;box-shadow:0 5px 16px #26384c18;font-size:13px;font-weight:850;cursor:pointer;white-space:nowrap}
  #asAiLauncher .as-ai-spark{font-size:19px;line-height:1}
  .as-ai-task-fill{margin-top:10px;border:1px solid #cbd5e1;border-radius:10px;background:#26384c;color:#fff;padding:9px 13px;font-size:12px;font-weight:850;cursor:pointer}
@@ -128,17 +128,42 @@ export function mountAiCreator(api){
  };
  const contextLabel=ctx=>ctx.section?ctx.page+" · "+ctx.section:ctx.page;
  const welcome=()=>{const ctx=pageContext(),label=contextLabel(ctx);lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ");messages.innerHTML="";add("assistant","Hi! I can guide you around "+label+".\n\nWhat are you trying to do here, or what would you like help understanding?");};
+  const normalizeDocumentText=value=>{
+   let t=String(value??"").replace(/\r\n?/g,"\n");
+   if(!t.includes("\n")&&t.includes("\\n"))t=t.replace(/\\n/g,"\n");
+   return t.replace(/\\([*_|#])/g,"$1");
+  };
   const renderMessageText=(container,value)=>{
-   const text=String(value??""),pattern=/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
-   let cursor=0,match;
-   while((match=pattern.exec(text))){
-    if(match.index>cursor)container.appendChild(document.createTextNode(text.slice(cursor,match.index)));
-    let safeUrl=null;try{const parsed=new URL(match[2]);if(parsed.protocol==="https:"||parsed.protocol==="http:")safeUrl=parsed.href}catch{}
-    if(safeUrl){const link=document.createElement("a");link.href=safeUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent=match[1];container.appendChild(link)}
-    else container.appendChild(document.createTextNode(match[0]));
-    cursor=pattern.lastIndex;
+   const source=normalizeDocumentText(value);
+   const inline=(parent,text)=>{
+    const pattern=/(\*\*([^*\n]+)\*\*|__([^_\n]+)__|\x60([^\x60\n]+)\x60|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))/g;
+    let last=0,m;
+    while((m=pattern.exec(text))){
+     parent.appendChild(document.createTextNode(text.slice(last,m.index)));
+     if(m[5]){const a=document.createElement("a");a.textContent=m[5];a.href=m[6];a.target="_blank";a.rel="noopener noreferrer";parent.appendChild(a);}
+     else{const el=document.createElement(m[4]?"code":"strong");el.textContent=m[2]||m[3]||m[4];parent.appendChild(el);}
+     last=pattern.lastIndex;
+    }
+    parent.appendChild(document.createTextNode(text.slice(last)));
+   };
+   const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(value=>clean(value).replace(/^\s*(?:[•●▪◦‣⁃]+\s*|[-–—]\s+)/,"").replace(/\s+(?:[•●▪◦‣⁃]+|[-–—])\s*$/,"").trim());
+   const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line||"");
+   const lines=source.split("\n");container.classList.add("as-ai-markdown");
+   for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();if(!line)continue;
+    if(line.includes("|")&&separator(lines[i+1])){
+     const table=document.createElement("table"),head=document.createElement("thead"),body=document.createElement("tbody");
+     const row=(values,header)=>{const tr=document.createElement("tr");values.forEach(v=>{const td=document.createElement(header?"th":"td");inline(td,v);tr.appendChild(td)});return tr};
+     head.appendChild(row(cells(line),true));i++;
+     while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim())body.appendChild(row(cells(lines[++i]),false));
+     table.append(head,body);const scroll=document.createElement("div");scroll.className="as-ai-table-scroll";scroll.appendChild(table);container.appendChild(scroll);continue;
+    }
+    const h=line.match(/^(#{1,6})\s+(.+)$/);
+    if(h){const el=document.createElement("h"+Math.min(6,h[1].length+1));inline(el,h[2]);container.appendChild(el);continue;}
+    const bullet=line.match(/^([-*+]|\d+[.)])\s+(.+)$/);
+    if(bullet){const ordered=/^\d/.test(bullet[1]),tag=ordered?"ol":"ul";let list=container.lastElementChild;if(!list||list.tagName.toLowerCase()!==tag){list=document.createElement(tag);container.appendChild(list)}const li=document.createElement("li");inline(li,bullet[2]);list.appendChild(li);continue;}
+    const p=document.createElement("p");inline(p,line);container.appendChild(p);
    }
-   if(cursor<text.length)container.appendChild(document.createTextNode(text.slice(cursor)));
   };
   const loadPdfLibrary=()=>{
    if(window.jspdf?.jsPDF)return Promise.resolve(window.jspdf.jsPDF);
@@ -155,137 +180,118 @@ export function mountAiCreator(api){
   };
   const makePdfBlob=async content=>{
    const JsPDF=await loadPdfLibrary();
-   const pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true,putOnlyUsedFonts:true});
-   const pageWidth=pdf.internal.pageSize.getWidth(),pageHeight=pdf.internal.pageSize.getHeight();
-   const margin=48,maxWidth=pageWidth-margin*2,footerY=pageHeight-30;
-   const bodySize=10.5,bodyLine=14.5,tablePad=6;
-   let y=margin+18,inCode=false,codeLines=[];
-   const paintWhitePage=()=>{pdf.setFillColor(255,255,255);pdf.rect(0,0,pageWidth,pageHeight,"F");};
-   paintWhitePage();
-   pdf.setProperties({title:"AIR SNATCHER generated document",subject:"AI-generated PDF document",creator:"AIR SNATCHER"});
-   const addPage=()=>{pdf.addPage();paintWhitePage();y=margin+18;};
-   const addPageIfNeeded=height=>{if(y+height>footerY-18)addPage();};
-   // Preserve source punctuation (especially ASCII hyphens) while removing Markdown-only syntax.
-   const cleanInline=value=>String(value??"")
-    .replace(/\x60+/g,"")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,"$1 ($2)")
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1")
-    .replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1")
-    .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g,"$1").replace(/~~(.*?)~~/g,"$1")
-    .replace(/<[^>]*>/g,"").trim();
-   // jsPDF performs the only wrapping pass, after text cleanup and with the exact usable width.
-   const wrapWords=(value,width)=>{
-    const text=String(value??"").replace(/\r\n?/g,"\n").trim();
-    if(!text)return [" "];
-    return pdf.splitTextToSize(text,Math.max(1,width));
+   const pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true});
+   const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight();
+   const invoiceDocument=/\b(invoice|purchase order)\b/i.test(normalizeDocumentText(content).split("\n").slice(0,10).join(" "));
+   const left=invoiceDocument?30:42,right=W-(invoiceDocument?30:42),top=invoiceDocument?26:38,bottom=H-(invoiceDocument?30:42),width=right-left;
+   let y=top;const pageHasContent=[false];
+   // Reset PDF character spacing explicitly before each text operation.
+   const drawText=(value,x,y,options={})=>{pdf.setCharSpace(0);pdf.internal.write("0 Tc\n");pdf.setTextColor(31,41,55);pdf.text(value,x,y,options);};
+   const font=(size=11,bold=false,mono=false)=>{
+    pdf.setFont(mono?"courier":"helvetica",bold?"bold":"normal");
+    pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(31,41,55);
    };
-   const writeWrapped=(value,{font="helvetica",style="normal",size=bodySize,color=[31,41,55],lineHeight=bodyLine,indent=0}={})=>{
-    pdf.setFont(font,style);pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(color[0],color[1],color[2]);
-    const availableWidth=Math.max(1,pageWidth-margin-(margin+indent));
-    const cleaned=cleanInline(value),wrapped=wrapWords(cleaned,availableWidth);
-    // Render pre-wrapped line arrays in page-sized chunks. Never pass maxWidth
-    // to text(); jsPDF's maxWidth path can distort spacing around hyphens/dashes.
-    pdf.setLineHeightFactor(lineHeight / size);
-    let offset=0;
-    while(offset<wrapped.length){
-     addPageIfNeeded(lineHeight);
-     const availableHeight=Math.max(lineHeight,footerY-18-y);
-     const linesPerPage=Math.max(1,Math.floor(availableHeight/lineHeight));
-     const chunk=wrapped.slice(offset,offset+linesPerPage);
-     pdf.setCharSpace(0);
-     pdf.text(chunk,margin+indent,y,{baseline:"alphabetic",align:"left"});
-     y+=chunk.length*lineHeight;
-     offset+=chunk.length;
-     if(offset<wrapped.length)addPage();
-    }
-   };
-   const flushCode=()=>{
-    if(!codeLines.length)return;
-    const lines=codeLines.splice(0),fontSize=8.5,lineHeight=12,pad=9,innerWidth=maxWidth-pad*2-8;
-    pdf.setFont("courier","normal");pdf.setFontSize(fontSize);pdf.setCharSpace(0);
-    const wrapped=lines.flatMap(line=>pdf.splitTextToSize(String(line||" ").replace(/\t/g,"    "),innerWidth));
-    let offset=0;
-    while(offset<wrapped.length){
-     if(y+lineHeight+pad*2>footerY-18)addPage();
-     const available=Math.max(lineHeight,footerY-y-18-pad*2),fit=Math.max(1,Math.floor(available/lineHeight));
-     const chunk=wrapped.slice(offset,offset+fit),h=chunk.length*lineHeight+pad*2;
-     pdf.setFillColor(245,247,250);pdf.setDrawColor(226,232,240);pdf.roundedRect(margin,y-pad,maxWidth,h,4,4,"FD");
-     pdf.setFont("courier","normal");pdf.setFontSize(fontSize);pdf.setCharSpace(0);pdf.setTextColor(51,65,85);
-     chunk.forEach((part,index)=>{pdf.setCharSpace(0);pdf.text(part,margin+pad+4,y+index*lineHeight,{align:"left"});});
-     y+=h+7;offset+=fit;if(offset<wrapped.length)addPage();
-    }
-   };
-   const parseCells=line=>{
-    let value=String(line??"").trim();if(value.startsWith("|"))value=value.slice(1);if(value.endsWith("|"))value=value.slice(0,-1);
-    return value.split("|").map(cell=>cleanInline(cell.replace(/\\\|/g,"|")));
-   };
-   const isTableSeparator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
-   const renderTable=rows=>{
-    const columns=Math.max(1,...rows.map(row=>row.length));
-    const normalized=rows.map(row=>Array.from({length:columns},(_,i)=>row[i]||""));
-    const weights=Array.from({length:columns},(_,i)=>Math.max(1,...normalized.map(row=>Math.min(30,(row[i]||"").length))));
-    const total=weights.reduce((sum,n)=>sum+n,0),widths=weights.map(weight=>maxWidth*weight/total);
-    const renderRow=(cells,isHeader)=>{
-     pdf.setFont("helvetica",isHeader?"bold":"normal");pdf.setFontSize(8.5);pdf.setCharSpace(0);
-     const wrapped=cells.map((cell,index)=>wrapWords(cell,Math.max(1,widths[index]-tablePad*2)));
-     const lineHeight=11,rowHeight=Math.max(1,...wrapped.map(cell=>cell.length))*lineHeight+tablePad*2;
-     if(y+rowHeight>footerY-18)addPage();
-     let x=margin;
-     for(let col=0;col<columns;col++){
-      pdf.setFillColor(...(isHeader?[235,241,247]:[255,255,255]));pdf.setDrawColor(190,200,210);pdf.setLineWidth(.55);
-      pdf.rect(x,y-tablePad,widths[col],rowHeight,"FD");
-      pdf.setFont("helvetica",isHeader?"bold":"normal");pdf.setFontSize(8.5);pdf.setCharSpace(0);pdf.setTextColor(31,41,55);
-      wrapped[col].forEach((part,line)=>{pdf.setCharSpace(0);pdf.text(part,x+tablePad,y+line*lineHeight,{align:"left"});});
-      x+=widths[col];
+   const currencyCodes={"₹":"INR","€":"EUR","£":"GBP","¥":"JPY","₩":"KRW","₽":"RUB","₺":"TRY","฿":"THB","₫":"VND","₴":"UAH","₦":"NGN","₱":"PHP","₲":"PYG","₪":"ILS","₡":"CRC","₭":"LAK","₮":"MNT","₸":"KZT","د.إ":"AED","﷼":"SAR","₨":"INR","$":"USD"};
+   const clean=v=>String(v??"").replace(/[₹€£¥₩₽₺฿₫₴₦₱₲₪₡₭₮₸$]|د\.إ|﷼|₨/g,symbol=>currencyCodes[symbol]||"").replace(/\u00a0|\u202f/g," ").replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/\[([^\]]+)\]\(([^)]+)\)/g,"$1 ($2)").replace(/\*\*|__|\x60|~~/g,"").replace(/<[^>]*>/g,"").replace(/[\u2010-\u2015\u2212]/g,"-").replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/\s+/g," ").trim();
+   const wrap=(value,max)=>{
+    if(max<=0)throw Error("Invalid PDF text width");
+    const out=[];let line="";
+    for(const word of clean(value).split(" ")){
+     const candidate=line?line+" "+word:word;
+     if(pdf.getTextWidth(candidate)<=max){line=candidate;continue;}
+     if(line){out.push(line);line="";}
+     for(const ch of word){
+      if(line&&pdf.getTextWidth(line+ch)>max){out.push(line);line="";}
+      line+=ch;
      }
-     y+=rowHeight;
+    }
+    if(line||!out.length)out.push(line);
+    return out;
+   };
+   const page=()=>{pdf.addPage();pageHasContent.push(false);y=top;};
+   const ensure=h=>{if(y+h>bottom)page();};
+   const gap=h=>{y=Math.min(bottom,y+h);};
+   const write=(value,{size=invoiceDocument?9.5:11,bold=false,indent=0,marker="",mono=false}={})=>{
+    font(size,bold,mono);
+    const markerWidth=marker?Math.max(16,pdf.getTextWidth(marker)+7):0;
+    const x=left+indent+markerWidth,lines=wrap(value,right-x-2),leading=size*(invoiceDocument?1.2:1.32);
+    for(let i=0;i<lines.length;i++){
+     ensure(leading);font(size,bold,mono);
+     if(i===0&&marker)drawText(marker,left+indent,y+size,{align:"left"});
+     drawText(lines[i],x,y+size,{align:"left"});pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;y+=leading;
+    }
+   };
+   const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(value=>clean(value).replace(/^\s*(?:[•●▪◦‣⁃]+\s*|[-–—]\s+)/,"").replace(/\s+(?:[•●▪◦‣⁃]+|[-–—])\s*$/,"").trim());
+   const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+   const table=rows=>{
+    const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?3.5:5,size=invoiceDocument?8.5:9.5,leading=invoiceDocument?10.2:12.5;
+    const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|unit cost|tax|tax amount|vat|gst|amount|subtotal|sub total|grand total|total|line total|price|discount|balance due|total due)\b/i.test((header[i]||"").trim()));
+    const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?|#)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
+    const sum=weights.reduce((a,b)=>a+b,0),ws=weights.map(v=>width*v/sum);
+    if(invoiceDocument&&/^#$/i.test((header[0]||"").trim())&&n>1){const first=30,remaining=width-first,rest=weights.slice(1).reduce((a,b)=>a+b,0);ws[0]=first;for(let j=1;j<n;j++)ws[j]=remaining*weights[j]/rest;}
+    ws[n-1]=width-ws.slice(0,-1).reduce((a,b)=>a+b,0);
+    if(ws.some(w=>w<2*pad+size))throw Error("Too many PDF table columns");
+    const measure=(row,bold)=>{
+     font(size,bold);
+     const cols=ws.map((w,i)=>wrap(row[i]||"",w-2*pad-2));
+     return {cols,h:Math.max(...cols.map(c=>c.length))*leading+2*pad};
     };
-    if(normalized.length){renderRow(normalized[0],true);for(const row of normalized.slice(1))renderRow(row,false);y+=8;}
+    const head=measure(header,true),body=rows.slice(1).map(r=>{const total=r.some(v=>/^(grand\s+total|total|subtotal|sub\s+total|tax|gst)\b/i.test(v));return {...measure(r,total),emphasis:total};});
+    if(head.h+Math.max(0,...body.map(r=>r.h))>bottom-top)throw Error("PDF table row exceeds page height");
+    const draw=(row,bold)=>{
+     let x=left;
+     row.cols.forEach((lines,i)=>{
+      const w=ws[i];pdf.setFillColor(...(bold?[235,241,247]:[255,255,255]));
+      pdf.setDrawColor(190,200,210);pdf.setLineWidth(.5);pdf.rect(x,y,w,row.h,"FD");
+      font(size,bold);
+      const centered=/^#$/i.test((header[i]||"").trim());lines.forEach((line,j)=>drawText(line,centered?x+w/2:numeric[i]?x+w-pad:x+pad,y+pad+size+j*leading,{align:centered?"center":numeric[i]?"right":"left"}));
+      x+=w;
+     });pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;y+=row.h;
+    };
+    ensure(head.h+(body[0]?.h||0));draw(head,true);
+    for(const row of body){if(y+row.h>bottom){page();draw(head,true);}draw(row,!!row.emphasis);}
+    gap(invoiceDocument?6:12);
    };
-   const lines=String(content||"").replace(/\r\n?/g,"\n").split("\n");
-   let firstHeading=true;
-   for(let index=0;index<lines.length;index++){
-    const raw=lines[index],trimmed=raw.trim();
-    const fence=trimmed.match(/^(\x60{3,}|~{3,})/);
-    if(fence){
-     if(inCode){inCode=false;flushCode();y+=3;}
-     else{
-      const marker=fence[1][0].repeat(fence[1].length);
-      const hasClosingFence=lines.slice(index+1).some(candidate=>candidate.trim().startsWith(marker));
-      if(hasClosingFence){inCode=true;codeLines=[];y+=3;}
-     }
-     continue;
+   const lines=normalizeDocumentText(content).replace(/\s+$/,"").split("\n");let code=false;
+   const invoice=invoiceDocument;
+   if(invoice){font(8,true);pdf.setTextColor(71,85,105);drawText("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+7);pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;y+=12;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=5;}
+   for(let i=0;i<lines.length;i++){
+    const raw=lines[i],line=raw.trim();
+    if(/^(\x60{3,}|~{3,})/.test(line)){code=!code;continue;}
+    if(!line){gap(invoiceDocument?1.5:3.5);continue;}
+    if(!code&&i+1<lines.length&&line.includes("|")&&separator(lines[i+1])){
+     const rows=[cells(line)];i++;
+     while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim())rows.push(cells(lines[++i]));
+     table(rows);continue;
     }
-    if(inCode){codeLines.push(raw);continue;}
-    if(!trimmed||/^(?:-{2,}|\*{3,}|_{3,})$/.test(trimmed)){if(!trimmed){y+=5;addPageIfNeeded(5);}continue;}
-    if(index+1<lines.length&&trimmed.includes("|")&&isTableSeparator(lines[index+1].trim())){
-     const tableRows=[parseCells(raw)];index+=2;
-     while(index<lines.length&&lines[index].trim().includes("|")&&lines[index].trim()){tableRows.push(parseCells(lines[index]));index++;}
-     index--;renderTable(tableRows);continue;
-    }
-    const line=raw.replace(/^\s{4,}/,"").replace(/^\t+/,"").slice(0,4000);
-    const heading=line.match(/^\s*(#{1,4})\s+(.+)$/);
+    const signatory=/^(?:#{1,4}\s*)?(?:authorized\s+signatory|authorised\s+signatory)/i.test(line.replace(/\*\*/g,""));
+    if(signatory){ensure(invoiceDocument?18:24);}
+    const heading=!code&&line.match(/^(#{1,4})\s+(.+)$/);
     if(heading){
-     const level=heading[1].length,title=cleanInline(heading[2]);y+=level===1?12:8;
-     const size=level===1?20:level===2?15:level===3?12:11;addPageIfNeeded(size+9);
-     writeWrapped(title,{font:"helvetica",style:"bold",size,color:level===1?[15,23,42]:[30,64,92],lineHeight:size+5});
-     if(level===1&&firstHeading){firstHeading=false;y+=5;}else y+=3;continue;
+     const size=invoiceDocument?(heading[1].length===1?15:heading[1].length===2?11.5:10):(heading[1].length===1?20:heading[1].length===2?15:12);
+     font(size,true);const h=wrap(heading[2],width-2).length*size*1.32;
+     if(h+30<=bottom-top)ensure(h+30);
+     gap(invoiceDocument?2:5);write(heading[2],{size:invoiceDocument?size-0.5:size===20?18:size===15?13.5:11,bold:true});gap(invoiceDocument?1:2.5);continue;
     }
-    if(/^[-*+]\s+/.test(line)){writeWrapped("•  "+line.replace(/^[-*+]\s+/,""),{size:bodySize,lineHeight:bodyLine,indent:7});continue;}
-    if(/^\d+[.)]\s+/.test(line)){writeWrapped(line,{size:bodySize,lineHeight:bodyLine,indent:7});continue;}
-    writeWrapped(line,{size:bodySize,lineHeight:bodyLine});
+    if(!code&&/^(?:-{3,}|\*{3,}|_{3,})$/.test(line))continue;
+    const bullet=!code&&raw.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
+    if(bullet){
+     const depth=Math.min(4,Math.floor(bullet[1].replace(/\t/g,"    ").length/2));
+     write(bullet[3],{indent:8+depth*16,marker:/^\d/.test(bullet[2])?bullet[2]:"\u2022"});gap(3);continue;
+    }
+    write(line,{mono:code,size:code?9:11});
    }
-   if(inCode)flushCode();
-   const totalPages=pdf.internal.getNumberOfPages();
-   for(let page=1;page<=totalPages;page++){
-    pdf.setPage(page);pdf.setDrawColor(226,232,240);pdf.setLineWidth(.6);pdf.line(margin,footerY-10,pageWidth-margin,footerY-10);
-    pdf.setFont("helvetica","normal");pdf.setFontSize(8);pdf.setCharSpace(0);pdf.setTextColor(100,116,139);
-    pdf.text("AIR SNATCHER  -  Generated document",margin,footerY+5);
-    pdf.text("Page "+page+" of "+totalPages,pageWidth-margin,footerY+5,{align:"right"});
+   while(pdf.getNumberOfPages()>1&&!pageHasContent[pdf.getNumberOfPages()-1])pdf.deletePage(pdf.getNumberOfPages());
+   const count=pdf.getNumberOfPages();
+   for(let i=1;i<=count;i++){
+    pdf.setPage(i);pdf.setDrawColor(220,226,232);pdf.setLineWidth(.6);pdf.line(left,H-40,right,H-40);
+    font(8);pdf.setTextColor(100,116,139);
+    drawText("AIR SNATCHER - Generated document",left,H-26,{align:"left"});
+    drawText("Page "+i+" of "+count,right,H-26,{align:"right"});
    }
    return pdf.output("blob");
   };
-const renderFileArtifacts=(item,files)=>{
+  const renderFileArtifacts=(item,files)=>{
    const valid=(Array.isArray(files)?files:[]).filter(file=>file&&typeof file.filename==="string"&&typeof file.content==="string"&&file.content.length<=90000);
    if(!valid.length)return;
    const wrap=document.createElement("section");wrap.className="as-ai-files";
@@ -315,11 +321,100 @@ const renderFileArtifacts=(item,files)=>{
    });
    item.appendChild(wrap);
   };
+
+  const loadExportLibrary=(url,globalName)=>{
+   if(window[globalName])return Promise.resolve(window[globalName]);
+   const key="__airExport_"+globalName;
+   if(window[key])return window[key];
+   window[key]=new Promise((resolve,reject)=>{
+    const script=document.createElement("script");script.src=url;script.crossOrigin="anonymous";
+    const fail=()=>{delete window[key];script.remove();reject(Error("Could not load "+globalName+" export library."));};
+    script.onload=()=>window[globalName]?resolve(window[globalName]):fail();
+    script.onerror=fail;document.head.appendChild(script);
+   });return window[key];
+  };
+  const exportPlain=v=>normalizeDocumentText(v).replace(/\*\*|__|\x60/g,"").trim();
+  const exportRows=value=>{
+   const lines=normalizeDocumentText(value).split("\n"),rows=[];
+   const split=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(v=>exportPlain(v));
+   for(let i=0;i<lines.length;i++){
+    if(lines[i].includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
+     rows.push(split(lines[i]));i++;
+     while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim())rows.push(split(lines[++i]));
+     rows.push([]);continue;
+    }
+    if(lines[i].trim())rows.push([exportPlain(lines[i].replace(/^#{1,6}\s+/,""))]);
+   }return rows;
+  };
+  const xmlEscape=v=>String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,"");
+  const makeOfficeDoc=async value=>{
+   const Zip=await loadExportLibrary("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js","JSZip");
+   const zip=new Zip(),lines=normalizeDocumentText(value).split("\n");
+   const para=(v,style="")=>'<w:p>'+(style?'<w:pPr><w:pStyle w:val="'+style+'"/></w:pPr>':"")+'<w:r><w:t xml:space="preserve">'+xmlEscape(exportPlain(v))+'</w:t></w:r></w:p>';
+   let body="";
+   for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();
+    if(line.includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
+     const rows=[line];i++;while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim())rows.push(lines[++i]);
+     const cells=r=>r.replace(/^\||\|$/g,"").split("|");
+     const n=Math.max(...rows.map(r=>cells(r).length)),w=Math.floor(9000/n);
+     body+='<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/><w:tblBorders>'+["top","left","bottom","right","insideH","insideV"].map(k=>'<w:'+k+' w:val="single" w:sz="4" w:color="B0B0B0"/>').join("")+'</w:tblBorders></w:tblPr><w:tblGrid>'+Array.from({length:n},()=>'<w:gridCol w:w="'+w+'"/>').join("")+'</w:tblGrid>';
+     for(const r of rows){body+='<w:tr>'+Array.from({length:n},(_,j)=>'<w:tc><w:tcPr><w:tcW w:w="'+w+'" w:type="dxa"/></w:tcPr>'+para(cells(r)[j]||"")+'</w:tc>').join("")+'</w:tr>';}
+     body+='</w:tbl>';continue;
+    }
+    const h=line.match(/^(#{1,6})\s+(.+)$/);
+    body+=h?para(h[2],"Heading"+Math.min(3,h[1].length)):para(line);
+   }
+   zip.file("[Content_Types].xml",'<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
+   zip.file("_rels/.rels",'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+   zip.file("word/_rels/document.xml.rels",'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+   zip.file("word/styles.xml",'<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+[1,2,3].map(n=>'<w:style w:type="paragraph" w:styleId="Heading'+n+'"><w:name w:val="heading '+n+'"/><w:rPr><w:b/><w:sz w:val="'+(34-n*4)+'"/></w:rPr></w:style>').join("")+'</w:styles>');
+   zip.file("word/document.xml",'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>');
+   return zip.generateAsync({type:"blob",mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+  };
+  const makeExport=async(value,format)=>{
+   const rows=()=>exportRows(value);
+   if(format==="pdf")return makePdfBlob(value);
+   if(format==="docx")return makeOfficeDoc(value);
+   if(format==="xlsx"){
+    const XLSX=await loadExportLibrary("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js","XLSX");
+    const sheet=XLSX.utils.aoa_to_sheet(rows()),book=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book,sheet,"Document");
+    return new Blob([XLSX.write(book,{bookType:"xlsx",type:"array"})],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+   }
+   if(format==="csv"){
+    const csv=rows().map(row=>row.map(v=>{let t=String(v);if(/^[\s]*[=+@-]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"';}).join(",")).join("\r\n");
+    return new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"});
+   }
+   if(format==="json")return new Blob([JSON.stringify({content:normalizeDocumentText(value),rows:rows()},null,2)],{type:"application/json"});
+   if(format==="html")return new Blob(['<!doctype html><html><head><meta charset="utf-8"><title>Document</title></head><body><pre style="white-space:pre-wrap;font:16px/1.5 sans-serif">'+xmlEscape(exportPlain(value))+'</pre></body></html>'],{type:"text/html;charset=utf-8"});
+   return new Blob([format==="md"?normalizeDocumentText(value):exportPlain(value)],{type:"text/plain;charset=utf-8"});
+  };
+  const exportDocument=async(value,format,filename="air-snatcher-document")=>{
+   const blob=await makeExport(value,format);
+   if(!blob.size)throw Error("Export returned an empty file.");
+   const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename.replace(/\.[^.]+$/,"")+"."+format;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  };
   const add=(role,content,meta={})=>{
   const item=document.createElement("div");item.className="as-ai-msg "+role;
   if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
   const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(role==="assistant"&&Array.isArray(meta.files)&&meta.files.length)renderFileArtifacts(item,meta.files);
+  if(role==="assistant"&&((typeof content==="string"&&content.trim())||(typeof meta.pdfContent==="string"&&meta.pdfContent.trim()))){
+   const value=meta.pdfContent||content,actions=document.createElement("div");actions.className="as-ai-actions";
+   const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");
+   const menu=document.createElement("div");menu.className="as-ai-actions";menu.style.display="flex";menu.style.flexWrap="wrap";
+   for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
+    const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download "+format.toUpperCase();
+    action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";status.textContent="";
+     try{await exportDocument(value,format,/\binvoice\b/i.test(value)?"invoice":"air-snatcher-document");status.textContent="Export prepared: "+format.toUpperCase();}
+     catch(e){status.textContent=String(e.message||"Export failed.");}
+     finally{action.disabled=false;action.textContent="Download "+format.toUpperCase();}
+    });menu.appendChild(action);
+   }
+   actions.append(menu);
+item.append(actions,status);
+  }
   if(Array.isArray(meta.images)&&meta.images.length){const grid=document.createElement("div");grid.className="as-ai-options";
    meta.images.forEach((option,index)=>{const card=document.createElement("article");card.className="as-ai-option";const heading=document.createElement("strong");heading.textContent=option.title||"Option "+(index+1);card.appendChild(heading);const styleLabel=document.createElement("div");styleLabel.className="as-ai-option-style";styleLabel.textContent=option.style||"Thumbnail concept";card.appendChild(styleLabel);
     const img=document.createElement("img");img.className="as-ai-source";img.alt=(option.title||"Thumbnail option")+" source";img.src=option.image;card.appendChild(img);
@@ -419,16 +514,66 @@ const renderFileArtifacts=(item,files)=>{
   const visibleContent=content||(hasFiles?"Please review the attached file(s): "+selectedFiles.map(file=>file.name).join(", "):"");
   busy=true;send.disabled=true;panel.querySelector("#asAiMic").disabled=true;attachButton.disabled=true;if(content||hasFiles){add("user",visibleContent);history.push({role:"user",content:visibleContent})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{
+    // Short PDF follow-ups export the last substantive assistant response, for any topic.
+    const pdfFollowup=/\bpdf\b/i.test(content)&&(/\b(?:this|that|same|previous|above|invoice|document|report|isko|isey|ise|iska|iski|ye|yeh|iss)\b/i.test(content)||/\b(?:banao|bana\s*do|mein\s+do|me\s+do|de\s+do|download|export|send|give|create|generate|make)\b/i.test(content));
+    const wantsPdf=/\bpdf\b/i.test(content);
+    // A generic sample PDF needs actual document content, not an AI attachment claim.
+    if(!hasFiles && wantsPdf && /\b(sample|demo|example)\b/i.test(content) && !/\b(invoice|report|contract|resume|cv|letter|purchase|po)\b/i.test(content)){
+     const sample=["# Sample PDF Document","","## Introduction","This is a sample document generated by Air Snatcher.","","## Document details","This example demonstrates PDF export with headings, paragraphs and bullet points.","","## Checklist","- Download the document.","- Review text spacing and margins.","- Check the page layout.","","## Conclusion","This sample is ready for export."].join("\n");
+     pending.remove();
+     const message="Sample PDF document is ready. Use the download button below.";
+     add("assistant",message,{engine:"PDF export",files:[{filename:"sample-document.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample document",content:sample}]});
+     history.push({role:"assistant",content:sample});return;
+    }
+    if(!hasFiles && pdfFollowup){
+     const previous=history.slice(0,-1).reverse().find(m=>m.role==="assistant" && m.content.trim().length>100 && !/^(?:attached|here is the|download the pdf)/i.test(m.content) && !/(?:mere paas.*copy nahi|no copy|do not have.*invoice|cannot.*invoice)/i.test(m.content));
+     if(previous){
+      pending.remove();
+      const message="Download the PDF of your previous document below.";
+      add("assistant",message,{engine:"PDF export",files:[{filename:"air-snatcher-document.pdf",format:"pdf",mime_type:"application/pdf",description:"Previous document",content:normalizeDocumentText(previous.content)}]});
+      history.push({role:"assistant",content:message});return;
+     }
+    }
+    // Local demo invoice export does not depend on a text provider or its file claims.
+    if(!hasFiles && /\binvoice\b/i.test(content) && /\b(demo|sample|example|template|po)\b|koi\s*bhi|bana\s*(?:ke|kar|do)|create|generate|pdf/i.test(content)){
+     const invoiceText=["# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","","Invoice number: INV-2026-001","PO number: PO-2026-001","Invoice date: 27 Dec 2026","Payment terms: Net 30 days","","## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","","## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |","| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","","Subtotal: $110.00","Tax (example 10%): $11.00","Total: $121.00","","All names, amounts and terms are fictional and provided for demonstration only."].join("\n");
+     pending.remove();
+     const message="Sample PO invoice ready. Download the PDF below.";
+     add("assistant",message,{engine:"Invoice export",files:[{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText}]});
+     history.push({role:"assistant",content:invoiceText});
+     return;
+    }
     let payload;const fileContext=await extractAttachments(selectedFiles);
     if(voiceBlob){payload=new FormData();payload.append("audio",voiceBlob,"voice.webm");payload.append("messages",JSON.stringify(history.slice(-10)));payload.append("page_context",JSON.stringify(pageContext()));payload.append("memory_enabled",String(panel.querySelector("#asAiMemory").checked));payload.append("file_context",fileContext)}
     else payload=JSON.stringify({messages:history.slice(-10),page_context:pageContext(),memory_enabled:panel.querySelector("#asAiMemory").checked,file_context:fileContext});
     const result=await api("/api/ai-assistant/chat",{method:"POST",body:payload});
-    const reply=String(result.reply||"").trim();
+    const files=Array.isArray(result.artifacts)?result.artifacts.slice():[];
+    // Sample invoices are generated locally, even if the text provider only promises a file.
+    const sampleInvoice = /\binvoice\b/i.test(content) && /\b(demo|sample|example|template)\b/i.test(content);
+    if(sampleInvoice){
+     const invoiceText=[
+      "# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","",
+      "Invoice number: INV-2026-001","PO number: PO-2026-001","Invoice date: 27 Dec 2026","Payment terms: Net 30 days","",
+      "## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","",
+      "## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |",
+      "| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","",
+      "Subtotal: $110.00","Tax (example 10%): $11.00","Total: $121.00","",
+      "All names, amounts and terms are fictional and provided for demonstration only."
+     ].join("\n");
+     files.splice(0,files.length,{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText});
+    }
+    const reply=sampleInvoice ? "Sample PO invoice ready. Use the download button below." : (String(result.reply||"").replace(/\s*The assistant could not assemble a valid downloadable file in this response\.[\s\S]*$/i,"").trim() || (files.length ? "Your file is ready to download below." : ""));
+    if(wantsPdf && !files.length && reply && !isProviderFailure(reply)){
+     if(/^(?:attached|here is|here's|your .*?(?:ready|attached))/i.test(reply) && reply.length<250){
+      throw Error("AI returned only an attachment claim, not document content. Please request the document topic and content.");
+     }
+     files.push({filename:"air-snatcher-document.pdf",format:"pdf",mime_type:"application/pdf",description:"Downloadable document",content:normalizeDocumentText(reply)});
+    }
     if(!reply)throw Error("AI returned an empty response.");
     if(isProviderFailure(reply))throw Error(reply);
-    if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files:result.artifacts||[]});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files:result.artifacts||[]})}
-    else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack,files:result.artifacts||[]});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:"",files:result.artifacts||[]});}}
-    history.push({role:"assistant",content:reply});if(selectedFiles.length){selectedFiles=[];renderAttachments()}
+    if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files})}
+    else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack,files,pdfContent:/\binvoice\b/i.test(content)?reply:undefined});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:"",files});}}
+    history.push({role:"assistant",content:files.find(file=>file&&file.format==="pdf"&&typeof file.content==="string"&&file.content.trim())?.content||reply});if(selectedFiles.length){selectedFiles=[];renderAttachments()}
    }catch(error){
     const raw=String(error?.message||"AI provider unavailable");
     pending.remove();
