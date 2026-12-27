@@ -428,14 +428,15 @@ export function mountAiCreator(api){
   const visibleContent=content||(hasFiles?"Please review the attached file(s): "+selectedFiles.map(file=>file.name).join(", "):"");
   busy=true;send.disabled=true;panel.querySelector("#asAiMic").disabled=true;attachButton.disabled=true;if(content||hasFiles){add("user",visibleContent);history.push({role:"user",content:visibleContent})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{
-    // Export the previous document on short follow-up requests, without asking the AI to invent an attachment.
-    const pdfFollowup=/^(?:please\s+)?(?:pdf|pdf\s*(?:please|pls|\?)|(?:download|export|send|give|create|generate)(?:\s+(?:it|this|the|as|in|a|to))*\s+pdf)[\s?!.,]*$/i.test(content);
+    // Short PDF follow-ups export the last substantive assistant response, for any topic.
+    const pdfFollowup=/^(?:please\s+)?(?:pdf|(?:download|export|send|give|create|generate|make)(?:\s+(?:it|this|the|as|in|a|to))*\s+pdf)[\s?!.,]*$/i.test(content);
+    const wantsPdf=/\bpdf\b/i.test(content);
     if(!hasFiles && pdfFollowup){
-     const previous=history.slice(0,-1).reverse().find(m=>m.role==="assistant" && /\b(?:purchase order|invoice|PO)\b/i.test(m.content) && /\|/.test(m.content));
+     const previous=history.slice(0,-1).reverse().find(m=>m.role==="assistant" && m.content.trim().length>100 && !/^(?:attached|here is the|download the pdf)/i.test(m.content));
      if(previous){
       pending.remove();
       const message="Download the PDF of your previous document below.";
-      add("assistant",message,{engine:"PDF export",files:[{filename:"purchase-order.pdf",format:"pdf",mime_type:"application/pdf",description:"Previous document",content:normalizeDocumentText(previous.content)}]});
+      add("assistant",message,{engine:"PDF export",files:[{filename:"air-snatcher-document.pdf",format:"pdf",mime_type:"application/pdf",description:"Previous document",content:normalizeDocumentText(previous.content)}]});
       history.push({role:"assistant",content:message});return;
      }
     }
@@ -468,6 +469,12 @@ export function mountAiCreator(api){
      files.splice(0,files.length,{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText});
     }
     const reply=sampleInvoice ? "Sample PO invoice ready. Use the download button below." : (String(result.reply||"").replace(/\s*The assistant could not assemble a valid downloadable file in this response\.[\s\S]*$/i,"").trim() || (files.length ? "Your file is ready to download below." : ""));
+    if(wantsPdf && !files.length && reply && !isProviderFailure(reply)){
+     if(/^(?:attached|here is|here's|your .*?(?:ready|attached))/i.test(reply) && reply.length<250){
+      throw Error("AI returned only an attachment claim, not document content. Please request the document topic and content.");
+     }
+     files.push({filename:"air-snatcher-document.pdf",format:"pdf",mime_type:"application/pdf",description:"Downloadable document",content:normalizeDocumentText(reply)});
+    }
     if(!reply)throw Error("AI returned an empty response.");
     if(isProviderFailure(reply))throw Error(reply);
     if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files})}
