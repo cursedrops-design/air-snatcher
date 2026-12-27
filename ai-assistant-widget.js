@@ -395,14 +395,20 @@ export function mountAiCreator(api){
   if(role==="assistant"&&((typeof content==="string"&&content.trim())||(typeof meta.pdfContent==="string"&&meta.pdfContent.trim()))){
    const value=meta.pdfContent||content,actions=document.createElement("div");actions.className="as-ai-actions";
    const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");
+   const toggle=document.createElement("button");toggle.type="button";toggle.className="as-ai-file-download";toggle.textContent="Export document";toggle.setAttribute("aria-expanded","false");
+   const menu=document.createElement("div");menu.className="as-ai-actions";menu.hidden=true;menu.style.display="none";
+   const setOpen=open=>{menu.hidden=!open;menu.style.display=open?"flex":"none";menu.style.flexWrap="wrap";toggle.setAttribute("aria-expanded",String(open));};
+   toggle.addEventListener("click",()=>setOpen(menu.hidden));actions.append(toggle);
    for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
-    const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download "+format.toUpperCase();
+    const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Export "+format.toUpperCase();
     action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";status.textContent="";
-     try{await exportDocument(value,format,/\binvoice\b/i.test(value)?"invoice":"air-snatcher-document");}
+     try{await exportDocument(value,format,/\binvoice\b/i.test(value)?"invoice":"air-snatcher-document");status.textContent="Export prepared: "+format.toUpperCase();}
      catch(e){status.textContent=String(e.message||"Export failed.");}
-     finally{action.disabled=false;action.textContent="Download "+format.toUpperCase();}
-    });actions.appendChild(action);
-   }item.append(actions,status);
+     finally{action.disabled=false;action.textContent="Export "+format.toUpperCase();}
+    });menu.appendChild(action);
+   }
+   actions.append(menu);
+item.append(actions,status);
   }
   if(Array.isArray(meta.images)&&meta.images.length){const grid=document.createElement("div");grid.className="as-ai-options";
    meta.images.forEach((option,index)=>{const card=document.createElement("article");card.className="as-ai-option";const heading=document.createElement("strong");heading.textContent=option.title||"Option "+(index+1);card.appendChild(heading);const styleLabel=document.createElement("div");styleLabel.className="as-ai-option-style";styleLabel.textContent=option.style||"Thumbnail concept";card.appendChild(styleLabel);
