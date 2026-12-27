@@ -188,7 +188,7 @@ export function mountAiCreator(api){
     pdf.setFont(mono?"courier":"helvetica",bold?"bold":"normal");
     pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(31,41,55);
    };
-   const clean=v=>String(v??"").replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/\[([^\]]+)\]\(([^)]+)\)/g,"$1 ($2)").replace(/\*\*|__|\x60|~~/g,"").replace(/<[^>]*>/g,"").replace(/[\u2010-\u2015\u2212]/g,"-").replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/\s+/g," ").trim();
+   const clean=v=>String(v??"").replace(/₹/g,"INR ").replace(/\u00a0|\u202f/g," ").replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/\[([^\]]+)\]\(([^)]+)\)/g,"$1 ($2)").replace(/\*\*|__|\x60|~~/g,"").replace(/<[^>]*>/g,"").replace(/[\u2010-\u2015\u2212]/g,"-").replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/\s+/g," ").trim();
    const wrap=(value,max)=>{
     if(max<=0)throw Error("Invalid PDF text width");
     const out=[];let line="";
@@ -222,7 +222,7 @@ export function mountAiCreator(api){
    const table=rows=>{
     const n=Math.max(...rows.map(r=>r.length)),pad=7,size=10,leading=14;
     const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|tax|gst|amount|total|line total|price|discount)\b/i.test(header[i]||""));
-    const weights=Array.from({length:n},(_,i)=>numeric[i]?1.1:/description|details|item|product|service/i.test(header[i]||"")?2.4:1.5);
+    const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?)$/i.test(header[i]||"")?1.35:numeric[i]?1.65:/description|details|product|service/i.test(header[i]||"")?3.2:1.7);
     const sum=weights.reduce((a,b)=>a+b,0),ws=weights.map(v=>width*v/sum);
     ws[n-1]=width-ws.slice(0,-1).reduce((a,b)=>a+b,0);
     if(ws.some(w=>w<2*pad+size))throw Error("Too many PDF table columns");
@@ -259,6 +259,8 @@ export function mountAiCreator(api){
      while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim())rows.push(cells(lines[++i]));
      table(rows);continue;
     }
+    const signatory=/^(?:#{1,4}\s*)?(?:authorized\s+signatory|authorised\s+signatory)/i.test(line.replace(/\*\*/g,""));
+    if(signatory){let j=i+1;while(j<lines.length&&j<i+7&&!/^(?:#{1,4}\s*)?(?:authorized|authorised)\s+signatory/i.test(lines[j].trim().replace(/\*\*/g,""))){j++;}const block=lines.slice(i,j).filter(v=>v.trim()).length*22+20;ensure(Math.min(block,bottom-top));}
     const heading=!code&&line.match(/^(#{1,4})\s+(.+)$/);
     if(heading){
      const size=heading[1].length===1?20:heading[1].length===2?15:12;
