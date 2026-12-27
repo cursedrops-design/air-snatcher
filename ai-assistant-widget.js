@@ -165,33 +165,30 @@ export function mountAiCreator(api){
    pdf.setProperties({title:"AIR SNATCHER generated document",subject:"AI-generated PDF document",creator:"AIR SNATCHER"});
    const addPage=()=>{pdf.addPage();paintWhitePage();y=margin+18;};
    const addPageIfNeeded=height=>{if(y+height>footerY-18)addPage();};
+   // Preserve source punctuation (especially ASCII hyphens) while removing Markdown-only syntax.
    const cleanInline=value=>String(value??"")
     .replace(/\x60+/g,"")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,"$1 ($2)")
     .replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1")
     .replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1")
     .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g,"$1").replace(/~~(.*?)~~/g,"$1")
-    .replace(/(?:\.{3,}|…)/g,"")
     .replace(/<[^>]*>/g,"").trim();
+   // jsPDF performs the only wrapping pass, after text cleanup and with the exact usable width.
    const wrapWords=(value,width)=>{
-    const words=String(value??"").trim().split(/\s+/).filter(Boolean);
-    if(!words.length)return [" "];
-    const wrapped=[];let line="";
-    for(const word of words){
-     const candidate=line?line+" "+word:word;
-     if(line&&pdf.getTextWidth(candidate)>width){wrapped.push(line);line="";}
-     if(!line&&pdf.getTextWidth(word)>width){
-      const pieces=pdf.splitTextToSize(word,width);
-      if(pieces.length>1){wrapped.push(...pieces.slice(0,-1));line=pieces.at(-1);}else line=word;
-     }else line=line?line+" "+word:word;
-    }
-    if(line)wrapped.push(line);
-    return wrapped;
+    const text=String(value??"").replace(/\r\n?/g,"\n").trim();
+    if(!text)return [" "];
+    return pdf.splitTextToSize(text,Math.max(1,width));
    };
    const writeWrapped=(value,{font="helvetica",style="normal",size=bodySize,color=[31,41,55],lineHeight=bodyLine,indent=0}={})=>{
     pdf.setFont(font,style);pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(color[0],color[1],color[2]);
-    const availableWidth=Math.max(40,maxWidth-indent),wrapped=wrapWords(cleanInline(value),availableWidth);
-    for(const part of wrapped){addPageIfNeeded(lineHeight);pdf.text(part,margin+indent,y,{baseline:"alphabetic",maxWidth:availableWidth});y+=lineHeight;}
+    const availableWidth=Math.max(1,pageWidth-margin-(margin+indent));
+    const cleaned=cleanInline(value),wrapped=wrapWords(cleaned,availableWidth);
+    for(const part of wrapped){
+     addPageIfNeeded(lineHeight);
+     pdf.setCharSpace(0);
+     pdf.text(part,margin+indent,y,{baseline:"alphabetic",align:"left"});
+     y+=lineHeight;
+    }
    };
    const flushCode=()=>{
     if(!codeLines.length)return;
@@ -205,7 +202,7 @@ export function mountAiCreator(api){
      const chunk=wrapped.slice(offset,offset+fit),h=chunk.length*lineHeight+pad*2;
      pdf.setFillColor(245,247,250);pdf.setDrawColor(226,232,240);pdf.roundedRect(margin,y-pad,maxWidth,h,4,4,"FD");
      pdf.setFont("courier","normal");pdf.setFontSize(fontSize);pdf.setCharSpace(0);pdf.setTextColor(51,65,85);
-     chunk.forEach((part,index)=>pdf.text(part,margin+pad+4,y+index*lineHeight,{maxWidth:innerWidth}));
+     chunk.forEach((part,index)=>{pdf.setCharSpace(0);pdf.text(part,margin+pad+4,y+index*lineHeight,{align:"left"});});
      y+=h+7;offset+=fit;if(offset<wrapped.length)addPage();
     }
    };
@@ -221,7 +218,7 @@ export function mountAiCreator(api){
     const total=weights.reduce((sum,n)=>sum+n,0),widths=weights.map(weight=>maxWidth*weight/total);
     const renderRow=(cells,isHeader)=>{
      pdf.setFont("helvetica",isHeader?"bold":"normal");pdf.setFontSize(8.5);pdf.setCharSpace(0);
-     const wrapped=cells.map((cell,index)=>wrapWords(cell,Math.max(24,widths[index]-tablePad*2)));
+     const wrapped=cells.map((cell,index)=>wrapWords(cell,Math.max(1,widths[index]-tablePad*2)));
      const lineHeight=11,rowHeight=Math.max(1,...wrapped.map(cell=>cell.length))*lineHeight+tablePad*2;
      if(y+rowHeight>footerY-18)addPage();
      let x=margin;
@@ -229,7 +226,7 @@ export function mountAiCreator(api){
       pdf.setFillColor(...(isHeader?[235,241,247]:[255,255,255]));pdf.setDrawColor(190,200,210);pdf.setLineWidth(.55);
       pdf.rect(x,y-tablePad,widths[col],rowHeight,"FD");
       pdf.setFont("helvetica",isHeader?"bold":"normal");pdf.setFontSize(8.5);pdf.setCharSpace(0);pdf.setTextColor(31,41,55);
-      wrapped[col].forEach((part,line)=>pdf.text(part,x+tablePad,y+line*lineHeight,{maxWidth:widths[col]-tablePad*2}));
+      wrapped[col].forEach((part,line)=>{pdf.setCharSpace(0);pdf.text(part,x+tablePad,y+line*lineHeight,{align:"left"});});
       x+=widths[col];
      }
      y+=rowHeight;
