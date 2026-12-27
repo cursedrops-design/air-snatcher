@@ -426,21 +426,21 @@ export function mountAiCreator(api){
     else payload=JSON.stringify({messages:history.slice(-10),page_context:pageContext(),memory_enabled:panel.querySelector("#asAiMemory").checked,file_context:fileContext});
     const result=await api("/api/ai-assistant/chat",{method:"POST",body:payload});
     const files=Array.isArray(result.artifacts)?result.artifacts.slice():[];
-    // A demo invoice is a local sample document, not a request for real billing data.
-    // Keep a downloadable PDF available even if the provider omits its artifact.
-    if(/\b(?:demo|sample|example|template)(?:[\s-]+[\w-]+){0,3}[\s-]+invoice\b/i.test(content) && !files.some(f=>String(f?.filename||"").toLowerCase().endsWith(".pdf"))){
-     files.push({filename:"demo-company-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample company invoice",content:[
-      "# INVOICE","SAMPLE - Not a payment request","",
-      "Invoice number: DEMO-001","Invoice date: [Date]","Payment terms: Net 30","",
-      "## Seller","[Your company name]","[Company address]","",
-      "## Bill to","[Client company name]","[Client address]","",
+    // Sample invoices are generated locally, even if the text provider only promises a file.
+    const sampleInvoice = /\binvoice\b/i.test(content) && /\b(demo|sample|example|template|po)\b|koi\s*bhi|bana\s*(?:ke|kar|do)|create|generate|pdf/i.test(content);
+    if(sampleInvoice){
+     const invoiceText=[
+      "# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","",
+      "Invoice number: INV-2026-001","PO number: PO-2026-001","Invoice date: 27 Dec 2026","Payment terms: Net 30 days","",
+      "## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","",
       "## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |",
-      "| Consulting services | 2 | 100.00 | 200.00 |","| Design services | 1 | 150.00 | 150.00 |","",
-      "Subtotal: USD 350.00","Tax: [Applicable tax]","Total: USD 350.00 plus applicable tax","",
-      "## Payment instructions","[Add payment details and reference.]"
-     ].join("\n")});
+      "| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","",
+      "Subtotal: $110.00","Tax (example 10%): $11.00","Total: $121.00","",
+      "All names, amounts and terms are fictional and provided for demonstration only."
+     ].join("\n");
+     files.splice(0,files.length,{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText});
     }
-    const reply=(String(result.reply||"").replace(/\s*The assistant could not assemble a valid downloadable file in this response\.[\s\S]*$/i,"").trim() || (files.length ? "Your file is ready to download below." : ""));
+    const reply=sampleInvoice ? "Sample PO invoice ready. Use the download button below." : (String(result.reply||"").replace(/\s*The assistant could not assemble a valid downloadable file in this response\.[\s\S]*$/i,"").trim() || (files.length ? "Your file is ready to download below." : ""));
     if(!reply)throw Error("AI returned an empty response.");
     if(isProviderFailure(reply))throw Error(reply);
     if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files})}
