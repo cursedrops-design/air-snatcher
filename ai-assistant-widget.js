@@ -497,19 +497,42 @@ export function mountAiCreator(api){
   const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(role==="assistant"&&Array.isArray(meta.files)&&meta.files.length)renderFileArtifacts(item,meta.files);
   if(role==="assistant"&&((typeof content==="string"&&content.trim())||(typeof meta.pdfContent==="string"&&meta.pdfContent.trim()))){
-   const value=meta.pdfContent||content,actions=document.createElement("div");actions.className="as-ai-actions";
+   const value=meta.pdfContent||content;
+   const attachedFiles=Array.isArray(meta.files)?meta.files:[];
+   const hasFileCard=attachedFiles.some(file=>file&&typeof file.filename==="string"&&typeof file.content==="string");
+   const attachedPdf=attachedFiles.find(file=>file&&typeof file.content==="string"&&file.content.trim()&&(String(file.format||file.filename.split(".").pop()).toLowerCase()==="pdf"||/\\.pdf$/i.test(file.filename)));
+   const actions=document.createElement("div");actions.className="as-ai-actions";
    const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");
-   const menu=document.createElement("div");menu.className="as-ai-actions";menu.style.display="flex";menu.style.flexWrap="wrap";
-   for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
-    const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download "+format.toUpperCase();
-    action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";status.textContent="";
-     try{await exportDocument(value,format,/\binvoice\b/i.test(value)?"invoice":"air-snatcher-document");status.textContent="Export prepared: "+format.toUpperCase();}
-     catch(e){status.textContent=String(e.message||"Export failed.");}
-     finally{action.disabled=false;action.textContent="Download "+format.toUpperCase();}
-    });menu.appendChild(action);
+   if(hasFileCard){
+    // The attachment card owns the file download; do not render the legacy
+    // eight-format markdown export grid beneath it.
+    if(attachedPdf){
+     const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download PDF";
+     action.addEventListener("click",async()=>{
+      action.disabled=true;action.textContent="Preparing PDF…";status.textContent="";
+      try{
+       const blob=await makePdfBlob(attachedPdf.content);
+       if(!blob.size)throw Error("The structured PDF builder returned an empty file.");
+       const url=URL.createObjectURL(blob),anchor=document.createElement("a");anchor.href=url;anchor.download=attachedPdf.filename;anchor.style.display="none";document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+       action.textContent="Download PDF";
+      }catch(error){status.textContent=String(error?.message||"PDF export failed.");action.textContent="Retry PDF download";}
+      finally{action.disabled=false;}
+     });
+     actions.appendChild(action);
+    }
+   }else{
+    const menu=document.createElement("div");menu.className="as-ai-actions";menu.style.display="flex";menu.style.flexWrap="wrap";
+    for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
+     const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download "+format.toUpperCase();
+     action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";status.textContent="";
+      try{await exportDocument(value,format,/\\binvoice\\b/i.test(value)?"invoice":"air-snatcher-document");status.textContent="Export prepared: "+format.toUpperCase();}
+      catch(e){status.textContent=String(e.message||"Export failed.");}
+      finally{action.disabled=false;action.textContent="Download "+format.toUpperCase();}
+     });menu.appendChild(action);
+    }
+    actions.append(menu);
    }
-   actions.append(menu);
-item.append(actions,status);
+   if(actions.childNodes.length)item.append(actions,status);
   }
   if(Array.isArray(meta.images)&&meta.images.length){const grid=document.createElement("div");grid.className="as-ai-options";
    meta.images.forEach((option,index)=>{const card=document.createElement("article");card.className="as-ai-option";const heading=document.createElement("strong");heading.textContent=option.title||"Option "+(index+1);card.appendChild(heading);const styleLabel=document.createElement("div");styleLabel.className="as-ai-option-style";styleLabel.textContent=option.style||"Thumbnail concept";card.appendChild(styleLabel);
