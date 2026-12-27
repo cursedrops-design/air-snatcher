@@ -643,7 +643,7 @@ export async function onRequest({request,env}){
    // Prefer the previous assistant document for follow-up export requests.
    if(fileOutputRequested&&!artifacts.length&&/\bpdf\b|\.pdf\b/i.test(latestUserText)){
     const prior=messages.slice(0,-1).reverse().find(m=>m.role==="assistant"&&m.content.trim().length>=200);
-    const followUp=/\b(this|that|above|previous|same|details|report|invoice|isko|iska|ye|yehi|ismein|isey)\b/i.test(latestUserText);
+    const followUp=/\b(this|that|above|previous|same|details|report|invoice|pdf|download|export|convert|isko|iska|ye|yehi|ismein|isey|banao|bana\s*do|mein\s+do)\b/i.test(latestUserText);
     const source=followUp&&prior?prior.content:cleanReply;
     if(typeof source==="string"&&source.trim().length>=200&&!/^\s*%PDF-/i.test(source)){
      artifacts=[{filename:(latestUserText.match(/\b([a-z0-9][a-z0-9_-]{0,65}\.pdf)\b/i)||[])[1]||"air-snatcher-report.pdf",format:"pdf",mime_type:"application/pdf",description:"Document PDF",content:source}];
