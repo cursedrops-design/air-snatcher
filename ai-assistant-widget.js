@@ -182,7 +182,8 @@ export function mountAiCreator(api){
    const JsPDF=await loadPdfLibrary();
    const pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true});
    const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight();
-   const left=42,right=W-42,top=38,bottom=H-42,width=right-left;
+   const invoiceDocument=/\\b(invoice|purchase order)\\b/i.test(normalizeDocumentText(content).split("\\n").slice(0,10).join(" "));
+   const left=invoiceDocument?30:42,right=W-(invoiceDocument?30:42),top=invoiceDocument?26:38,bottom=H-(invoiceDocument?30:42),width=right-left;
    let y=top;
    // Reset PDF character spacing explicitly before each text operation.
    const drawText=(value,x,y,options={})=>{pdf.setCharSpace(0);pdf.internal.write("0 Tc\n");pdf.setTextColor(31,41,55);pdf.text(value,x,y,options);};
@@ -209,10 +210,10 @@ export function mountAiCreator(api){
    const page=()=>{pdf.addPage();y=top;};
    const ensure=h=>{if(y+h>bottom)page();};
    const gap=h=>{y=Math.min(bottom,y+h);};
-   const write=(value,{size=11,bold=false,indent=0,marker="",mono=false}={})=>{
+   const write=(value,{size=invoiceDocument?9.5:11,bold=false,indent=0,marker="",mono=false}={})=>{
     font(size,bold,mono);
     const markerWidth=marker?Math.max(16,pdf.getTextWidth(marker)+7):0;
-    const x=left+indent+markerWidth,lines=wrap(value,right-x-2),leading=size*1.32;
+    const x=left+indent+markerWidth,lines=wrap(value,right-x-2),leading=size*(invoiceDocument?1.2:1.32);
     for(let i=0;i<lines.length;i++){
      ensure(leading);font(size,bold,mono);
      if(i===0&&marker)drawText(marker,left+indent,y+size,{align:"left"});
@@ -222,7 +223,7 @@ export function mountAiCreator(api){
    const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(value=>clean(value).replace(/^\s*(?:[•●▪◦‣⁃]+\s*|[-–—]\s+)/,"").replace(/\s+(?:[•●▪◦‣⁃]+|[-–—])\s*$/,"").trim());
    const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
    const table=rows=>{
-    const n=Math.max(...rows.map(r=>r.length)),pad=5,size=9.5,leading=12.5;
+    const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?3.5:5,size=invoiceDocument?8.5:9.5,leading=invoiceDocument?10.2:12.5;
     const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|tax|gst|amount|total|line total|price|discount)\b/i.test(header[i]||""));
     const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
     const sum=weights.reduce((a,b)=>a+b,0),ws=weights.map(v=>width*v/sum);
@@ -247,28 +248,28 @@ export function mountAiCreator(api){
     };
     ensure(head.h+(body[0]?.h||0));draw(head,true);
     for(const row of body){if(y+row.h>bottom){page();draw(head,true);}draw(row,!!row.emphasis);}
-    gap(12);
+    gap(invoiceDocument?6:12);
    };
    const lines=normalizeDocumentText(content).split("\n");let code=false;
-   const invoice=/\b(invoice|purchase order)\b/i.test(lines.slice(0,8).join(" "));
-   if(invoice){font(8.5,true);pdf.setTextColor(71,85,105);drawText("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+8);y+=15;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=8;}
+   const invoice=invoiceDocument;
+   if(invoice){font(8,true);pdf.setTextColor(71,85,105);drawText("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+7);y+=12;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=5;}
    for(let i=0;i<lines.length;i++){
     const raw=lines[i],line=raw.trim();
     if(/^(\x60{3,}|~{3,})/.test(line)){code=!code;continue;}
-    if(!line){gap(3.5);continue;}
+    if(!line){gap(invoiceDocument?1.5:3.5);continue;}
     if(!code&&i+1<lines.length&&line.includes("|")&&separator(lines[i+1])){
      const rows=[cells(line)];i++;
      while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim())rows.push(cells(lines[++i]));
      table(rows);continue;
     }
     const signatory=/^(?:#{1,4}\s*)?(?:authorized\s+signatory|authorised\s+signatory)/i.test(line.replace(/\*\*/g,""));
-    if(signatory){let j=i+1;while(j<lines.length&&j<i+7&&!/^(?:#{1,4}\s*)?(?:authorized|authorised)\s+signatory/i.test(lines[j].trim().replace(/\*\*/g,""))){j++;}const block=lines.slice(i,j).filter(v=>v.trim()).length*22+20;ensure(Math.min(block,bottom-top));}
+    if(signatory){ensure(invoiceDocument?18:24);}
     const heading=!code&&line.match(/^(#{1,4})\s+(.+)$/);
     if(heading){
-     const size=heading[1].length===1?20:heading[1].length===2?15:12;
+     const size=invoiceDocument?(heading[1].length===1?15:heading[1].length===2?11.5:10):(heading[1].length===1?20:heading[1].length===2?15:12);
      font(size,true);const h=wrap(heading[2],width-2).length*size*1.32;
      if(h+30<=bottom-top)ensure(h+30);
-     gap(5);write(heading[2],{size:size===20?18:size===15?13.5:11,bold:true});gap(2.5);continue;
+     gap(invoiceDocument?2:5);write(heading[2],{size:invoiceDocument?size-0.5:size===20?18:size===15?13.5:11,bold:true});gap(invoiceDocument?1:2.5);continue;
     }
     if(!code&&/^(?:-{3,}|\*{3,}|_{3,})$/.test(line))continue;
     const bullet=!code&&raw.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
