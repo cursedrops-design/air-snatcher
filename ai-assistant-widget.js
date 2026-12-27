@@ -226,7 +226,7 @@ export function mountAiCreator(api){
    const table=rows=>{
     const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?5:5,size=invoiceDocument?8.5:9.5,leading=invoiceDocument?10.2:12.5;
     const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|unit cost|tax|tax amount|vat|gst|amount|subtotal|sub total|grand total|total|line total|price|discount|balance due|total due)\b/i.test((header[i]||"").trim()));
-    const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?|#)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
+    const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?|sl\.?\s*no\.?|serial\s*no\.?|#)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
     const sum=weights.reduce((a,b)=>a+b,0),ws=weights.map(v=>width*v/sum);
     if(invoiceDocument&&/^#$/i.test((header[0]||"").trim())&&n>1){const first=35,remaining=width-first,rest=weights.slice(1).reduce((a,b)=>a+b,0);ws[0]=first;for(let j=1;j<n;j++)ws[j]=remaining*weights[j]/rest;}
     ws[n-1]=width-ws.slice(0,-1).reduce((a,b)=>a+b,0);
@@ -302,6 +302,7 @@ export function mountAiCreator(api){
     };
     const blockHeight=(arr,w,min=56)=>Math.max(min,20+arr.reduce((n,v)=>n+wrap(v,w-14).length*10.5,0)+5);
     // Boxed two-column header: logo + seller on the left, invoice metadata on the right.
+    font(15,true);drawText("INVOICE",left,y+14);y+=21;
     const metaW=190,gapX=10,leftW=width-metaW-gapX,headH=104,headY=y;
     pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.rect(left,headY,leftW,headH,"FD");
     pdf.setFillColor(241,245,249);pdf.rect(left,headY,66,headH,"F");
