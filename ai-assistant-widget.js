@@ -311,7 +311,7 @@ export function mountAiCreator(api){
   if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
   const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(role==="assistant"&&Array.isArray(meta.files)&&meta.files.length)renderFileArtifacts(item,meta.files);
-  if(role==="assistant"&&typeof content==="string"&&content.trim()&&!meta.pack&&!(Array.isArray(meta.files)&&meta.files.some(f=>f&&String(f.format||f.filename||"").toLowerCase().endsWith("pdf")))&&/\b(invoice|receipt|quotation|quote|report|document|proposal|contract)\b/i.test(content)){
+  if(role==="assistant"&&typeof content==="string"&&content.trim()){
    const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download PDF";
    const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");
    action.addEventListener("click",async()=>{
