@@ -397,7 +397,7 @@ export function mountAiCreator(api){
     const files=Array.isArray(result.artifacts)?result.artifacts.slice():[];
     // A demo invoice is a local sample document, not a request for real billing data.
     // Keep a downloadable PDF available even if the provider omits its artifact.
-    if(/\b(?:demo|sample|example|template)\s+(?:[\w-]+\s+){0,3}invoice\b/i.test(content) && !files.some(f=>String(f?.filename||"").toLowerCase().endsWith(".pdf"))){
+    if(/\b(?:demo|sample|example|template)(?:[\s-]+[\w-]+){0,3}[\s-]+invoice\b/i.test(content) && !files.some(f=>String(f?.filename||"").toLowerCase().endsWith(".pdf"))){
      files.push({filename:"demo-company-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample company invoice",content:[
       "# INVOICE","SAMPLE - Not a payment request","",
       "Invoice number: DEMO-001","Invoice date: [Date]","Payment terms: Net 30","",
