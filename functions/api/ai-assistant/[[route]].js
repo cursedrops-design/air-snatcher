@@ -26,7 +26,7 @@ const safeString=(v,n=100)=>String(v||"").slice(0,n);
 function wantsFileOutput(text){
  const value=String(text||"").toLowerCase();
  // A demo invoice is a document request even without an explicit verb or extension.
- if(/\b(?:demo|sample|example|template)\s+(?:[\w-]+\s+){0,3}invoice\b/i.test(value))return true;
+ if(/\b(?:demo|sample|example|template)(?:[\s-]+[\w-]+){0,3}[\s-]+invoice\b/i.test(value))return true;
  const action=/\b(create|generate|make|build|prepare|export|download|save|attach|provide|deliver|write|convert|give me|bana|banao|banado|taiyar|तैयार|बनाओ|बना दो)\b/i.test(value);
  const format=/\.(?:pdf|json|csv|txt|md|py|js|mjs|cjs|ts|tsx|jsx|html|css|xml|ya?ml|sql|sh|bat|ps1|java|c|cpp|h|go|rs|php|rb|ipynb|toml|ini|env)\b|\b(pdf|json|csv|markdown|readme|python script|javascript file|typescript file|html file|css file|sql file|yaml|xml file|source file|code file)\b/i.test(value);
  const downloadable=/\b(downloadable|download it|as a file|attached file|give me the file|file output|export file)\b/i.test(value);
@@ -625,7 +625,7 @@ export async function onRequest({request,env}){
    let artifacts=fileOutputRequested?normalizeFileArtifacts(result.artifacts):[];
    // Demo invoices should always have a downloadable PDF, even if the model
    // responds with a short acknowledgement or omits the artifact.
-   if(fileOutputRequested && /\b(?:demo|sample|example|template)\s+(?:[\w-]+\s+){0,3}invoice\b/i.test(latestUserText) && !artifacts.some(a=>a.format==="pdf")){
+   if(fileOutputRequested && /\b(?:demo|sample|example|template)(?:[\s-]+[\w-]+){0,3}[\s-]+invoice\b/i.test(latestUserText) && !artifacts.some(a=>a.format==="pdf")){
     const invoice=[
      "# INVOICE","**SAMPLE / DEMO — Not a payment request**","",
      "**Invoice number:** DEMO-001","**Invoice date:** [Date]","**Payment terms:** Net 30","",
