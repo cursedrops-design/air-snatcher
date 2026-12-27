@@ -192,7 +192,7 @@ try{
  const pdfExportEnd=widgetSource.indexOf("const renderFileArtifacts=",pdfExportStart);
  const pdfExportSource=pdfExportStart>=0&&pdfExportEnd>pdfExportStart?widgetSource.slice(pdfExportStart,pdfExportEnd):"";
  ok(pdfExportSource.includes("pdf.getTextWidth(")&&pdfExportSource.includes("pdf.text(")&&!pdfExportSource.includes("pdf.addImage("),"PDF uses native selectable text with measured wrapping");
- ok(pdfExportSource.includes("left=48,right=W-48")&&pdfExportSource.includes("pdf.setCharSpace(0)")&&pdfExportSource.includes('align:"left"'),"PDF uses symmetric margins and normal left-aligned spacing");
+ ok(pdfExportSource.includes("left=invoiceDocument?30:42")&&pdfExportSource.includes("right=W-(invoiceDocument?30:42)")&&pdfExportSource.includes("pdf.setCharSpace(0)")&&pdfExportSource.includes('align:"left"'),"PDF uses symmetric margins and normal left-aligned spacing");
  ok(pdfExportSource.includes("wrap=(value,max)")&&pdfExportSource.includes("pdf.getTextWidth(line+ch)"),"PDF wraps long words within measured widths");
  ok(pdfExportSource.includes("draw(head,true)")&&pdfExportSource.includes("ws[n-1]=width-")&&pdfExportSource.includes("pdf.rect("),"PDF wraps table cells and repeats headers");
  ok(pdfExportSource.includes("markerWidth")&&pdfExportSource.includes("depth*16"),"PDF uses hanging bullet indentation");
