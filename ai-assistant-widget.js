@@ -111,7 +111,7 @@ export function mountAiCreator(api){
  else if(bell?.parentElement){bell.parentElement.parentElement.insertBefore(launcher,bell.parentElement);}
  else{launcher.style.position="fixed";launcher.style.top="18px";launcher.style.right="18px";launcher.style.zIndex="1100";document.body.appendChild(launcher);}
  const trigger=externalLauncher||launcher;
- const messages=panel.querySelector("#asAiMessages"),input=panel.querySelector("#asAiInput"),form=panel.querySelector("#asAiForm"),send=panel.querySelector("#asAiSend");let history=[],busy=false,lastContext="",mediaRecorder=null,audioChunks=[];
+ const messages=panel.querySelector("#asAiMessages"),input=panel.querySelector("#asAiInput"),form=panel.querySelector("#asAiForm"),send=panel.querySelector("#asAiSend");let history=[],busy=false,lastContext="",mediaRecorder=null,audioChunks=[],assistantMessageCount=0;
  const fileInput=panel.querySelector("#asAiFileInput"),attachButton=panel.querySelector("#asAiAttach"),attachmentTray=panel.querySelector("#asAiAttachments");let selectedFiles=[];let pdfModulePromise=null,mammothModulePromise=null;
  const renderAttachments=()=>{attachmentTray.innerHTML="";selectedFiles.forEach((file,index)=>{const chip=document.createElement("span");chip.className="as-ai-file-chip";const name=document.createElement("span");name.textContent=file.name;const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.setAttribute("aria-label","Remove "+file.name);remove.addEventListener("click",()=>{selectedFiles.splice(index,1);renderAttachments()});chip.append(name,remove);attachmentTray.appendChild(chip)})};
  const extractOneFile=async file=>{const ext=file.name.split(".").pop().toLowerCase();if(ext==="txt")return await file.text();if(ext==="pdf"){if(!pdfModulePromise)pdfModulePromise=import("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs");const pdfjs=await pdfModulePromise;pdfjs.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;const pages=[];for(let pageNo=1;pageNo<=Math.min(pdf.numPages,60);pageNo++){const page=await pdf.getPage(pageNo);const content=await page.getTextContent();pages.push(content.items.map(item=>item.str||"").join(" "));if(pages.join("\n").length>22000)break}return pages.join("\n").slice(0,22000)}if(ext==="docx"){if(!mammothModulePromise)mammothModulePromise=import("https://esm.sh/mammoth@1.9.0");const mod=await mammothModulePromise;const mammoth=mod.default||mod;const result=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});return String(result.value||"").slice(0,22000)}throw Error("Only PDF, DOCX and TXT files are supported.")};
@@ -127,7 +127,7 @@ export function mountAiCreator(api){
   return {page:label,section:section||"",url:path,heading,content_mode:"general",platform:"auto"};
  };
  const contextLabel=ctx=>ctx.section?ctx.page+" · "+ctx.section:ctx.page;
- const welcome=()=>{const ctx=pageContext(),label=contextLabel(ctx);lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ");messages.innerHTML="";add("assistant","Hi! I can guide you around "+label+".\n\nWhat are you trying to do here, or what would you like help understanding?");};
+ const welcome=()=>{const ctx=pageContext(),label=contextLabel(ctx);lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ");messages.innerHTML="";assistantMessageCount=0;add("assistant","Hi! I can guide you around "+label+".\n\nWhat are you trying to do here, or what would you like help understanding?",{isWelcome:true});};
   const normalizeDocumentText=value=>{
    let t=String(value??"").replace(/\r\n?/g,"\n");
    if(!t.includes("\n")&&t.includes("\\n"))t=t.replace(/\\n/g,"\n");
@@ -496,43 +496,30 @@ export function mountAiCreator(api){
   if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
   const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(role==="assistant"&&Array.isArray(meta.files)&&meta.files.length)renderFileArtifacts(item,meta.files);
-  if(role==="assistant"&&((typeof content==="string"&&content.trim())||(typeof meta.pdfContent==="string"&&meta.pdfContent.trim()))){
-   const value=meta.pdfContent||content;
+  const messageIndex=role==="assistant"?assistantMessageCount++:-1;
+  if(role==="assistant"&&!meta.isWelcome&&messageIndex!==0&&((typeof content==="string"&&content.trim())||(typeof meta.pdfContent==="string"&&meta.pdfContent.trim()))){
+   const value=String(meta.pdfContent||content||"").trim();
    const attachedFiles=Array.isArray(meta.files)?meta.files:[];
-   const hasFileCard=attachedFiles.some(file=>file&&typeof file.filename==="string"&&typeof file.content==="string");
-   const attachedPdf=attachedFiles.find(file=>file&&typeof file.content==="string"&&file.content.trim()&&(String(file.format||file.filename.split(".").pop()).toLowerCase()==="pdf"||/\.pdf$/i.test(file.filename)));
-   const actions=document.createElement("div");actions.className="as-ai-actions";
-   const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");
-   if(hasFileCard){
-    // The attachment card owns the file download; do not render the legacy
-    // eight-format markdown export grid beneath it.
-    if(attachedPdf){
-     const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download PDF";
-     action.addEventListener("click",async()=>{
-      action.disabled=true;action.textContent="Preparing PDF…";status.textContent="";
-      try{
-       const blob=await makePdfBlob(attachedPdf.content);
-       if(!blob.size)throw Error("The structured PDF builder returned an empty file.");
-       const url=URL.createObjectURL(blob),anchor=document.createElement("a");anchor.href=url;anchor.download=attachedPdf.filename;anchor.style.display="none";document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
-       action.textContent="Download PDF";
-      }catch(error){status.textContent=String(error?.message||"PDF export failed.");action.textContent="Retry PDF download";}
-      finally{action.disabled=false;}
-     });
-     actions.appendChild(action);
-    }
-   }else{
-    const menu=document.createElement("div");menu.className="as-ai-actions";menu.style.display="flex";menu.style.flexWrap="wrap";
+   const hasFileCard=attachedFiles.some(file=>file&&typeof file.filename==="string"&&typeof file.content==="string"&&file.content.trim());
+   const lineCount=value.split(/\\n/).filter(line=>line.trim()).length;
+   const paragraphCount=value.split(/\\n\\s*\\n+/).filter(part=>part.trim()).length;
+   const hasStructuredData=/(?:^|\\n)\\s*\\|?\\s*[^\\n|]+\\s*\\|[^\\n]+\\n\\s*\\|?\\s*:?-{3,}:?\\s*\\|/m.test(value)||/^```[\\s\\S]*?```/m.test(value)||/^\\s{0,3}#{1,6}\\s+\\S/m.test(value)||/^\\s*[{[]\\s*[\\s\\S]*[}]]\\s*$/m.test(value)||/^(?:[\\w -]+,){2,}[^\\n]+(?:\\n[^\\n]+){2,}$/m.test(value);
+   const isLongForm=value.length>=500&&(lineCount>=5||paragraphCount>=3);
+   const isExportable=hasStructuredData||isLongForm;
+   if(!hasFileCard&&isExportable){
+    const wrap=document.createElement("details");wrap.className="as-ai-export-menu";wrap.style.cssText="position:relative;display:inline-block;margin-top:9px";
+    const summary=document.createElement("summary");summary.textContent="Export ▾";summary.style.cssText="list-style:none;display:inline-flex;align-items:center;padding:6px 10px;border:1px solid #d5dde6;border-radius:8px;background:#f8fafc;color:#526276;font-size:10px;font-weight:800;cursor:pointer";
+    const menu=document.createElement("div");menu.className="as-ai-actions";menu.style.cssText="display:flex;flex-wrap:wrap;gap:6px;position:absolute;left:0;bottom:calc(100% + 6px);z-index:5;min-width:170px;padding:8px;border:1px solid #d5dde6;border-radius:10px;background:#fff;box-shadow:0 8px 24px #24364b20";
     for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
-     const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download "+format.toUpperCase();
-     action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";status.textContent="";
-      try{await exportDocument(value,format,/\binvoice\b/i.test(value)?"invoice":"air-snatcher-document");status.textContent="Export prepared: "+format.toUpperCase();}
-      catch(e){status.textContent=String(e.message||"Export failed.");}
+     const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.style.margin="0";action.textContent="Download "+format.toUpperCase();
+     action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";
+      try{await exportDocument(value,format,/\\binvoice\\b/i.test(value)?"invoice":"air-snatcher-document");wrap.open=false;}
+      catch(e){const status=document.createElement("div");status.className="as-ai-file-status";status.textContent=String(e.message||"Export failed.");menu.appendChild(status);}
       finally{action.disabled=false;action.textContent="Download "+format.toUpperCase();}
      });menu.appendChild(action);
     }
-    actions.append(menu);
+    wrap.append(summary,menu);item.appendChild(wrap);
    }
-   if(actions.childNodes.length)item.append(actions,status);
   }
   if(Array.isArray(meta.images)&&meta.images.length){const grid=document.createElement("div");grid.className="as-ai-options";
    meta.images.forEach((option,index)=>{const card=document.createElement("article");card.className="as-ai-option";const heading=document.createElement("strong");heading.textContent=option.title||"Option "+(index+1);card.appendChild(heading);const styleLabel=document.createElement("div");styleLabel.className="as-ai-option-style";styleLabel.textContent=option.style||"Thumbnail concept";card.appendChild(styleLabel);
