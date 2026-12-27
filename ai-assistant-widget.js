@@ -157,79 +157,129 @@ export function mountAiCreator(api){
    const JsPDF=await loadPdfLibrary();
    const pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true});
    const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight();
-   const scale=2,margin=48,right=W-margin,bottom=H-58;
-   const canvas=document.createElement("canvas");
-   canvas.width=Math.ceil(W*scale);canvas.height=Math.ceil(H*scale);
-   const ctx=canvas.getContext("2d");
-   if(!ctx)throw Error("PDF canvas unavailable");
-   ctx.scale(scale,scale);ctx.textAlign="left";ctx.textBaseline="alphabetic";
+   const margin=40,right=W-margin,usableWidth=W-2*margin,bottom=H-58,scale=2;
+   const canvas=document.createElement("canvas");canvas.width=Math.ceil(W*scale);canvas.height=Math.ceil(H*scale);
+   const ctx=canvas.getContext("2d");if(!ctx)throw Error("PDF canvas unavailable");
+   ctx.scale(scale,scale);ctx.textBaseline="alphabetic";ctx.textAlign="left";
    if("letterSpacing" in ctx)ctx.letterSpacing="0px";
    if("wordSpacing" in ctx)ctx.wordSpacing="0px";
-   let y=margin+14,pages=0;
+   const pages=[];let y=margin;
    const font=(size,bold=false,mono=false)=>{ctx.font=(bold?"bold ":"normal ")+size+"px "+(mono?"monospace":"Arial, sans-serif");};
    const clean=v=>String(v??"").replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/\[([^\]]+)\]\(([^)]+)\)/g,"$1 ($2)").replace(/\*\*|__|\x60|~~/g,"").replace(/<[^>]*>/g,"").replace(/[\u2010-\u2015\u2212]/g,"-").replace(/\s+/g," ").trim();
    const wrap=(value,width)=>{
-    const str=clean(value),out=[];let line="";
-    for(const word of str.split(" ")){
+    if(!(width>0))throw Error("PDF column is too narrow");
+    const out=[];let line="";
+    for(const word of clean(value).split(" ")){
      const next=line?line+" "+word:word;
      if(ctx.measureText(next).width<=width){line=next;continue;}
      if(line){out.push(line);line="";}
-     for(const ch of word){if(line&&ctx.measureText(line+ch).width>width){out.push(line);line="";}line+=ch;}
+     for(const ch of word){if(ctx.measureText(ch).width>width)throw Error("PDF character exceeds column width");if(line&&ctx.measureText(line+ch).width>width){out.push(line);line="";}line+=ch;}
     }
     if(line||!out.length)out.push(line);return out;
    };
-   const clear=()=>{ctx.fillStyle="#ffffff";ctx.fillRect(0,0,W,H);};
-   const save=()=>{
-    ctx.strokeStyle="#dce2e8";ctx.lineWidth=.6;ctx.beginPath();ctx.moveTo(margin,H-40);ctx.lineTo(right,H-40);ctx.stroke();
-    font(8);ctx.fillStyle="#64748b";ctx.fillText("AIR SNATCHER - Generated document",margin,H-26);
-    ctx.textAlign="right";ctx.fillText("Page "+(pages+1),right,H-26);ctx.textAlign="left";
-    if(pages)pdf.addPage();
-    pdf.addImage(canvas.toDataURL("image/png"),"PNG",0,0,W,H,undefined,"FAST");pages++;
-   };
-   const nextPage=()=>{save();clear();y=margin+14;};
-   const write=(value,{size=11,bold=false,indent=0,leading=15,color="#1f2937",mono=false}={})=>{
-    font(size,bold,mono);const lines=wrap(value,right-margin-indent-2);
-    for(const line of lines){if(y+leading>bottom)nextPage();font(size,bold,mono);ctx.fillStyle=color;ctx.fillText(line,margin+indent,y);y+=leading;}
+   const clear=()=>{ctx.fillStyle="#ffffff";ctx.fillRect(0,0,W,H);y=margin;};
+   const save=()=>{pages.push(canvas.toDataURL("image/png"));};
+   const nextPage=()=>{save();clear();};
+   const ensure=height=>{if(height>bottom-margin)throw Error("PDF block exceeds printable page");if(y+height>bottom)nextPage();};
+   const gap=(n=6)=>{y=Math.min(bottom,y+n);};
+   const write=(value,{size=11,bold=false,indent=0,leading=size*1.4,color="#1f2937",mono=false}={})=>{
+    font(size,bold,mono);const lines=wrap(value,usableWidth-indent-2);
+    for(const line of lines){ensure(leading);font(size,bold,mono);ctx.textAlign="left";ctx.fillStyle=color;ctx.fillText(line,margin+indent,y+size);y+=leading;}
    };
    const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(clean);
    const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
    const table=rows=>{
-    const n=Math.max(...rows.map(r=>r.length)),width=(right-margin)/n,pad=6,leading=12;
-    for(let r=0;r<rows.length;r++){
-     font(9,r===0);const cols=Array.from({length:n},(_,i)=>wrap(rows[r][i]||"",Math.max(1,width-pad*2-2)));
-     const count=Math.max(...cols.map(c=>c.length));let offset=0;
-     while(offset<count){
-      let room=Math.floor((bottom-y-pad*2)/leading);if(room<1){nextPage();room=Math.floor((bottom-y-pad*2)/leading);}
-      const take=Math.min(room,count-offset),height=take*leading+pad*2;
-      for(let c=0;c<n;c++){
-       const x=margin+c*width,top=y;
-       ctx.fillStyle=r===0?"#ebf1f7":"#ffffff";ctx.fillRect(x,top,width,height);
-       ctx.strokeStyle="#bec8d2";ctx.lineWidth=.6;ctx.strokeRect(x,top,width,height);
-       font(9,r===0);ctx.fillStyle="#1f2937";
-       cols[c].slice(offset,offset+take).forEach((line,i)=>ctx.fillText(line,x+pad,top+pad+9+i*leading));
-      }
-      y+=height;offset+=take;if(offset<count)nextPage();
-     }
-    }
-    y+=10;
+    const n=Math.max(...rows.map(r=>r.length)),pad=6,size=9,leading=13;
+    const header=rows[0];const numeric=header.map(h=>/^(qty|quantity|rate|unit price|tax|gst|amount|total|line total|price|discount)(\b|$)/i.test(h));
+    const weights=header.map((h,i)=>numeric[i]?1:/description|item|product|service|details/i.test(h)?2.5:1.3);
+    while(weights.length<n)weights.push(1.3);
+    const sum=weights.reduce((a,b)=>a+b,0),widths=weights.map(w=>usableWidth*w/sum);
+    widths[n-1]=usableWidth-widths.slice(0,-1).reduce((a,b)=>a+b,0);
+    const measure=(row,isHeader)=>{
+     font(size,isHeader);const cols=widths.map((w,i)=>wrap(row[i]||"",w-2*pad-2));
+     return {cols,height:Math.max(...cols.map(c=>c.length))*leading+2*pad};
+    };
+    const head=measure(header,true);
+    const draw=(row,isHeader)=>{
+     let x=margin;
+     row.cols.forEach((lines,c)=>{
+      const w=widths[c];ctx.fillStyle=isHeader?"#ebf1f7":"#ffffff";ctx.fillRect(x,y,w,row.height);
+      ctx.strokeStyle="#bec8d2";ctx.lineWidth=.6;ctx.strokeRect(x,y,w,row.height);
+      font(size,isHeader);ctx.fillStyle="#1f2937";ctx.textAlign=numeric[c]?"right":"left";
+      const tx=numeric[c]?x+w-pad:x+pad;
+      lines.forEach((line,i)=>ctx.fillText(line,tx,y+pad+size+i*leading));x+=w;
+     });ctx.textAlign="left";y+=row.height;
+    };
+    const body=rows.slice(1).map(row=>measure(row,false));
+    const maxRow=bottom-margin-head.height;
+    if(maxRow<leading+2*pad||body.some(row=>row.height>maxRow))throw Error("Table row exceeds printable page; shorten the row.");
+    ensure(head.height+(body[0]?.height||0));draw(head,true);
+    for(const row of body){if(y+row.height>bottom){nextPage();draw(head,true);}draw(row,false);}
+    gap(10);
    };
-   clear();const lines=String(content||"").replace(/\r\n?/g,"\n").split("\n");let code=false;
+   const grid=(left,rightLines)=>{
+    const gutter=20,width=(usableWidth-gutter)/2,size=10,leading=14;
+    font(size);const a=wrap(left,width-2),b=wrap(rightLines,width-2);
+    const height=Math.max(a.length,b.length)*leading+8;ensure(height);
+    ctx.fillStyle="#1f2937";ctx.textAlign="left";
+    for(const [lines,x] of [[a,margin],[b,margin+width+gutter]])lines.forEach((line,i)=>ctx.fillText(line,x,y+size+i*leading));
+    y+=height;gap(6);
+   };
+   const grouped=(lines)=>{
+    font(11);const measured=lines.map(line=>wrap(line,usableWidth-2));
+    const height=measured.reduce((a,b)=>a+b.length*15+3,0);
+    ensure(height);for(const line of lines){write(line);gap(3);}
+   };
+   clear();
+   const lines=String(content||"").replace(/\r\n?/g,"\n").split("\n");
+   const invoice=/\b(?:tax\s+invoice|invoice)\b/i.test(lines.slice(0,4).join(" "));
+   let code=false;
    for(let i=0;i<lines.length;i++){
     const line=lines[i].trim();
     if(/^(\x60{3,}|~{3,})/.test(line)){code=!code;continue;}
-    if(!line){y+=5;continue;}
+    if(!line){gap(5);continue;}
+    if(invoice&&!code&&/^\|?[^|]+\|[^|]+\|?$/.test(line)&&i+1<lines.length&&separator(lines[i+1])){
+     // Ordinary item tables are handled below, not as billing details.
+    }
     if(!code&&i+1<lines.length&&line.includes("|")&&separator(lines[i+1])){
      const rows=[cells(line)];i++;
-     while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim()){rows.push(cells(lines[++i]));}
+     while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim())rows.push(cells(lines[++i]));
      table(rows);continue;
     }
+    if(invoice&&!code&&/^(?:#{1,4}\s*)?(?:bill(?:ed)?\s+to|customer(?:\s+details)?|billing\s+details)\s*:?\s*$/i.test(line)){
+     let j=i+1;const left=[];
+     while(j<lines.length&&!/^(?:#{1,4}\s*)?(?:invoice\s+(?:details|metadata|information)|item(?:s|\s+details)?|description|seller(?:\s+details)?|subtotal|total)\b/i.test(lines[j].trim())&&!lines[j].includes("|")){
+      if(lines[j].trim())left.push(lines[j].trim());j++;
+     }
+     if(j<lines.length&&/^(?:#{1,4}\s*)?invoice\s+(?:details|metadata|information)\b/i.test(lines[j].trim())){
+      let k=j+1;const rightLines=[];
+      while(k<lines.length&&!lines[k].includes("|")&&!/^(?:#{1,4}\s*)?(?:items?|description|subtotal|total)\b/i.test(lines[k].trim())){
+       if(lines[k].trim())rightLines.push(lines[k].trim());k++;
+      }
+      grid("BILL TO\n"+left.join("\n"),"INVOICE DETAILS\n"+rightLines.join("\n"));i=k-1;continue;
+     }
+    }
+    if(invoice&&!code&&/^(?:#{1,4}\s*)?(?:subtotal|sub.total|tax\s+summary|grand\s+total|totals)\b/i.test(line)){
+     const block=[line.replace(/^#{1,4}\s+/,"")];let j=i+1;
+     while(j<lines.length&&!lines[j].includes("|")&&!/^#{1,4}\s/.test(lines[j].trim())){if(lines[j].trim())block.push(lines[j].trim());j++;}
+     grouped(block);i=j-1;continue;
+    }
     const heading=!code&&line.match(/^(#{1,4})\s+(.+)$/);
-    if(heading){const size=heading[1].length===1?19:heading[1].length===2?15:12;y+=7;write(heading[2],{size,bold:true,leading:size+5,color:"#17324d"});y+=3;continue;}
+    if(heading){const size=heading[1].length===1?19:heading[1].length===2?15:12;gap(7);font(size,true);const h=wrap(heading[2],usableWidth-2).length*(size+5);if(h+16<=bottom-margin)ensure(h+16);write(heading[2],{size,bold:true,leading:size+5,color:"#17324d"});gap(3);continue;}
     if(!code&&/^(?:-{3,}|\*{3,}|_{3,})$/.test(line))continue;
     if(!code&&/^[-*+]\s+/.test(line)){write("- "+line.replace(/^[-*+]\s+/,""),{indent:10});continue;}
     write(line,{mono:code,size:code?9:11,leading:code?13:15});
    }
-   save();return pdf.output("blob");
+   save();
+   // Add consistent footers after the total number of pages is known.
+   for(let i=0;i<pages.length;i++){
+    if(i)pdf.addPage();pdf.addImage(pages[i],"PNG",0,0,W,H,undefined,"FAST");
+    pdf.setDrawColor(220,226,232);pdf.setLineWidth(.6);pdf.line(margin,H-40,right,H-40);
+    pdf.setFont("helvetica","normal");pdf.setFontSize(8);pdf.setCharSpace(0);pdf.setTextColor(100,116,139);
+    pdf.text("AIR SNATCHER - Generated document",margin,H-26,{align:"left",charSpace:0});
+    pdf.text("Page "+(i+1)+" of "+pages.length,right,H-26,{align:"right",charSpace:0});
+   }
+   return pdf.output("blob");
   };
 const renderFileArtifacts=(item,files)=>{
    const valid=(Array.isArray(files)?files:[]).filter(file=>file&&typeof file.filename==="string"&&typeof file.content==="string"&&file.content.length<=90000);
