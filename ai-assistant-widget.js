@@ -256,10 +256,10 @@ export function mountAiCreator(api){
    const invoice=invoiceDocument;
 
    const renderStructuredInvoice=sourceLines=>{
-    const sections={},all=[],meta={};
+    const sections={},all=[];
     let section="General",itemRows=[];
     const strip=v=>clean(String(v||"").replace(/^\s*[-*+]\s*/,"").replace(/^\*\*|\*\*$/g,""));
-    const placeholder=v=>/^\[?\s*(?:fill\s+in|add\s+your|insert|your\s+(?:company|client|bank|account)|not\s+provided)\b/i.test(String(v||"").trim());
+    const placeholder=v=>/^\s*\[[^\]]+\]\s*$/.test(String(v||"").trim())||/^\s*(?:fill\s+in|add\s+your|insert|your\s+(?:company|client|bank|account)|not\s+provided)\b/i.test(String(v||"").trim());
     const keep=v=>{const s=strip(v);return s&&!placeholder(s)&&!/\b(?:IBAN|SWIFT|BIC|IFSC|Account Number)\s*:\s*\[?/i.test(s);};
     for(let i=0;i<sourceLines.length;i++){
      const raw=sourceLines[i].trim(),heading=raw.match(/^#{1,4}\s+(.+)$/);
@@ -291,7 +291,6 @@ export function mountAiCreator(api){
     const totals=[];
     for(const raw of all){const m=raw.replace(/\\*\\*/g,"").match(/^\\s*(Subtotal|Sub\\s*total|Tax(?:\\s*\\([^)]*\\))?|GST|VAT|Grand\\s*Total|Total)\\s*[:|-]\\s*(.+)$/i);if(m&&keep(m[2]))totals.push([strip(m[1]),strip(m[2])]);}
     const totalValue=(totals.find(x=>/^grand\s*total$/i.test(x[0]))||totals.find(x=>/^total$/i.test(x[0]))||[])[1]||"";
-    const sectionTitle=txt=>txt.replace(/^#{1,4}\s*/,"").replace(/\*\*/g,"");
     const drawBox=(x,topY,w,h,title,bodyLines,opts={})=>{
      pdf.setDrawColor(148,163,184);pdf.setLineWidth(.65);pdf.setFillColor(255,255,255);pdf.rect(x,topY,w,h,"FD");
      pdf.setFillColor(241,245,249);pdf.rect(x,topY,w,opts.titleH||18,"F");
@@ -342,7 +341,6 @@ export function mountAiCreator(api){
      y+=summaryH+8;
     }
     // Bottom bordered payment/signatory panels. Missing banking fields are omitted.
-    const sign=["Signature: ____________________","Name / Designation:","Date:"];
     const footH=70,footGap=8,footW=(width-footGap)/2;
     if(y+footH>bottom)page();
     drawBox(left,y,footW,footH,"Payment Details",payment,{fontSize:7.7,leading:9.2,titleH:18});
