@@ -184,7 +184,7 @@ export function mountAiCreator(api){
    const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight();
    const invoiceDocument=/\b(invoice|purchase order)\b/i.test(normalizeDocumentText(content).split("\n").slice(0,10).join(" "));
    const left=invoiceDocument?30:42,right=W-(invoiceDocument?30:42),top=invoiceDocument?26:38,bottom=H-(invoiceDocument?30:42),width=right-left;
-   let y=top;
+   let y=top;const pageHasContent=[false];
    // Reset PDF character spacing explicitly before each text operation.
    const drawText=(value,x,y,options={})=>{pdf.setCharSpace(0);pdf.internal.write("0 Tc\n");pdf.setTextColor(31,41,55);pdf.text(value,x,y,options);};
    const font=(size=11,bold=false,mono=false)=>{
@@ -207,7 +207,7 @@ export function mountAiCreator(api){
     if(line||!out.length)out.push(line);
     return out;
    };
-   const page=()=>{pdf.addPage();y=top;};
+   const page=()=>{pdf.addPage();pageHasContent.push(false);y=top;};
    const ensure=h=>{if(y+h>bottom)page();};
    const gap=h=>{y=Math.min(bottom,y+h);};
    const write=(value,{size=invoiceDocument?9.5:11,bold=false,indent=0,marker="",mono=false}={})=>{
@@ -217,7 +217,7 @@ export function mountAiCreator(api){
     for(let i=0;i<lines.length;i++){
      ensure(leading);font(size,bold,mono);
      if(i===0&&marker)drawText(marker,left+indent,y+size,{align:"left"});
-     drawText(lines[i],x,y+size,{align:"left"});y+=leading;
+     drawText(lines[i],x,y+size,{align:"left"});pageHasContent[pdf.getCurrentPageInfo().pageNumber-1]=true;y+=leading;
     }
    };
    const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(value=>clean(value).replace(/^\s*(?:[•●▪◦‣⁃]+\s*|[-–—]\s+)/,"").replace(/\s+(?:[•●▪◦‣⁃]+|[-–—])\s*$/,"").trim());
@@ -225,8 +225,9 @@ export function mountAiCreator(api){
    const table=rows=>{
     const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?3.5:5,size=invoiceDocument?8.5:9.5,leading=invoiceDocument?10.2:12.5;
     const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|tax|gst|amount|total|line total|price|discount)\b/i.test(header[i]||""));
-    const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
+    const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?|#)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
     const sum=weights.reduce((a,b)=>a+b,0),ws=weights.map(v=>width*v/sum);
+    if(invoiceDocument&&/^#$/i.test((header[0]||"").trim())&&n>1){const first=30,remaining=width-first,rest=weights.slice(1).reduce((a,b)=>a+b,0);ws[0]=first;for(let j=1;j<n;j++)ws[j]=remaining*weights[j]/rest;}
     ws[n-1]=width-ws.slice(0,-1).reduce((a,b)=>a+b,0);
     if(ws.some(w=>w<2*pad+size))throw Error("Too many PDF table columns");
     const measure=(row,bold)=>{
@@ -242,15 +243,15 @@ export function mountAiCreator(api){
       const w=ws[i];pdf.setFillColor(...(bold?[235,241,247]:[255,255,255]));
       pdf.setDrawColor(190,200,210);pdf.setLineWidth(.5);pdf.rect(x,y,w,row.h,"FD");
       font(size,bold);
-      lines.forEach((line,j)=>drawText(line,numeric[i]?x+w-pad:x+pad,y+pad+size+j*leading,{align:numeric[i]?"right":"left"}));
+      const centered=/^#$/i.test((header[i]||"").trim());lines.forEach((line,j)=>drawText(line,centered?x+w/2:numeric[i]?x+w-pad:x+pad,y+pad+size+j*leading,{align:centered?"center":numeric[i]?"right":"left"}));
       x+=w;
-     });y+=row.h;
+     });pageHasContent[pdf.getCurrentPageInfo().pageNumber-1]=true;y+=row.h;
     };
     ensure(head.h+(body[0]?.h||0));draw(head,true);
     for(const row of body){if(y+row.h>bottom){page();draw(head,true);}draw(row,!!row.emphasis);}
     gap(invoiceDocument?6:12);
    };
-   const lines=normalizeDocumentText(content).split("\n");let code=false;
+   const lines=normalizeDocumentText(content).replace(/\s+$/,"").split("\n");let code=false;
    const invoice=invoiceDocument;
    if(invoice){font(8,true);pdf.setTextColor(71,85,105);drawText("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+7);y+=12;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=5;}
    for(let i=0;i<lines.length;i++){
@@ -272,6 +273,8 @@ export function mountAiCreator(api){
      gap(invoiceDocument?2:5);write(heading[2],{size:invoiceDocument?size-0.5:size===20?18:size===15?13.5:11,bold:true});gap(invoiceDocument?1:2.5);continue;
     }
     if(!code&&/^(?:-{3,}|\*{3,}|_{3,})$/.test(line))continue;
+    const paymentDetail=!code&&line.match(/^[-*+]\s*(Bank|Account Number|Account Name|IFSC|SWIFT|Branch|UPI ID)\s*:\s*(.*)$/i);
+    if(paymentDetail){const label=paymentDetail[1]+":";font(9.5,true);drawText(label,left+12,y+9);const labelWidth=pdf.getTextWidth(label)+6;write(paymentDetail[2],{size:9.5,indent:12+labelWidth});continue;}
     const bullet=!code&&raw.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
     if(bullet){
      const depth=Math.min(4,Math.floor(bullet[1].replace(/\t/g,"    ").length/2));
@@ -279,6 +282,7 @@ export function mountAiCreator(api){
     }
     write(line,{mono:code,size:code?9:11});
    }
+   while(pdf.getNumberOfPages()>1&&!pageHasContent[pdf.getNumberOfPages()-1])pdf.deletePage(pdf.getNumberOfPages());
    const count=pdf.getNumberOfPages();
    for(let i=1;i<=count;i++){
     pdf.setPage(i);pdf.setDrawColor(220,226,232);pdf.setLineWidth(.6);pdf.line(left,H-40,right,H-40);
