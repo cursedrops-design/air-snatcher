@@ -185,7 +185,7 @@ export function mountAiCreator(api){
    const left=42,right=W-42,top=38,bottom=H-42,width=right-left;
    let y=top;
    // Reset PDF character spacing explicitly before each text operation.
-   const drawText=(value,x,y,options={})=>{pdf.setCharSpace(0);pdf.setTextColor(31,41,55);pdf.text(value,x,y,options);};
+   const drawText=(value,x,y,options={})=>{pdf.setCharSpace(0);pdf.internal.write("0 Tc\n");pdf.setTextColor(31,41,55);pdf.text(value,x,y,options);};
    const font=(size=11,bold=false,mono=false)=>{
     pdf.setFont(mono?"courier":"helvetica",bold?"bold":"normal");
     pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(31,41,55);
