@@ -38,7 +38,7 @@ export async function mountAiCreatorForCurrentUser(){
 }
 export function mountAiCreator(api){
  if(document.getElementById("asAiLauncher"))return;
- const style=document.createElement("style");style.textContent=`
+ const style=document.createElement("style");style.textContent=` .as-ai-markdown{white-space:normal;overflow-wrap:anywhere}.as-ai-markdown p{margin:0 0 8px}.as-ai-markdown h2,.as-ai-markdown h3,.as-ai-markdown h4,.as-ai-markdown h5,.as-ai-markdown h6{font-weight:700;margin:10px 0 6px;line-height:1.3}.as-ai-markdown ul,.as-ai-markdown ol{padding-left:22px;margin:6px 0}.as-ai-table-scroll{overflow-x:auto;margin:10px 0}.as-ai-markdown table{border-collapse:collapse;width:100%;font-size:inherit}.as-ai-markdown th,.as-ai-markdown td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;vertical-align:top}.as-ai-markdown th{background:#e2e8f0;color:#1e293b;font-weight:700}
  #asAiLauncher{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 14px;border:1px solid #d6e0ea;border-radius:13px;background:linear-gradient(125deg,#fff,#e4ebf3);color:#26384c;box-shadow:0 5px 16px #26384c18;font-size:13px;font-weight:850;cursor:pointer;white-space:nowrap}
  #asAiLauncher .as-ai-spark{font-size:19px;line-height:1}
  .as-ai-task-fill{margin-top:10px;border:1px solid #cbd5e1;border-radius:10px;background:#26384c;color:#fff;padding:9px 13px;font-size:12px;font-weight:850;cursor:pointer}
@@ -129,16 +129,36 @@ export function mountAiCreator(api){
  const contextLabel=ctx=>ctx.section?ctx.page+" · "+ctx.section:ctx.page;
  const welcome=()=>{const ctx=pageContext(),label=contextLabel(ctx);lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ");messages.innerHTML="";add("assistant","Hi! I can guide you around "+label+".\n\nWhat are you trying to do here, or what would you like help understanding?");};
   const renderMessageText=(container,value)=>{
-   const text=String(value??""),pattern=/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
-   let cursor=0,match;
-   while((match=pattern.exec(text))){
-    if(match.index>cursor)container.appendChild(document.createTextNode(text.slice(cursor,match.index)));
-    let safeUrl=null;try{const parsed=new URL(match[2]);if(parsed.protocol==="https:"||parsed.protocol==="http:")safeUrl=parsed.href}catch{}
-    if(safeUrl){const link=document.createElement("a");link.href=safeUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent=match[1];container.appendChild(link)}
-    else container.appendChild(document.createTextNode(match[0]));
-    cursor=pattern.lastIndex;
+   const source=String(value??"").replace(/\r\n?/g,"\n");
+   const inline=(parent,text)=>{
+    const pattern=/(\*\*([^*\n]+)\*\*|__([^_\n]+)__|\x60([^\x60\n]+)\x60|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))/g;
+    let last=0,m;
+    while((m=pattern.exec(text))){
+     parent.appendChild(document.createTextNode(text.slice(last,m.index)));
+     if(m[5]){const a=document.createElement("a");a.textContent=m[5];a.href=m[6];a.target="_blank";a.rel="noopener noreferrer";parent.appendChild(a);}
+     else{const el=document.createElement(m[4]?"code":"strong");el.textContent=m[2]||m[3]||m[4];parent.appendChild(el);}
+     last=pattern.lastIndex;
+    }
+    parent.appendChild(document.createTextNode(text.slice(last)));
+   };
+   const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(v=>v.trim());
+   const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line||"");
+   const lines=source.split("\n");container.classList.add("as-ai-markdown");
+   for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();if(!line)continue;
+    if(line.includes("|")&&separator(lines[i+1])){
+     const table=document.createElement("table"),head=document.createElement("thead"),body=document.createElement("tbody");
+     const row=(values,header)=>{const tr=document.createElement("tr");values.forEach(v=>{const td=document.createElement(header?"th":"td");inline(td,v);tr.appendChild(td)});return tr};
+     head.appendChild(row(cells(line),true));i++;
+     while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim())body.appendChild(row(cells(lines[++i]),false));
+     table.append(head,body);const scroll=document.createElement("div");scroll.className="as-ai-table-scroll";scroll.appendChild(table);container.appendChild(scroll);continue;
+    }
+    const h=line.match(/^(#{1,6})\s+(.+)$/);
+    if(h){const el=document.createElement("h"+Math.min(6,h[1].length+1));inline(el,h[2]);container.appendChild(el);continue;}
+    const bullet=line.match(/^([-*+]|\d+[.)])\s+(.+)$/);
+    if(bullet){const ordered=/^\d/.test(bullet[1]),tag=ordered?"ol":"ul";let list=container.lastElementChild;if(!list||list.tagName.toLowerCase()!==tag){list=document.createElement(tag);container.appendChild(list)}const li=document.createElement("li");inline(li,bullet[2]);list.appendChild(li);continue;}
+    const p=document.createElement("p");inline(p,line);container.appendChild(p);
    }
-   if(cursor<text.length)container.appendChild(document.createTextNode(text.slice(cursor)));
   };
   const loadPdfLibrary=()=>{
    if(window.jspdf?.jsPDF)return Promise.resolve(window.jspdf.jsPDF);
@@ -291,6 +311,17 @@ export function mountAiCreator(api){
   if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
   const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(role==="assistant"&&Array.isArray(meta.files)&&meta.files.length)renderFileArtifacts(item,meta.files);
+  if(role==="assistant"&&typeof content==="string"&&content.trim()&&!meta.pack&&!(Array.isArray(meta.files)&&meta.files.some(f=>f&&String(f.format||f.filename||"").toLowerCase().endsWith("pdf")))&&/\b(invoice|receipt|quotation|quote|report|document|proposal|contract)\b/i.test(content)){
+   const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download PDF";
+   const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");
+   action.addEventListener("click",async()=>{
+    action.disabled=true;action.textContent="Preparing PDF…";status.textContent="";
+    try{const blob=await makePdfBlob(content);if(!blob.size)throw Error("PDF export returned an empty file.");
+     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=/\binvoice\b/i.test(content)?"invoice.pdf":"air-snatcher-document.pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }catch(e){status.textContent=String(e?.message||"PDF export failed.");}
+    finally{action.disabled=false;action.textContent="Download PDF";}
+   });item.append(action,status);
+  }
   if(Array.isArray(meta.images)&&meta.images.length){const grid=document.createElement("div");grid.className="as-ai-options";
    meta.images.forEach((option,index)=>{const card=document.createElement("article");card.className="as-ai-option";const heading=document.createElement("strong");heading.textContent=option.title||"Option "+(index+1);card.appendChild(heading);const styleLabel=document.createElement("div");styleLabel.className="as-ai-option-style";styleLabel.textContent=option.style||"Thumbnail concept";card.appendChild(styleLabel);
     const img=document.createElement("img");img.className="as-ai-source";img.alt=(option.title||"Thumbnail option")+" source";img.src=option.image;card.appendChild(img);
