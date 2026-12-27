@@ -494,8 +494,6 @@ async function assistantReply(env,db,day,system,messages,mode){
   return {reply:result.reply_text,engine:"Groq · GPT-OSS 120B",intent:result.intent,image_prompt:result.image_prompt,image_options:result.image_options,artifacts:result.artifacts||[]};
  }catch(error){
   console.warn("AI Groq unavailable",JSON.stringify({status:error?.status||null,kind:safeString(error?.name||"Error",60),message:safeString(error?.message||"",120)}));
-  // File generation is deliberately Groq-only: never replace a missing PDF with a fallback model acknowledgement.
-  if(wantsFileOutput(messages.at(-1)?.content))throw error;
  }
  let geminiError;
  try{
