@@ -219,7 +219,7 @@ export function mountAiCreator(api){
    };
    const grid=(left,rightLines)=>{
     const gutter=20,width=(usableWidth-gutter)/2,size=10,leading=14;
-    font(size);const a=wrap(left,width-2),b=wrap(rightLines,width-2);
+    font(size);const wrapLines=v=>v.split("\n").flatMap(line=>wrap(line,width-2));const a=wrapLines(left),b=wrapLines(rightLines);
     const height=Math.max(a.length,b.length)*leading+8;ensure(height);
     ctx.fillStyle="#1f2937";ctx.textAlign="left";
     for(const [lines,x] of [[a,margin],[b,margin+width+gutter]])lines.forEach((line,i)=>ctx.fillText(line,x,y+size+i*leading));
