@@ -172,12 +172,25 @@ export function mountAiCreator(api){
     .replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1")
     .replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1")
     .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g,"$1").replace(/~~(.*?)~~/g,"$1")
-    .replace(/<[^>]*>/g,"").trim();
+    .replace(/<[^>]*>/g,"").replace(/[\u2010-\u2015\u2212]/g,"-").replace(/\s+/g," ").trim();
    // jsPDF performs the only wrapping pass, after text cleanup and with the exact usable width.
+   // Measure every line with the active font. Split overlong tokens as well.
    const wrapWords=(value,width)=>{
-    const text=String(value??"").replace(/\r\n?/g,"\n").trim();
+    const limit=Math.max(1,width-2), text=String(value??"").replace(/\s+/g," ").trim();
     if(!text)return [" "];
-    return pdf.splitTextToSize(text,Math.max(1,width));
+    const result=[];let line="";
+    const fits=part=>pdf.getTextWidth(part)<=limit;
+    for(const word of text.split(" ")){
+     const candidate=line?line+" "+word:word;
+     if(fits(candidate)){line=candidate;continue;}
+     if(line){result.push(line);line="";}
+     for(const ch of word){
+      if(line&&!fits(line+ch)){result.push(line);line="";}
+      line+=ch;
+     }
+    }
+    if(line)result.push(line);
+    return result.length?result:[" "];
    };
    const writeWrapped=(value,{font="helvetica",style="normal",size=bodySize,color=[31,41,55],lineHeight=bodyLine,indent=0}={})=>{
     pdf.setFont(font,style);pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(color[0],color[1],color[2]);
@@ -189,7 +202,7 @@ export function mountAiCreator(api){
      addPageIfNeeded(lineHeight);
      pdf.setFont(font,style);pdf.setFontSize(size);pdf.setCharSpace(0);
      pdf.setTextColor(color[0],color[1],color[2]);
-     pdf.text(part,margin+indent,y,{align:"left",baseline:"alphabetic",charSpace:0});
+     pdf.text(part,margin+indent,y,{align:"left",baseline:"alphabetic"});
      y+=lineHeight;
     }
    };
@@ -197,7 +210,7 @@ export function mountAiCreator(api){
     if(!codeLines.length)return;
     const lines=codeLines.splice(0),fontSize=8.5,lineHeight=12,pad=9,innerWidth=maxWidth-pad*2-8;
     pdf.setFont("courier","normal");pdf.setFontSize(fontSize);pdf.setCharSpace(0);
-    const wrapped=lines.flatMap(line=>pdf.splitTextToSize(String(line||" ").replace(/\t/g,"    "),innerWidth));
+    const wrapped=lines.flatMap(line=>wrapWords(String(line||" ").replace(/\t/g,"    "),innerWidth));
     let offset=0;
     while(offset<wrapped.length){
      if(y+lineHeight+pad*2>footerY-18)addPage();
@@ -265,7 +278,7 @@ export function mountAiCreator(api){
      writeWrapped(title,{font:"helvetica",style:"bold",size,color:level===1?[15,23,42]:[30,64,92],lineHeight:size+5});
      if(level===1&&firstHeading){firstHeading=false;y+=5;}else y+=3;continue;
     }
-    if(/^[-*+]\s+/.test(line)){writeWrapped("•  "+line.replace(/^[-*+]\s+/,""),{size:bodySize,lineHeight:bodyLine,indent:7});continue;}
+    if(/^[-*+]\s+/.test(line)){writeWrapped("- "+line.replace(/^[-*+]\s+/,""),{size:bodySize,lineHeight:bodyLine,indent:7});continue;}
     if(/^\d+[.)]\s+/.test(line)){writeWrapped(line,{size:bodySize,lineHeight:bodyLine,indent:7});continue;}
     writeWrapped(line,{size:bodySize,lineHeight:bodyLine});
    }
