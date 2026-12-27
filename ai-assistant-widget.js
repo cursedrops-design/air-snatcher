@@ -395,8 +395,8 @@ export function mountAiCreator(api){
   if(role==="assistant"&&((typeof content==="string"&&content.trim())||(typeof meta.pdfContent==="string"&&meta.pdfContent.trim()))){
    const value=meta.pdfContent||content,actions=document.createElement("div");actions.className="as-ai-actions";
    const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");
-   const toggle=document.createElement("button");toggle.type="button";toggle.className="as-ai-file-download";toggle.textContent="Export document";toggle.setAttribute("aria-expanded","false");
-   const menu=document.createElement("div");menu.className="as-ai-actions";menu.hidden=true;menu.style.display="none";
+   const toggle=document.createElement("button");toggle.type="button";toggle.className="as-ai-file-download";toggle.textContent="Export document";toggle.setAttribute("aria-expanded","true");
+   const menu=document.createElement("div");menu.className="as-ai-actions";menu.hidden=false;menu.style.display="flex";menu.style.flexWrap="wrap";
    const setOpen=open=>{menu.hidden=!open;menu.style.display=open?"flex":"none";menu.style.flexWrap="wrap";toggle.setAttribute("aria-expanded",String(open));};
    toggle.addEventListener("click",()=>setOpen(menu.hidden));actions.append(toggle);
    for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
