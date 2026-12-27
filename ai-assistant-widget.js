@@ -158,127 +158,128 @@ export function mountAiCreator(api){
    const pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true,putOnlyUsedFonts:true});
    const pageWidth=pdf.internal.pageSize.getWidth(),pageHeight=pdf.internal.pageSize.getHeight();
    const margin=54,maxWidth=pageWidth-margin*2,footerY=pageHeight-30;
+   const bodySize=10.5,bodyLine=15,tablePad=6;
    let y=margin+18,inCode=false,codeLines=[];
-   const paintWhitePage=()=>{
-    pdf.setFillColor(255,255,255);
-    pdf.rect(0,0,pageWidth,pageHeight,"F");
-   };
+   const paintWhitePage=()=>{pdf.setFillColor(255,255,255);pdf.rect(0,0,pageWidth,pageHeight,"F");};
    paintWhitePage();
    pdf.setProperties({title:"AIR SNATCHER generated document",subject:"AI-generated PDF document",creator:"AIR SNATCHER"});
-   const addPage=()=>{
-    pdf.addPage();
-    paintWhitePage();
-    y=margin+18;
-   };
-   const addPageIfNeeded=height=>{
-    if(y+height>footerY-18)addPage();
-   };
+   const addPage=()=>{pdf.addPage();paintWhitePage();y=margin+18;};
+   const addPageIfNeeded=height=>{if(y+height>footerY-18)addPage();};
+   const cleanInline=value=>String(value??"")
+    .replace(/\x60+/g,"")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,"$1 ($2)")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1")
+    .replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1")
+    .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g,"$1").replace(/~~(.*?)~~/g,"$1")
+    .replace(/(?:\.{3,}|…)/g,"")
+    .replace(/<[^>]*>/g,"").trim();
    const wrapWords=(value,width)=>{
     const words=String(value??"").trim().split(/\s+/).filter(Boolean);
     if(!words.length)return [" "];
-    const wrapped=[];
-    let line="";
+    const wrapped=[];let line="";
     for(const word of words){
      const candidate=line?line+" "+word:word;
-     if(line&&pdf.getTextWidth(candidate)>width){
-      wrapped.push(line);
-      line=word;
-     }else{
-      line=candidate;
-     }
+     if(line&&pdf.getTextWidth(candidate)>width){wrapped.push(line);line="";}
+     if(!line&&pdf.getTextWidth(word)>width){
+      const pieces=pdf.splitTextToSize(word,width);
+      if(pieces.length>1){wrapped.push(...pieces.slice(0,-1));line=pieces.at(-1);}else line=word;
+     }else line=line?line+" "+word:word;
     }
     if(line)wrapped.push(line);
     return wrapped;
    };
-   const writeWrapped=(value,{font="helvetica",style="normal",size=10.5,color=[31,41,55],lineHeight=15,indent=0}={})=>{
-    pdf.setFont(font,style);
-    pdf.setFontSize(size);
-    pdf.setCharSpace(0);
-    pdf.setTextColor(color[0],color[1],color[2]);
-    const wrapped=wrapWords(value,Math.max(40,maxWidth-indent));
-    for(const part of wrapped){
-     addPageIfNeeded(lineHeight);
-     pdf.text(part,margin+indent,y,{baseline:"alphabetic"});
-     y+=lineHeight;
-    }
+   const writeWrapped=(value,{font="helvetica",style="normal",size=bodySize,color=[31,41,55],lineHeight=bodyLine,indent=0}={})=>{
+    pdf.setFont(font,style);pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(color[0],color[1],color[2]);
+    const availableWidth=Math.max(40,maxWidth-indent),wrapped=wrapWords(cleanInline(value),availableWidth);
+    for(const part of wrapped){addPageIfNeeded(lineHeight);pdf.text(part,margin+indent,y,{baseline:"alphabetic",maxWidth:availableWidth});y+=lineHeight;}
    };
    const flushCode=()=>{
     if(!codeLines.length)return;
-    const lines=codeLines.splice(0);
-    const fontSize=8.5,lineHeight=12,pad=9;
-    pdf.setFont("courier","normal");
-    pdf.setFontSize(fontSize);
-    pdf.setCharSpace(0);
-    const wrapped=lines.flatMap(line=>pdf.splitTextToSize(line||" ",maxWidth-pad*2-8));
+    const lines=codeLines.splice(0),fontSize=8.5,lineHeight=12,pad=9,innerWidth=maxWidth-pad*2-8;
+    pdf.setFont("courier","normal");pdf.setFontSize(fontSize);pdf.setCharSpace(0);
+    const wrapped=lines.flatMap(line=>pdf.splitTextToSize(String(line||" ").replace(/\t/g,"    "),innerWidth));
     let offset=0;
     while(offset<wrapped.length){
      if(y+lineHeight+pad*2>footerY-18)addPage();
-     const available=Math.max(lineHeight,footerY-y-18-pad*2);
-     const fit=Math.max(1,Math.floor(available/lineHeight));
-     const chunk=wrapped.slice(offset,offset+fit);
-     const h=chunk.length*lineHeight+pad*2;
-     pdf.setFillColor(245,247,250);
-     pdf.setDrawColor(226,232,240);
-     pdf.roundedRect(margin,y-pad,maxWidth,h,4,4,"FD");
-     pdf.setFont("courier","normal");
-     pdf.setFontSize(fontSize);
-     pdf.setCharSpace(0);
-     pdf.setTextColor(51,65,85);
-     chunk.forEach((part,index)=>pdf.text(part,margin+pad+4,y+index*lineHeight));
-     y+=h+7;
-     offset+=fit;
-     if(offset<wrapped.length)addPage();
+     const available=Math.max(lineHeight,footerY-y-18-pad*2),fit=Math.max(1,Math.floor(available/lineHeight));
+     const chunk=wrapped.slice(offset,offset+fit),h=chunk.length*lineHeight+pad*2;
+     pdf.setFillColor(245,247,250);pdf.setDrawColor(226,232,240);pdf.roundedRect(margin,y-pad,maxWidth,h,4,4,"FD");
+     pdf.setFont("courier","normal");pdf.setFontSize(fontSize);pdf.setCharSpace(0);pdf.setTextColor(51,65,85);
+     chunk.forEach((part,index)=>pdf.text(part,margin+pad+4,y+index*lineHeight,{maxWidth:innerWidth}));
+     y+=h+7;offset+=fit;if(offset<wrapped.length)addPage();
     }
    };
-   const lines=String(content||"").replace(/\r\n?/g,"\n").split("\n").filter(line=>!/^\s*(?:-{2,}|\*{3,}|_{3,})\s*$/.test(line));
+   const parseCells=line=>{
+    let value=String(line??"").trim();if(value.startsWith("|"))value=value.slice(1);if(value.endsWith("|"))value=value.slice(0,-1);
+    return value.split("|").map(cell=>cleanInline(cell.replace(/\\\|/g,"|")));
+   };
+   const isTableSeparator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+   const renderTable=rows=>{
+    const columns=Math.max(1,...rows.map(row=>row.length));
+    const normalized=rows.map(row=>Array.from({length:columns},(_,i)=>row[i]||""));
+    const weights=Array.from({length:columns},(_,i)=>Math.max(1,...normalized.map(row=>Math.min(30,(row[i]||"").length))));
+    const total=weights.reduce((sum,n)=>sum+n,0),widths=weights.map(weight=>maxWidth*weight/total);
+    const renderRow=(cells,isHeader)=>{
+     pdf.setFont("helvetica",isHeader?"bold":"normal");pdf.setFontSize(8.5);pdf.setCharSpace(0);
+     const wrapped=cells.map((cell,index)=>wrapWords(cell,Math.max(24,widths[index]-tablePad*2)));
+     const lineHeight=11,rowHeight=Math.max(1,...wrapped.map(cell=>cell.length))*lineHeight+tablePad*2;
+     if(y+rowHeight>footerY-18)addPage();
+     let x=margin;
+     for(let col=0;col<columns;col++){
+      pdf.setFillColor(...(isHeader?[235,241,247]:[255,255,255]));pdf.setDrawColor(190,200,210);pdf.setLineWidth(.55);
+      pdf.rect(x,y-tablePad,widths[col],rowHeight,"FD");
+      pdf.setFont("helvetica",isHeader?"bold":"normal");pdf.setFontSize(8.5);pdf.setCharSpace(0);pdf.setTextColor(31,41,55);
+      wrapped[col].forEach((part,line)=>pdf.text(part,x+tablePad,y+line*lineHeight,{maxWidth:widths[col]-tablePad*2}));
+      x+=widths[col];
+     }
+     y+=rowHeight;
+    };
+    if(normalized.length){renderRow(normalized[0],true);for(const row of normalized.slice(1))renderRow(row,false);y+=8;}
+   };
+   const lines=String(content||"").replace(/\r\n?/g,"\n").split("\n");
    let firstHeading=true;
-   for(const raw of lines){
-    const line=raw.slice(0,2000);
-    if(line.trimStart().startsWith(String.fromCharCode(96).repeat(3))){
+   for(let index=0;index<lines.length;index++){
+    const raw=lines[index],trimmed=raw.trim();
+    const fence=trimmed.match(/^(\x60{3,}|~{3,})/);
+    if(fence){
      if(inCode){inCode=false;flushCode();y+=3;}
-     else{inCode=true;codeLines=[];y+=3;}
+     else{
+      const marker=fence[1][0].repeat(fence[1].length);
+      const hasClosingFence=lines.slice(index+1).some(candidate=>candidate.trim().startsWith(marker));
+      if(hasClosingFence){inCode=true;codeLines=[];y+=3;}
+     }
      continue;
     }
-    if(inCode){codeLines.push(line);continue;}
-    if(!line.trim()){y+=7;addPageIfNeeded(7);continue;}
-    const heading=line.match(/^(#{1,4})\s+(.+)$/);
+    if(inCode){codeLines.push(raw);continue;}
+    if(!trimmed||/^(?:-{2,}|\*{3,}|_{3,})$/.test(trimmed)){if(!trimmed){y+=7;addPageIfNeeded(7);}continue;}
+    if(index+1<lines.length&&trimmed.includes("|")&&isTableSeparator(lines[index+1].trim())){
+     const tableRows=[parseCells(raw)];index+=2;
+     while(index<lines.length&&lines[index].trim().includes("|")&&lines[index].trim()){tableRows.push(parseCells(lines[index]));index++;}
+     index--;renderTable(tableRows);continue;
+    }
+    const line=raw.replace(/^\s{4,}/,"").replace(/^\t+/,"").slice(0,4000);
+    const heading=line.match(/^\s*(#{1,4})\s+(.+)$/);
     if(heading){
-     const level=heading[1].length,title=heading[2].replace(/\*\*/g,"").trim();
-     y+=level===1?12:8;
-     const size=level===1?20:level===2?15:level===3?12:11;
-     addPageIfNeeded(size+9);
+     const level=heading[1].length,title=cleanInline(heading[2]);y+=level===1?12:8;
+     const size=level===1?20:level===2?15:level===3?12:11;addPageIfNeeded(size+9);
      writeWrapped(title,{font:"helvetica",style:"bold",size,color:level===1?[15,23,42]:[30,64,92],lineHeight:size+5});
-     if(level===1&&firstHeading){firstHeading=false;y+=5;}
-     else y+=3;
-     continue;
+     if(level===1&&firstHeading){firstHeading=false;y+=5;}else y+=3;continue;
     }
-    if(/^[-*+]\s+/.test(line)){
-     writeWrapped("-  "+line.replace(/^[-*+]\s+/,"").replace(/\*\*(.*?)\*\*/g,"$1"),{size:10.5,lineHeight:15,indent:5});
-     continue;
-    }
-    if(/^\d+[.)]\s+/.test(line)){
-     writeWrapped(line.replace(/\*\*(.*?)\*\*/g,"$1"),{size:10.5,lineHeight:15,indent:5});
-     continue;
-    }
-    const clean=line.replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1").replace(/\*(.*?)\*/g,"$1");
-    writeWrapped(clean,{size:10.5,lineHeight:15});
+    if(/^[-*+]\s+/.test(line)){writeWrapped("•  "+line.replace(/^[-*+]\s+/,""),{size:bodySize,lineHeight:bodyLine,indent:7});continue;}
+    if(/^\d+[.)]\s+/.test(line)){writeWrapped(line,{size:bodySize,lineHeight:bodyLine,indent:7});continue;}
+    writeWrapped(line,{size:bodySize,lineHeight:bodyLine});
    }
    if(inCode)flushCode();
    const totalPages=pdf.internal.getNumberOfPages();
    for(let page=1;page<=totalPages;page++){
-    pdf.setPage(page);
-    pdf.setDrawColor(226,232,240);
-    pdf.setLineWidth(.6);
-    pdf.line(margin,footerY-10,pageWidth-margin,footerY-10);
-    pdf.setFont("helvetica","normal");
-    pdf.setFontSize(8);
-    pdf.setTextColor(100,116,139);
+    pdf.setPage(page);pdf.setDrawColor(226,232,240);pdf.setLineWidth(.6);pdf.line(margin,footerY-10,pageWidth-margin,footerY-10);
+    pdf.setFont("helvetica","normal");pdf.setFontSize(8);pdf.setCharSpace(0);pdf.setTextColor(100,116,139);
     pdf.text("AIR SNATCHER  -  Generated document",margin,footerY+5);
     pdf.text("Page "+page+" of "+totalPages,pageWidth-margin,footerY+5,{align:"right"});
    }
    return pdf.output("blob");
   };
-  const renderFileArtifacts=(item,files)=>{
+const renderFileArtifacts=(item,files)=>{
    const valid=(Array.isArray(files)?files:[]).filter(file=>file&&typeof file.filename==="string"&&typeof file.content==="string"&&file.content.length<=90000);
    if(!valid.length)return;
    const wrap=document.createElement("section");wrap.className="as-ai-files";
