@@ -157,8 +157,8 @@ export function mountAiCreator(api){
    const JsPDF=await loadPdfLibrary();
    const pdf=new JsPDF({orientation:"portrait",unit:"pt",format:"a4",compress:true,putOnlyUsedFonts:true});
    const pageWidth=pdf.internal.pageSize.getWidth(),pageHeight=pdf.internal.pageSize.getHeight();
-   const margin=54,maxWidth=pageWidth-margin*2,footerY=pageHeight-30;
-   const bodySize=10.5,bodyLine=15,tablePad=6;
+   const margin=48,maxWidth=pageWidth-margin*2,footerY=pageHeight-30;
+   const bodySize=10.5,bodyLine=14.5,tablePad=6;
    let y=margin+18,inCode=false,codeLines=[];
    const paintWhitePage=()=>{pdf.setFillColor(255,255,255);pdf.rect(0,0,pageWidth,pageHeight,"F");};
    paintWhitePage();
@@ -183,11 +183,20 @@ export function mountAiCreator(api){
     pdf.setFont(font,style);pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(color[0],color[1],color[2]);
     const availableWidth=Math.max(1,pageWidth-margin-(margin+indent));
     const cleaned=cleanInline(value),wrapped=wrapWords(cleaned,availableWidth);
-    for(const part of wrapped){
+    // Render pre-wrapped line arrays in page-sized chunks. Never pass maxWidth
+    // to text(); jsPDF's maxWidth path can distort spacing around hyphens/dashes.
+    pdf.setLineHeightFactor(lineHeight / size);
+    let offset=0;
+    while(offset<wrapped.length){
      addPageIfNeeded(lineHeight);
+     const availableHeight=Math.max(lineHeight,footerY-18-y);
+     const linesPerPage=Math.max(1,Math.floor(availableHeight/lineHeight));
+     const chunk=wrapped.slice(offset,offset+linesPerPage);
      pdf.setCharSpace(0);
-     pdf.text(part,margin+indent,y,{baseline:"alphabetic",align:"left"});
-     y+=lineHeight;
+     pdf.text(chunk,margin+indent,y,{baseline:"alphabetic",align:"left"});
+     y+=chunk.length*lineHeight;
+     offset+=chunk.length;
+     if(offset<wrapped.length)addPage();
     }
    };
    const flushCode=()=>{
@@ -248,7 +257,7 @@ export function mountAiCreator(api){
      continue;
     }
     if(inCode){codeLines.push(raw);continue;}
-    if(!trimmed||/^(?:-{2,}|\*{3,}|_{3,})$/.test(trimmed)){if(!trimmed){y+=7;addPageIfNeeded(7);}continue;}
+    if(!trimmed||/^(?:-{2,}|\*{3,}|_{3,})$/.test(trimmed)){if(!trimmed){y+=5;addPageIfNeeded(5);}continue;}
     if(index+1<lines.length&&trimmed.includes("|")&&isTableSeparator(lines[index+1].trim())){
      const tableRows=[parseCells(raw)];index+=2;
      while(index<lines.length&&lines[index].trim().includes("|")&&lines[index].trim()){tableRows.push(parseCells(lines[index]));index++;}
