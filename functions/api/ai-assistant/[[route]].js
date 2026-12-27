@@ -621,7 +621,17 @@ export async function onRequest({request,env}){
     else{try{const generated=await generateFreeImages(env,db,day,options);images=generated.images;imageEngine="Cloudflare FLUX Schnell (Workers AI Free)";if(generated.errors.length)imageError="Some image options could not be generated: "+generated.errors.join(" | ");}catch(error){imageError=error.message;}}
    }
    let cleanReply=intent==="post_draft"?sanitizePublishablePost(result.reply):String(result.reply||"").trim();
-   const artifacts=fileOutputRequested?normalizeFileArtifacts(result.artifacts):[];
+   let artifacts=fileOutputRequested?normalizeFileArtifacts(result.artifacts):[];
+   // PDF export must not depend on the model duplicating a long report in JSON.
+   // Prefer the previous assistant document for follow-up export requests.
+   if(fileOutputRequested&&!artifacts.length&&/\bpdf\b|\.pdf\b/i.test(latestUserText)){
+    const prior=messages.slice(0,-1).reverse().find(m=>m.role==="assistant"&&m.content.trim().length>=200);
+    const followUp=/\b(this|that|above|previous|same|details|report|isko|iska|ye|yehi)\b/i.test(latestUserText);
+    const source=followUp&&prior?prior.content:cleanReply;
+    if(typeof source==="string"&&source.trim().length>=200&&!/^\s*%PDF-/i.test(source)){
+     artifacts=[{filename:(latestUserText.match(/\b([a-z0-9][a-z0-9_-]{0,65}\.pdf)\b/i)||[])[1]||"air-snatcher-report.pdf",format:"pdf",mime_type:"application/pdf",description:"Document PDF",content:source}];
+    }
+   }
    const fileOutputError=fileOutputRequested&&!artifacts.length?"The assistant could not assemble a valid downloadable file in this response. The answer above may still contain useful guidance, but no file has been attached. Please retry with the exact filename and format.":"";
    if(fileOutputError)cleanReply+="\n\n"+fileOutputError;
    if(searchRequested)cleanReply=normalizeSearchLinks(cleanReply,searchSources);
