@@ -634,7 +634,7 @@ item.append(actions,status);
     }
     // Local demo invoice export does not depend on a text provider or its file claims.
     if(!hasFiles && /\binvoice\b/i.test(content) && /\b(demo|sample|example|template|po)\b|koi\s*bhi|bana\s*(?:ke|kar|do)|create|generate|pdf/i.test(content)){
-     const invoiceText=["# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","","Invoice number: INV-2026-001","PO number: PO-2026-001",`Invoice date: ${new Intl.DateTimeFormat("en-CA").format(new Date())}`,"Payment terms: Net 30 days","","## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","","## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |","| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","","Subtotal: $110.00","Tax (example 10%): $11.00","Total: $121.00","","All names, amounts and terms are fictional and provided for demonstration only."].join("\n");
+     const invoiceText=["# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","","Invoice number: INV-2026-001","PO number: PO-2026-001",`Invoice date: ${new Intl.DateTimeFormat("en-CA").format(new Date())}`,"Payment terms: Net 30 days","","## Seller","Demo Supplies Co.","Ahmedabad, India","","## Bill To","Example Trading Ltd.","Mumbai, India","","## Items","| Description | Quantity | Unit Price (USD) | Amount (USD) |","| --- | ---: | ---: | ---: |","| Office notebooks | 10 | USD 5.00 | USD 50.00 |","| Desk organizers | 4 | USD 15.00 | USD 60.00 |","","Amount Chargeable (in words): One hundred twenty-one US dollars only.","Subtotal: USD 110.00","Tax: USD 11.00","Grand Total: USD 121.00","","## Payment Details","Payment method: Not specified","","## Authorised Signatory","","All names, amounts and terms are fictional and provided for demonstration only."].join("\n");
      pending.remove();
      const message="Sample PO invoice ready. Download the PDF below.";
      add("assistant",message,{engine:"Invoice export",files:[{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText}]});
@@ -652,10 +652,10 @@ item.append(actions,status);
      const invoiceText=[
       "# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","",
       "Invoice number: INV-2026-001","PO number: PO-2026-001",`Invoice date: ${new Intl.DateTimeFormat("en-CA").format(new Date())}`,"Payment terms: Net 30 days","",
-      "## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","",
-      "## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |",
-      "| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","",
-      "Subtotal: $110.00","Tax (example 10%): $11.00","Total: $121.00","",
+      "## Seller","Demo Supplies Co.","Ahmedabad, India","","## Bill To","Example Trading Ltd.","Mumbai, India","",
+      "## Items","| Description | Quantity | Unit Price (USD) | Amount (USD) |","| --- | ---: | ---: | ---: |",
+      "| Office notebooks | 10 | USD 5.00 | USD 50.00 |","| Desk organizers | 4 | USD 15.00 | USD 60.00 |","",
+      "Amount Chargeable (in words): One hundred twenty-one US dollars only.","Subtotal: USD 110.00","Tax: USD 11.00","Grand Total: USD 121.00","","## Payment Details","Payment method: Not specified","","## Authorised Signatory","",
       "All names, amounts and terms are fictional and provided for demonstration only."
      ].join("\n");
      files.splice(0,files.length,{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText});
