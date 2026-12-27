@@ -599,7 +599,7 @@ export async function onRequest({request,env}){
    const rawIntent=result.intent||"text";
    const replyText=String(result.reply||"").trim();
    const asksForDetails=/[?？]\s*$/.test(replyText)&&/(?:which|what|tell me|could you|can you|kis|kya|kaun|bata|topic|niche|किस|क्या|बताइ)/i.test(replyText);
-   const intent=fileOutputRequested?"text":asksForDetails?"clarification":rawIntent==="post_draft"?"post_draft":wantsWebSearch(latest)?"web_search":rawIntent;
+   const intent=fileOutputRequested?"pdf":asksForDetails?"clarification":rawIntent==="post_draft"?"post_draft":wantsWebSearch(latest)?"web_search":rawIntent;
    const isDraft=intent==="post_draft"&&Boolean(replyText)&&!asksForDetails&&!/[?？]\s*$/.test(replyText)&&(/\b(post|caption|draft|publish|write|bana|banao|banado|banake|likho|likh)\b/i.test(recentUsers.join(" ")));
    if(intent==="post_draft"){
     const prompt=safeString(result.image_prompt,1800)||("Professional editorial social visual for: "+safeString(replyText,1200)+". Realistic lighting, high quality composition, no text, no watermark.");
@@ -625,7 +625,7 @@ export async function onRequest({request,env}){
    let artifacts=fileOutputRequested?normalizeFileArtifacts(result.artifacts):[];
    // Demo invoices should always have a downloadable PDF, even if the model
    // responds with a short acknowledgement or omits the artifact.
-   if(fileOutputRequested && /\binvoice\b/i.test(latestUserText) && (/\b(demo|sample|example|template|pdf)\b/i.test(latestUserText)||/\b(create|generate|make|bana\w*|banake|de ?do|give)\b/i.test(latestUserText)) && !artifacts.some(a=>a.format==="pdf")){
+   if(fileOutputRequested && /\binvoice\b/i.test(latestUserText) && /\b(demo|sample|example|template)\b/i.test(latestUserText) && !artifacts.some(a=>a.format==="pdf")){
     const invoice=[
      "# INVOICE","**SAMPLE / DEMO — Not a payment request**","",
      "**Invoice number:** DEMO-001","**Invoice date:** [Date]","**Payment terms:** Net 30","",
@@ -643,7 +643,7 @@ export async function onRequest({request,env}){
    // Prefer the previous assistant document for follow-up export requests.
    if(fileOutputRequested&&!artifacts.length&&/\bpdf\b|\.pdf\b/i.test(latestUserText)){
     const prior=messages.slice(0,-1).reverse().find(m=>m.role==="assistant"&&m.content.trim().length>=200);
-    const followUp=/\b(this|that|above|previous|same|details|report|isko|iska|ye|yehi)\b/i.test(latestUserText);
+    const followUp=/\b(this|that|above|previous|same|details|report|invoice|isko|iska|ye|yehi|ismein|isey)\b/i.test(latestUserText);
     const source=followUp&&prior?prior.content:cleanReply;
     if(typeof source==="string"&&source.trim().length>=200&&!/^\s*%PDF-/i.test(source)){
      artifacts=[{filename:(latestUserText.match(/\b([a-z0-9][a-z0-9_-]{0,65}\.pdf)\b/i)||[])[1]||"air-snatcher-report.pdf",format:"pdf",mime_type:"application/pdf",description:"Document PDF",content:source}];
@@ -659,7 +659,7 @@ export async function onRequest({request,env}){
      const first=searchSources.find(x=>safePublicUrl(x?.url)?.href===valid[0]);
      cleanReply+="\n\n["+String(first?.title||"Source").replace(/[\[\]]/g,"").slice(0,140)+"]("+valid[0]+")";
     }
-   }if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);if(memoryEnabled){try{const savedMessages=[...messages,{role:"assistant",content:cleanReply}].slice(-20);await db.prepare("INSERT INTO ai_assistant_conversation_memory(user_id,messages_json,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET messages_json=excluded.messages_json,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(who.id,JSON.stringify(savedMessages),new Date(Date.now()+30*86400000).toISOString()).run();}catch(error){console.warn("AI conversation memory write failed",safeString(error?.message,120));}}return json({build:"pdf-export-v38",reply:cleanReply,engine:result.engine,intent,is_draft:isDraft,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,artifacts:artifacts.length?artifacts:undefined,file_output_error:fileOutputError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
+   }if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);if(memoryEnabled){try{const savedMessages=[...messages,{role:"assistant",content:cleanReply}].slice(-20);await db.prepare("INSERT INTO ai_assistant_conversation_memory(user_id,messages_json,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET messages_json=excluded.messages_json,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(who.id,JSON.stringify(savedMessages),new Date(Date.now()+30*86400000).toISOString()).run();}catch(error){console.warn("AI conversation memory write failed",safeString(error?.message,120));}}return json({build:"pdf-export-v39",reply:cleanReply,engine:result.engine,intent,is_draft:isDraft,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,artifacts:artifacts.length?artifacts:undefined,file_output_error:fileOutputError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
   }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
  }catch(e){return json({error:"AI Creator service error. Please try again later."},500)}
 }
