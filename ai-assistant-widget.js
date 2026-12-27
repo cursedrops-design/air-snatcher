@@ -191,7 +191,8 @@ export function mountAiCreator(api){
     pdf.setFont(mono?"courier":"helvetica",bold?"bold":"normal");
     pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(31,41,55);
    };
-   const clean=v=>String(v??"").replace(/₹/g,"INR ").replace(/\u00a0|\u202f/g," ").replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/\[([^\]]+)\]\(([^)]+)\)/g,"$1 ($2)").replace(/\*\*|__|\x60|~~/g,"").replace(/<[^>]*>/g,"").replace(/[\u2010-\u2015\u2212]/g,"-").replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/\s+/g," ").trim();
+   const currencyCodes={"₹":"INR","€":"EUR","£":"GBP","¥":"JPY","₩":"KRW","₽":"RUB","₺":"TRY","฿":"THB","₫":"VND","₴":"UAH","₦":"NGN","₱":"PHP","₲":"PYG","₪":"ILS","₡":"CRC","₭":"LAK","₮":"MNT","₸":"KZT","د.إ":"AED","﷼":"SAR","₨":"INR","$":"USD"};
+   const clean=v=>String(v??"").replace(/[₹€£¥₩₽₺฿₫₴₦₱₲₪₡₭₮₸$]|د\.إ|﷼|₨/g,symbol=>currencyCodes[symbol]||"").replace(/\u00a0|\u202f/g," ").replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/\[([^\]]+)\]\(([^)]+)\)/g,"$1 ($2)").replace(/\*\*|__|\x60|~~/g,"").replace(/<[^>]*>/g,"").replace(/[\u2010-\u2015\u2212]/g,"-").replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/\s+/g," ").trim();
    const wrap=(value,max)=>{
     if(max<=0)throw Error("Invalid PDF text width");
     const out=[];let line="";
@@ -224,7 +225,7 @@ export function mountAiCreator(api){
    const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
    const table=rows=>{
     const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?3.5:5,size=invoiceDocument?8.5:9.5,leading=invoiceDocument?10.2:12.5;
-    const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|tax|gst|amount|total|line total|price|discount)\b/i.test(header[i]||""));
+    const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|unit cost|tax|tax amount|vat|gst|amount|subtotal|sub total|grand total|total|line total|price|discount|balance due|total due)\b/i.test((header[i]||"").trim()));
     const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?|#)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
     const sum=weights.reduce((a,b)=>a+b,0),ws=weights.map(v=>width*v/sum);
     if(invoiceDocument&&/^#$/i.test((header[0]||"").trim())&&n>1){const first=30,remaining=width-first,rest=weights.slice(1).reduce((a,b)=>a+b,0);ws[0]=first;for(let j=1;j<n;j++)ws[j]=remaining*weights[j]/rest;}
@@ -253,7 +254,7 @@ export function mountAiCreator(api){
    };
    const lines=normalizeDocumentText(content).replace(/\s+$/,"").split("\n");let code=false;
    const invoice=invoiceDocument;
-   if(invoice){font(8,true);pdf.setTextColor(71,85,105);drawText("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+7);y+=12;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=5;}
+   if(invoice){font(8,true);pdf.setTextColor(71,85,105);drawText("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+7);pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;y+=12;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=5;}
    for(let i=0;i<lines.length;i++){
     const raw=lines[i],line=raw.trim();
     if(/^(\x60{3,}|~{3,})/.test(line)){code=!code;continue;}
@@ -273,8 +274,6 @@ export function mountAiCreator(api){
      gap(invoiceDocument?2:5);write(heading[2],{size:invoiceDocument?size-0.5:size===20?18:size===15?13.5:11,bold:true});gap(invoiceDocument?1:2.5);continue;
     }
     if(!code&&/^(?:-{3,}|\*{3,}|_{3,})$/.test(line))continue;
-    const paymentDetail=!code&&line.match(/^[-*+]\s*(Bank|Account Number|Account Name|IFSC|SWIFT|Branch|UPI ID)\s*:\s*(.*)$/i);
-    if(paymentDetail){const label=paymentDetail[1]+":";font(9.5,true);drawText(label,left+12,y+9);pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;const labelWidth=pdf.getTextWidth(label)+6;write(paymentDetail[2],{size:9.5,indent:12+labelWidth});continue;}
     const bullet=!code&&raw.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
     if(bullet){
      const depth=Math.min(4,Math.floor(bullet[1].replace(/\t/g,"    ").length/2));
