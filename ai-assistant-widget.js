@@ -313,21 +313,96 @@ export function mountAiCreator(api){
    });
    item.appendChild(wrap);
   };
+
+  const loadExportLibrary=(url,globalName)=>{
+   if(window[globalName])return Promise.resolve(window[globalName]);
+   const key="__airExport_"+globalName;
+   if(window[key])return window[key];
+   window[key]=new Promise((resolve,reject)=>{
+    const script=document.createElement("script");script.src=url;script.crossOrigin="anonymous";
+    const fail=()=>{delete window[key];script.remove();reject(Error("Could not load "+globalName+" export library."));};
+    script.onload=()=>window[globalName]?resolve(window[globalName]):fail();
+    script.onerror=fail;document.head.appendChild(script);
+   });return window[key];
+  };
+  const exportPlain=v=>normalizeDocumentText(v).replace(/\*\*|__|\x60/g,"").trim();
+  const exportRows=value=>{
+   const lines=normalizeDocumentText(value).split("\n"),rows=[];
+   const split=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(v=>exportPlain(v));
+   for(let i=0;i<lines.length;i++){
+    if(lines[i].includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
+     rows.push(split(lines[i]));i++;
+     while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim())rows.push(split(lines[++i]));
+     rows.push([]);continue;
+    }
+    if(lines[i].trim())rows.push([exportPlain(lines[i].replace(/^#{1,6}\s+/,""))]);
+   }return rows;
+  };
+  const xmlEscape=v=>String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,"");
+  const makeOfficeDoc=async value=>{
+   const Zip=await loadExportLibrary("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js","JSZip");
+   const zip=new Zip(),lines=normalizeDocumentText(value).split("\n");
+   const para=(v,style="")=>'<w:p>'+(style?'<w:pPr><w:pStyle w:val="'+style+'"/></w:pPr>':"")+'<w:r><w:t xml:space="preserve">'+xmlEscape(exportPlain(v))+'</w:t></w:r></w:p>';
+   let body="";
+   for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();
+    if(line.includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
+     const rows=[line];i++;while(i+1<lines.length&&lines[i+1].includes("|")&&lines[i+1].trim())rows.push(lines[++i]);
+     const cells=r=>r.replace(/^\||\|$/g,"").split("|");
+     const n=Math.max(...rows.map(r=>cells(r).length)),w=Math.floor(9000/n);
+     body+='<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/><w:tblBorders>'+["top","left","bottom","right","insideH","insideV"].map(k=>'<w:'+k+' w:val="single" w:sz="4" w:color="B0B0B0"/>').join("")+'</w:tblBorders></w:tblPr><w:tblGrid>'+Array.from({length:n},()=>'<w:gridCol w:w="'+w+'"/>').join("")+'</w:tblGrid>';
+     for(const r of rows){body+='<w:tr>'+Array.from({length:n},(_,j)=>'<w:tc><w:tcPr><w:tcW w:w="'+w+'" w:type="dxa"/></w:tcPr>'+para(cells(r)[j]||"")+'</w:tc>').join("")+'</w:tr>';}
+     body+='</w:tbl>';continue;
+    }
+    const h=line.match(/^(#{1,6})\s+(.+)$/);
+    body+=h?para(h[2],"Heading"+Math.min(3,h[1].length)):para(line);
+   }
+   zip.file("[Content_Types].xml",'<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
+   zip.file("_rels/.rels",'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+   zip.file("word/_rels/document.xml.rels",'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+   zip.file("word/styles.xml",'<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+[1,2,3].map(n=>'<w:style w:type="paragraph" w:styleId="Heading'+n+'"><w:name w:val="heading '+n+'"/><w:rPr><w:b/><w:sz w:val="'+(34-n*4)+'"/></w:rPr></w:style>').join("")+'</w:styles>');
+   zip.file("word/document.xml",'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>');
+   return zip.generateAsync({type:"blob",mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+  };
+  const makeExport=async(value,format)=>{
+   const rows=()=>exportRows(value);
+   if(format==="pdf")return makePdfBlob(value);
+   if(format==="docx")return makeOfficeDoc(value);
+   if(format==="xlsx"){
+    const XLSX=await loadExportLibrary("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js","XLSX");
+    const sheet=XLSX.utils.aoa_to_sheet(rows()),book=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book,sheet,"Document");
+    return new Blob([XLSX.write(book,{bookType:"xlsx",type:"array"})],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+   }
+   if(format==="csv"){
+    const csv=rows().map(row=>row.map(v=>{let t=String(v);if(/^[\s]*[=+@-]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"';}).join(",")).join("\r\n");
+    return new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"});
+   }
+   if(format==="json")return new Blob([JSON.stringify({content:normalizeDocumentText(value),rows:rows()},null,2)],{type:"application/json"});
+   if(format==="html")return new Blob(['<!doctype html><html><head><meta charset="utf-8"><title>Document</title></head><body><pre style="white-space:pre-wrap;font:16px/1.5 sans-serif">'+xmlEscape(exportPlain(value))+'</pre></body></html>'],{type:"text/html;charset=utf-8"});
+   return new Blob([format==="md"?normalizeDocumentText(value):exportPlain(value)],{type:"text/plain;charset=utf-8"});
+  };
+  const exportDocument=async(value,format,filename="air-snatcher-document")=>{
+   const blob=await makeExport(value,format);
+   if(!blob.size)throw Error("Export returned an empty file.");
+   const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename.replace(/\.[^.]+$/,"")+"."+format;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  };
   const add=(role,content,meta={})=>{
   const item=document.createElement("div");item.className="as-ai-msg "+role;
   if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
   const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(role==="assistant"&&Array.isArray(meta.files)&&meta.files.length)renderFileArtifacts(item,meta.files);
   if(role==="assistant"&&((typeof content==="string"&&content.trim())||(typeof meta.pdfContent==="string"&&meta.pdfContent.trim()))){
-   const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download PDF";
+   const value=meta.pdfContent||content,actions=document.createElement("div");actions.className="as-ai-actions";
    const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");
-   action.addEventListener("click",async()=>{
-    action.disabled=true;action.textContent="Preparing PDF…";status.textContent="";
-    try{const blob=await makePdfBlob(meta.pdfContent||content);if(!blob.size)throw Error("PDF export returned an empty file.");
-     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=/\binvoice\b/i.test(meta.pdfContent||content)?"invoice.pdf":"air-snatcher-document.pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
-    }catch(e){status.textContent=String(e?.message||"PDF export failed.");}
-    finally{action.disabled=false;action.textContent="Download PDF";}
-   });item.append(action,status);
+   for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
+    const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download "+format.toUpperCase();
+    action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";status.textContent="";
+     try{await exportDocument(value,format,/\binvoice\b/i.test(value)?"invoice":"air-snatcher-document");}
+     catch(e){status.textContent=String(e.message||"Export failed.");}
+     finally{action.disabled=false;action.textContent="Download "+format.toUpperCase();}
+    });actions.appendChild(action);
+   }item.append(actions,status);
   }
   if(Array.isArray(meta.images)&&meta.images.length){const grid=document.createElement("div");grid.className="as-ai-options";
    meta.images.forEach((option,index)=>{const card=document.createElement("article");card.className="as-ai-option";const heading=document.createElement("strong");heading.textContent=option.title||"Option "+(index+1);card.appendChild(heading);const styleLabel=document.createElement("div");styleLabel.className="as-ai-option-style";styleLabel.textContent=option.style||"Thumbnail concept";card.appendChild(styleLabel);
