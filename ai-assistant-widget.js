@@ -224,7 +224,7 @@ export function mountAiCreator(api){
    const table=rows=>{
     const n=Math.max(...rows.map(r=>r.length)),pad=7,size=10,leading=14;
     const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|tax|gst|amount|total|line total|price|discount)\b/i.test(header[i]||""));
-    const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\\.?|no\\.?)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
+    const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
     const sum=weights.reduce((a,b)=>a+b,0),ws=weights.map(v=>width*v/sum);
     ws[n-1]=width-ws.slice(0,-1).reduce((a,b)=>a+b,0);
     if(ws.some(w=>w<2*pad+size))throw Error("Too many PDF table columns");
