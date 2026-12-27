@@ -511,7 +511,7 @@ item.append(actions,status);
   busy=true;send.disabled=true;panel.querySelector("#asAiMic").disabled=true;attachButton.disabled=true;if(content||hasFiles){add("user",visibleContent);history.push({role:"user",content:visibleContent})}else add("user","🎙 Voice message recorded — transcribing…");const pending=document.createElement("div");pending.className="as-ai-msg assistant";pending.textContent="Thinking…";messages.appendChild(pending);messages.scrollTop=messages.scrollHeight;
    try{
     // Short PDF follow-ups export the last substantive assistant response, for any topic.
-    const pdfFollowup=/^(?:please\s+)?(?:pdf|(?:download|export|send|give|create|generate|make)(?:\s+(?:it|this|the|as|in|a|to))*\s+pdf|(?:pdf\s+(?:banao|bana\s*do|mein\s+do|me\s+do|de\s+do))|(?:invoice|document|report)\s+(?:ko\s+)?pdf\s+(?:banao|bana\s*do|mein\s+do|me\s+do|de\s+do))\s*[?!.,]*$/i.test(content);
+    const pdfFollowup=/\bpdf\b/i.test(content)&&(/\b(?:this|that|same|previous|above|invoice|document|report|isko|isey|ise|iska|iski|ye|yeh|iss)\b/i.test(content)||/\b(?:banao|bana\s*do|mein\s+do|me\s+do|de\s+do|download|export|send|give|create|generate|make)\b/i.test(content));
     const wantsPdf=/\bpdf\b/i.test(content);
     // A generic sample PDF needs actual document content, not an AI attachment claim.
     if(!hasFiles && wantsPdf && /\b(sample|demo|example)\b/i.test(content) && !/\b(invoice|report|contract|resume|cv|letter|purchase|po)\b/i.test(content)){
@@ -519,7 +519,7 @@ item.append(actions,status);
      pending.remove();
      const message="Sample PDF document is ready. Use the download button below.";
      add("assistant",message,{engine:"PDF export",files:[{filename:"sample-document.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample document",content:sample}]});
-     history.push({role:"assistant",content:message});return;
+     history.push({role:"assistant",content:sample});return;
     }
     if(!hasFiles && pdfFollowup){
      const previous=history.slice(0,-1).reverse().find(m=>m.role==="assistant" && m.content.trim().length>100 && !/^(?:attached|here is the|download the pdf)/i.test(m.content) && !/(?:mere paas.*copy nahi|no copy|do not have.*invoice|cannot.*invoice)/i.test(m.content));
@@ -536,7 +536,7 @@ item.append(actions,status);
      pending.remove();
      const message="Sample PO invoice ready. Download the PDF below.";
      add("assistant",message,{engine:"Invoice export",files:[{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText}]});
-     history.push({role:"assistant",content:message});
+     history.push({role:"assistant",content:invoiceText});
      return;
     }
     let payload;const fileContext=await extractAttachments(selectedFiles);
@@ -569,7 +569,7 @@ item.append(actions,status);
     if(isProviderFailure(reply))throw Error(reply);
     if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files})}
     else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack,files,pdfContent:/\binvoice\b/i.test(content)?reply:undefined});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:"",files});}}
-    history.push({role:"assistant",content:reply});if(selectedFiles.length){selectedFiles=[];renderAttachments()}
+    history.push({role:"assistant",content:files.find(file=>file&&file.format==="pdf"&&typeof file.content==="string"&&file.content.trim())?.content||reply});if(selectedFiles.length){selectedFiles=[];renderAttachments()}
    }catch(error){
     const raw=String(error?.message||"AI provider unavailable");
     pending.remove();
