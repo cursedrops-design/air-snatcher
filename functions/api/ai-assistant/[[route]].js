@@ -625,7 +625,7 @@ export async function onRequest({request,env}){
    let artifacts=fileOutputRequested?normalizeFileArtifacts(result.artifacts):[];
    // Demo invoices should always have a downloadable PDF, even if the model
    // responds with a short acknowledgement or omits the artifact.
-   if(fileOutputRequested && /\binvoice\b/i.test(latestUserText) && /\b(demo|sample|example|template)\b/i.test(latestUserText) && !artifacts.some(a=>a.format==="pdf")){
+   if(fileOutputRequested && /\binvoice\b/i.test(latestUserText) && (/\b(demo|sample|example|template|pdf)\b/i.test(latestUserText)||/\b(create|generate|make|bana\w*|banake|de ?do|give)\b/i.test(latestUserText)) && !artifacts.some(a=>a.format==="pdf")){
     const invoice=[
      "# INVOICE","**SAMPLE / DEMO — Not a payment request**","",
      "**Invoice number:** DEMO-001","**Invoice date:** [Date]","**Payment terms:** Net 30","",
