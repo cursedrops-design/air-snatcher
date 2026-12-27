@@ -128,8 +128,13 @@ export function mountAiCreator(api){
  };
  const contextLabel=ctx=>ctx.section?ctx.page+" · "+ctx.section:ctx.page;
  const welcome=()=>{const ctx=pageContext(),label=contextLabel(ctx);lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ");messages.innerHTML="";add("assistant","Hi! I can guide you around "+label+".\n\nWhat are you trying to do here, or what would you like help understanding?");};
+  const normalizeDocumentText=value=>{
+   let t=String(value??"").replace(/\r\n?/g,"\n");
+   if(!t.includes("\n")&&t.includes("\\n"))t=t.replace(/\\n/g,"\n");
+   return t.replace(/\\([*_|#])/g,"$1");
+  };
   const renderMessageText=(container,value)=>{
-   const source=String(value??"").replace(/\r\n?/g,"\n");
+   const source=normalizeDocumentText(value);
    const inline=(parent,text)=>{
     const pattern=/(\*\*([^*\n]+)\*\*|__([^_\n]+)__|\x60([^\x60\n]+)\x60|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))/g;
     let last=0,m;
@@ -226,7 +231,7 @@ export function mountAiCreator(api){
      const cols=ws.map((w,i)=>wrap(row[i]||"",w-2*pad-2));
      return {cols,h:Math.max(...cols.map(c=>c.length))*leading+2*pad};
     };
-    const head=measure(header,true),body=rows.slice(1).map(r=>measure(r,false));
+    const head=measure(header,true),body=rows.slice(1).map(r=>{const total=r.some(v=>/^(grand\s+total|total|subtotal|sub\s+total|tax|gst)\b/i.test(v));return {...measure(r,total),emphasis:total};});
     if(head.h+Math.max(0,...body.map(r=>r.h))>bottom-top)throw Error("PDF table row exceeds page height");
     const draw=(row,bold)=>{
      let x=left;
@@ -239,10 +244,12 @@ export function mountAiCreator(api){
      });y+=row.h;
     };
     ensure(head.h+(body[0]?.h||0));draw(head,true);
-    for(const row of body){if(y+row.h>bottom){page();draw(head,true);}draw(row,false);}
+    for(const row of body){if(y+row.h>bottom){page();draw(head,true);}draw(row,!!row.emphasis);}
     gap(12);
    };
-   const lines=String(content||"").replace(/\r\n?/g,"\n").split("\n");let code=false;
+   const lines=normalizeDocumentText(content).split("\n");let code=false;
+   const invoice=/\b(invoice|purchase order)\b/i.test(lines.slice(0,8).join(" "));
+   if(invoice){font(9,true);pdf.setTextColor(71,85,105);pdf.text("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+9);y+=19;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=12;}
    for(let i=0;i<lines.length;i++){
     const raw=lines[i],line=raw.trim();
     if(/^(\x60{3,}|~{3,})/.test(line)){code=!code;continue;}
