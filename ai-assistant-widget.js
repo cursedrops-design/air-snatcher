@@ -218,7 +218,7 @@ export function mountAiCreator(api){
     const total=weights.reduce((sum,n)=>sum+n,0),widths=weights.map(weight=>maxWidth*weight/total);
     const renderRow=(cells,isHeader)=>{
      pdf.setFont("helvetica",isHeader?"bold":"normal");pdf.setFontSize(8.5);pdf.setCharSpace(0);
-     const wrapped=cells.map((cell,index)=>wrapWords(cell,Math.max(24,widths[index]-tablePad*2)));
+     const wrapped=cells.map((cell,index)=>wrapWords(cell,Math.max(1,widths[index]-tablePad*2)));
      const lineHeight=11,rowHeight=Math.max(1,...wrapped.map(cell=>cell.length))*lineHeight+tablePad*2;
      if(y+rowHeight>footerY-18)addPage();
      let x=margin;
