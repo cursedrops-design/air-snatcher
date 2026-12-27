@@ -184,6 +184,8 @@ export function mountAiCreator(api){
    const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight();
    const left=48,right=W-48,top=48,bottom=H-58,width=right-left;
    let y=top;
+   // Reset PDF character spacing explicitly before each text operation.
+   const drawText=(value,x,y,options={})=>{pdf.internal.write("0 Tc");pdf.text(value,x,y,options);};
    const font=(size=11,bold=false,mono=false)=>{
     pdf.setFont(mono?"courier":"helvetica",bold?"bold":"normal");
     pdf.setFontSize(size);pdf.setCharSpace(0);pdf.setTextColor(31,41,55);
@@ -213,8 +215,8 @@ export function mountAiCreator(api){
     const x=left+indent+markerWidth,lines=wrap(value,right-x-2),leading=size*1.45;
     for(let i=0;i<lines.length;i++){
      ensure(leading);font(size,bold,mono);
-     if(i===0&&marker)pdf.text(marker,left+indent,y+size,{align:"left",charSpace:0});
-     pdf.text(lines[i],x,y+size,{align:"left",charSpace:0});y+=leading;
+     if(i===0&&marker)drawText(marker,left+indent,y+size,{align:"left"});
+     drawText(lines[i],x,y+size,{align:"left"});y+=leading;
     }
    };
    const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(clean);
@@ -239,7 +241,7 @@ export function mountAiCreator(api){
       const w=ws[i];pdf.setFillColor(...(bold?[235,241,247]:[255,255,255]));
       pdf.setDrawColor(190,200,210);pdf.setLineWidth(.5);pdf.rect(x,y,w,row.h,"FD");
       font(size,bold);
-      lines.forEach((line,j)=>pdf.text(line,numeric[i]?x+w-pad:x+pad,y+pad+size+j*leading,{align:numeric[i]?"right":"left",charSpace:0}));
+      lines.forEach((line,j)=>drawText(line,numeric[i]?x+w-pad:x+pad,y+pad+size+j*leading,{align:numeric[i]?"right":"left"}));
       x+=w;
      });y+=row.h;
     };
@@ -249,7 +251,7 @@ export function mountAiCreator(api){
    };
    const lines=normalizeDocumentText(content).split("\n");let code=false;
    const invoice=/\b(invoice|purchase order)\b/i.test(lines.slice(0,8).join(" "));
-   if(invoice){font(9,true);pdf.setTextColor(71,85,105);pdf.text("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+9);y+=19;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=12;}
+   if(invoice){font(9,true);pdf.setTextColor(71,85,105);drawText("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+9);y+=19;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=12;}
    for(let i=0;i<lines.length;i++){
     const raw=lines[i],line=raw.trim();
     if(/^(\x60{3,}|~{3,})/.test(line)){code=!code;continue;}
@@ -280,8 +282,8 @@ export function mountAiCreator(api){
    for(let i=1;i<=count;i++){
     pdf.setPage(i);pdf.setDrawColor(220,226,232);pdf.setLineWidth(.6);pdf.line(left,H-40,right,H-40);
     font(8);pdf.setTextColor(100,116,139);
-    pdf.text("AIR SNATCHER - Generated document",left,H-26,{align:"left",charSpace:0});
-    pdf.text("Page "+i+" of "+count,right,H-26,{align:"right",charSpace:0});
+    drawText("AIR SNATCHER - Generated document",left,H-26,{align:"left"});
+    drawText("Page "+i+" of "+count,right,H-26,{align:"right"});
    }
    return pdf.output("blob");
   };
