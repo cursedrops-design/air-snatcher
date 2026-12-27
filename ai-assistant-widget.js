@@ -500,7 +500,7 @@ export function mountAiCreator(api){
    const value=meta.pdfContent||content;
    const attachedFiles=Array.isArray(meta.files)?meta.files:[];
    const hasFileCard=attachedFiles.some(file=>file&&typeof file.filename==="string"&&typeof file.content==="string");
-   const attachedPdf=attachedFiles.find(file=>file&&typeof file.content==="string"&&file.content.trim()&&(String(file.format||file.filename.split(".").pop()).toLowerCase()==="pdf"||/\\.pdf$/i.test(file.filename)));
+   const attachedPdf=attachedFiles.find(file=>file&&typeof file.content==="string"&&file.content.trim()&&(String(file.format||file.filename.split(".").pop()).toLowerCase()==="pdf"||/\.pdf$/i.test(file.filename)));
    const actions=document.createElement("div");actions.className="as-ai-actions";
    const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");
    if(hasFileCard){
@@ -525,7 +525,7 @@ export function mountAiCreator(api){
     for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
      const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download "+format.toUpperCase();
      action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";status.textContent="";
-      try{await exportDocument(value,format,/\\binvoice\\b/i.test(value)?"invoice":"air-snatcher-document");status.textContent="Export prepared: "+format.toUpperCase();}
+      try{await exportDocument(value,format,/\binvoice\b/i.test(value)?"invoice":"air-snatcher-document");status.textContent="Export prepared: "+format.toUpperCase();}
       catch(e){status.textContent=String(e.message||"Export failed.");}
       finally{action.disabled=false;action.textContent="Download "+format.toUpperCase();}
      });menu.appendChild(action);
