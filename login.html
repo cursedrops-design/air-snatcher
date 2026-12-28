@@ -4,12 +4,12 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#fffaf5">
 <meta name="description" content="Secure access to the global creator campaign marketplace for creators and brands.">
-<link rel="icon" href="/as-logo.webp" type="image/webp">
-<link rel="apple-touch-icon" href="/as-logo.webp">
-<meta property="og:title" content="Sign in | Air Snatcher">
+<link rel="icon" href="/snatcherwaves-logo.webp" type="image/webp">
+<link rel="apple-touch-icon" href="/snatcherwaves-logo.webp">
+<meta property="og:title" content="Sign in | SnatcherWaves">
 <meta property="og:description" content="Sign in to discover creator collaborations or manage brand campaigns.">
-<meta property="og:image" content="https://air-snatcher.pages.dev/as-logo.webp">
-<title>Sign in | Air Snatcher</title>
+<meta property="og:image" content="https://air-snatcher.pages.dev/snatcherwaves-logo.webp">
+<title>Sign in | SnatcherWaves</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
 :root{color-scheme:light}body{background:#f8f7f4;color:#171717;font-family:Inter,ui-sans-serif,system-ui}.text-zinc-300{color:#4b5563!important}.text-zinc-400{color:#737373!important}.text-zinc-500{color:#737373!important}.text-zinc-600{color:#737373!important}.bg-zinc-800{background:#f3f1ed!important;color:#34302b!important}.border-zinc-600{border-color:#d9d4cc!important}.hover\\:bg-zinc-800:hover{background:#f3f1ed!important}
@@ -21,7 +21,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&display=swap");
 .air-wordmark{font-family:"Sora",sans-serif;font-size:18px;font-weight:800;letter-spacing:.07em;white-space:nowrap;color:#171717}.air-wordmark span{background:linear-gradient(135deg,#8f4d18 0%,#e7a33d 32%,#f36b21 62%,#bd4517 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
 
-/* Consistent AIR SNATCHER luxury authentication forms */
+/* Consistent SnatcherWaves luxury authentication forms */
 .auth-card form{width:100%;max-width:520px;margin-inline:auto}
 .auth-card form label{display:flex;flex-direction:column;gap:8px;line-height:1.4}
 .auth-card input:not([type=checkbox]):not([type=radio]),.auth-card select,.auth-card textarea{min-height:48px;border:1px solid #c7ced8;border-radius:13px;padding:12px 14px;background:linear-gradient(145deg,#fff,#f6f8fb)}
@@ -33,7 +33,7 @@
 </head>
 <body class="min-h-screen text-zinc-900">
 <main class="w-full max-w-none mx-auto px-[clamp(16px,3vw,56px)] py-8 md:py-14">
-<header class="flex items-center justify-between mb-14"><a href="/" class="text-sm font-bold text-orange-600">← Back to website</a><div class="flex items-center gap-2"><img src="/as-logo.webp" alt="Air Snatcher logo" class="w-9 h-9 object-contain"><div><div class="air-wordmark">AIR <span>SNATCHER</span></div><div class="text-xs text-zinc-400 tracking-widest">CREATOR CAMPAIGN MARKETPLACE</div></div></div><span class="text-xs border border-zinc-200 rounded-full px-3 py-2 text-zinc-600">SECURE ACCESS</span></header>
+<header class="flex items-center justify-between mb-14"><a href="/" class="text-sm font-bold text-orange-600">← Back to website</a><div class="flex items-center gap-2"><img src="/snatcherwaves-logo.webp" alt="SnatcherWaves logo" class="w-9 h-9 object-contain"><div><div class="air-wordmark">SNATCHER<span>WAVES</span></div><div class="text-xs text-zinc-400 tracking-widest">CREATOR CAMPAIGN MARKETPLACE</div></div></div><span class="text-xs border border-zinc-200 rounded-full px-3 py-2 text-zinc-600">SECURE ACCESS</span></header>
 <section class="grid lg:grid-cols-2 gap-12 items-center">
 <div><p class="text-sm uppercase tracking-[.3em] text-zinc-400 mb-4">GLOBAL CREATOR CAMPAIGN MARKETPLACE</p><h1 class="text-5xl md:text-7xl font-black leading-[1.02]">One marketplace.<br><span class="text-orange-600">More meaningful collaborations.</span></h1><p class="text-zinc-300 text-lg mt-6 max-w-xl">Discover brand collaborations, apply with your creator profile, submit published-work URLs and manage campaign approvals. Brands can publish opportunities and review creator applications in the same workspace.</p>
 <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-9 text-sm">
@@ -50,14 +50,14 @@
 <form id="authForm" class="space-y-4">
 <label class="block text-sm text-zinc-300">Email<input id="email" type="email" autocomplete="email" required class="mt-2 w-full rounded-xl p-3"></label>
 <label class="block text-sm text-zinc-300">Password<input id="password" type="password" autocomplete="current-password" minlength="8" required class="mt-2 w-full rounded-xl p-3"></label>
-<label class="flex items-start gap-3 text-sm text-zinc-600 leading-relaxed"><input id="policyAccept" type="checkbox" required class="mt-1 accent-orange-600"><span>I confirm that I have carefully read and accept the <a href="/terms.html" target="_blank" rel="noopener" class="underline font-bold">Terms</a>, <a href="/privacy-policy.html" target="_blank" rel="noopener" class="underline font-bold">Privacy Policy</a> and Air Snatcher account connection rules.</span></label>
+<label class="flex items-start gap-3 text-sm text-zinc-600 leading-relaxed"><input id="policyAccept" type="checkbox" required class="mt-1 accent-orange-600"><span>I confirm that I have carefully read and accept the <a href="/terms.html" target="_blank" rel="noopener" class="underline font-bold">Terms</a>, <a href="/privacy-policy.html" target="_blank" rel="noopener" class="underline font-bold">Privacy Policy</a> and SnatcherWaves account connection rules.</span></label>
 <button id="submitBtn" class="btn w-full rounded-xl py-3">Login securely</button>
 </form>
 <button id="googleBtn" class="w-full mt-3 rounded-xl border border-zinc-600 py-3 hover:bg-zinc-800">Continue with Google</button>
 <div class="flex justify-between mt-5 text-sm"><button id="forgotBtn" class="text-zinc-300 underline">Forgot password?</button><span id="modeLabel" class="text-zinc-500">Welcome back</span></div>
-<p class="text-xs text-zinc-500 mt-7">By continuing, you agree to use Air Snatcher responsibly. Account access and campaign activity are protected by secure authentication.</p>
+<p class="text-xs text-zinc-500 mt-7">By continuing, you agree to use SnatcherWaves responsibly. Account access and campaign activity are protected by secure authentication.</p>
 </div></section>
-<footer class="text-center text-xs text-zinc-600 mt-16">© <span id="year"></span> Air Snatcher · <a href="/about.html">About</a> · <a href="/contact.html">Contact</a> · <a href="/privacy-policy.html">Privacy</a> · <a href="/terms.html">Terms</a><div class="mt-2">Support: <a id="supportEmail" href="mailto:cursedrops@gmail.com">cursedrops@gmail.com</a></div></footer></main>
+<footer class="text-center text-xs text-zinc-600 mt-16">© <span id="year"></span> SnatcherWaves · <a href="/about.html">About</a> · <a href="/contact.html">Contact</a> · <a href="/privacy-policy.html">Privacy</a> · <a href="/terms.html">Terms</a><div class="mt-2">Support: <a id="supportEmail" href="mailto:cursedrops@gmail.com">cursedrops@gmail.com</a></div></footer></main>
 <script src="/site-settings.js"></script><script>const siteCfg=window.AIR_SNATCHER_SETTINGS||{};const support=document.getElementById("supportEmail");if(support){support.textContent=siteCfg.supportEmail||"cursedrops@gmail.com";support.href="mailto:"+support.textContent}</script><script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,sendPasswordResetEmail,sendEmailVerification,updateProfile,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
@@ -71,7 +71,7 @@ try{const r=await fetch("/api/config",{headers:{Accept:"application/json"}});con
 onAuthStateChanged(auth,u=>{if(u&&!suppressAuthRedirect)redirectUser(u)});
 }catch(e){authInitError=e?.message||"Firebase configuration could not be loaded.";message("Sign-in setup failed: "+authInitError)}
 $("tabLogin").onclick=()=>setMode("login");$("tabCreate").onclick=()=>setMode("create");
-function setMode(m){mode=m;$("tabLogin").className="tab rounded-lg px-4 py-2 "+(m==="login"?"btn":"bg-zinc-800 text-zinc-300");$("tabCreate").className="tab rounded-lg px-4 py-2 "+(m==="create"?"btn":"bg-zinc-800 text-zinc-300");$("submitBtn").textContent=m==="login"?"Login securely":"Create account";$("modeLabel").textContent=m==="login"?"Welcome back":"Create your Air Snatcher account"}
+function setMode(m){mode=m;$("tabLogin").className="tab rounded-lg px-4 py-2 "+(m==="login"?"btn":"bg-zinc-800 text-zinc-300");$("tabCreate").className="tab rounded-lg px-4 py-2 "+(m==="create"?"btn":"bg-zinc-800 text-zinc-300");$("submitBtn").textContent=m==="login"?"Login securely":"Create account";$("modeLabel").textContent=m==="login"?"Welcome back":"Create your SnatcherWaves account"}
 async function loginAttemptGuard(action,email){const r=await fetch("/api/auth/login-guard",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({action,email})});const data=await r.json().catch(()=>({}));if(!r.ok&&action!=="failure")throw Error(data.error||"Login protection is temporarily unavailable. Please try again shortly.");return data}
 $("authForm").onsubmit=async e=>{e.preventDefault();try{if(!auth)throw Error(authInitError||"Authentication is not ready. Check the Preview environment configuration.");const email=$("email").value.trim(),password=$("password").value;if(mode==="create"){suppressAuthRedirect=true;const cred=await createUserWithEmailAndPassword(auth,email,password);await updateProfile(cred.user,{displayName:email.split("@")[0]});await api("/api/bootstrap",{method:"POST",body:"{}"});await acceptPolicy();await sendEmailVerification(cred.user,{url:location.origin+"/login.html",handleCodeInApp:false});await signOut(auth);suppressAuthRedirect=false;message("Account created. Please verify your email using the link we sent you before logging in.",true);return}else{await loginAttemptGuard("check",email);let cred;try{cred=await signInWithEmailAndPassword(auth,email,password)}catch(loginError){if(["auth/invalid-credential","auth/wrong-password","auth/user-not-found","auth/invalid-email"].includes(loginError?.code)){const limit=await loginAttemptGuard("failure",email);if(limit.locked)throw Error("5 failed login attempts detected. Login is temporarily locked for 3 minutes. Please try again after the timer expires.")}throw loginError}await loginAttemptGuard("success",email);if(!cred.user.emailVerified){await sendEmailVerification(cred.user,{url:location.origin+"/login.html",handleCodeInApp:false});await signOut(auth);throw Error("Your email is not verified yet. We have sent a fresh verification link. Open your inbox, verify your email, then log in again.")}}await acceptPolicy();await redirectUser(auth.currentUser)}catch(e){suppressAuthRedirect=false;const friendly={"auth/email-already-in-use":"An account already exists with this email. Choose Login and use Google if you originally registered with Google. After signing in, open Account settings → Add email + password sign-in to enable both methods.","auth/credential-already-in-use":"These sign-in details are already linked to another account. No account was changed; please contact support before creating another account.","auth/invalid-credential":"Email or password is incorrect. If you first registered with Google, choose Continue with Google, then add a password in Account settings.","auth/wrong-password":"Password is incorrect. If this account was created with Google, use Continue with Google first."};message(friendly[e.code]||e.message)}};
 $("googleBtn").onclick=async()=>{try{if(!$("policyAccept").checked)throw Error("Please accept the Terms and Privacy Policy before continuing.");if(!auth)throw Error(authInitError||"Authentication is not ready. Check the Preview environment configuration.");await signInWithPopup(auth,new GoogleAuthProvider());await api("/api/bootstrap",{method:"POST",body:"{}"});await acceptPolicy();await redirectUser(auth.currentUser)}catch(e){message(e.message)}};
