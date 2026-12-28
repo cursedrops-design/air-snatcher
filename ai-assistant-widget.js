@@ -146,7 +146,7 @@ export function mountAiCreator(api){
     }
     parent.appendChild(document.createTextNode(text.slice(last)));
    };
-   const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(value=>clean(value).replace(/^\s*(?:[•●▪◦‣⁃]+\s*|[-–—]\s+)/,"").replace(/\s+(?:[•●▪◦‣⁃]+|[-–—])\s*$/,"").trim());
+   const cells=line=>line.trim().replace(/^\\||\\|$/g,"").split("|").map(value=>String(value??"").replace(/\\*\\*|__|\\x60|~~/g,"").replace(/^\\s*(?:[•●▪◦‣⁃]+\\s*|[-–—]\\s+)/,"").replace(/\\s+(?:[•●▪◦‣⁃]+|[-–—])\\s*$/,"").trim());
    const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line||"");
    const lines=source.split("\n");container.classList.add("as-ai-markdown");
    for(let i=0;i<lines.length;i++){
