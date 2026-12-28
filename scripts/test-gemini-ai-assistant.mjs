@@ -6,7 +6,7 @@ const os=await import("node:os");
 const path=await import("node:path");
 const {pathToFileURL}=await import("node:url");
 const modulePath=path.join(os.tmpdir(),"air-snatcher-ai-assistant-test-"+process.pid+".mjs");
-(await import("node:fs/promises")).writeFile(modulePath,source);
+await (await import("node:fs/promises")).writeFile(modulePath,source);
 const {onRequest}=await import(pathToFileURL(modulePath).href);
 class Statement{constructor(db,sql,args=[]){this.db=db;this.sql=sql;this.args=args}bind(...args){return new Statement(this.db,this.sql,args)}run(){const r=this.db.prepare(this.sql).run(...this.args);return {meta:{changes:Number(r.changes||0)}}}first(){return this.db.prepare(this.sql).get(...this.args)||null}}
 class D1{constructor(){this.sqlite=new DatabaseSync(":memory:");this.sqlite.exec("CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT,status TEXT);INSERT INTO users VALUES ('user-1','USER','ACTIVE')")}prepare(sql){return new Statement(this.sqlite,sql)}}
