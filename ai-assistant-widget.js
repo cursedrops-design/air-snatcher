@@ -32,9 +32,9 @@ export async function mountAiCreatorForCurrentUser(){
      return data;
     };
     mountAiCreator(api);
-   }catch(error){console.warn("SnatcherWaves AI Creator could not start:",error)}
+   }catch(error){console.warn("AIR SNATCHER AI Creator could not start:",error)}
   });
- }catch(error){console.warn("SnatcherWaves AI Creator setup unavailable:",error)}
+ }catch(error){console.warn("AIR SNATCHER AI Creator setup unavailable:",error)}
 }
 export function mountAiCreator(api){
  if(document.getElementById("asAiLauncher"))return;
@@ -93,9 +93,9 @@ export function mountAiCreator(api){
  @media(max-width:560px){#asAiPanel{width:100vw;max-width:100vw;border-radius:0}#asAiPanel header{padding-top:max(17px,env(safe-area-inset-top))}#asAiForm{padding-bottom:max(13px,env(safe-area-inset-bottom))}#asAiLauncher{padding:0 11px;min-height:40px}}
  @media(prefers-reduced-motion:reduce){#asAiPanel,#asAiBackdrop{transition:none}}
  `;document.head.appendChild(style);
- const panel=document.createElement("section");panel.id="asAiPanel";panel.setAttribute("aria-label","SnatcherWaves AI Creator assistant");panel.setAttribute("aria-hidden","true");
+ const panel=document.createElement("section");panel.id="asAiPanel";panel.setAttribute("aria-label","AIR SNATCHER AI Creator assistant");panel.setAttribute("aria-hidden","true");
  panel.innerHTML=`
- <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">SnatcherWaves CREATOR NETWORK</div><div style="font-size:19px;font-weight:900;margin-top:3px">AI Creator Assistant</div><div style="font-size:11px;opacity:.8;margin-top:3px">Your workspace guide & creator coach</div></div><div style="display:flex;gap:7px"><button id="asAiNew" type="button" aria-label="New chat" title="New chat">New Chat</button><button id="asAiClear" type="button" aria-label="Clear chat" title="Clear chat">Clear</button><button id="asAiClose" type="button" aria-label="Close AI assistant">✕</button></div></header>
+ <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">AIR SNATCHER CREATOR NETWORK</div><div style="font-size:19px;font-weight:900;margin-top:3px">AI Creator Assistant</div><div style="font-size:11px;opacity:.8;margin-top:3px">Your workspace guide & creator coach</div></div><div style="display:flex;gap:7px"><button id="asAiNew" type="button" aria-label="New chat" title="New chat">New Chat</button><button id="asAiClear" type="button" aria-label="Clear chat" title="Clear chat">Clear</button><button id="asAiClose" type="button" aria-label="Close AI assistant">✕</button></div></header>
  <div id="asAiContext"><strong id="asAiContextTitle">Context: Workspace</strong></div>
  <label style="display:flex;align-items:center;gap:8px;padding:8px 16px;font-size:12px;color:#475569;background:#f8fafc;border-bottom:1px solid #e2e8f0"><input id="asAiMemory" type="checkbox" style="accent-color:#334155"> Remember this conversation for 30 days (optional)</label>
  <div id="asAiMessages" role="log" aria-live="polite"></div>
@@ -382,7 +382,7 @@ export function mountAiCreator(api){
    for(let i=1;i<=count;i++){
     pdf.setPage(i);pdf.setDrawColor(220,226,232);pdf.setLineWidth(.6);pdf.line(left,H-40,right,H-40);
     font(8);pdf.setTextColor(100,116,139);
-    drawText("SnatcherWaves - Generated document",left,H-26,{align:"left"});
+    drawText("AIR SNATCHER - Generated document",left,H-26,{align:"left"});
     drawText("Page "+i+" of "+count,right,H-26,{align:"right"});
    }
    return pdf.output("blob");
