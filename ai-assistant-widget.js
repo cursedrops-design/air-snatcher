@@ -111,7 +111,7 @@ export function mountAiCreator(api){
  else if(bell?.parentElement){bell.parentElement.parentElement.insertBefore(launcher,bell.parentElement);}
  else{launcher.style.position="fixed";launcher.style.top="18px";launcher.style.right="18px";launcher.style.zIndex="1100";document.body.appendChild(launcher);}
  const trigger=externalLauncher||launcher;
- const messages=panel.querySelector("#asAiMessages"),input=panel.querySelector("#asAiInput"),form=panel.querySelector("#asAiForm"),send=panel.querySelector("#asAiSend");let history=[],busy=false,lastContext="",mediaRecorder=null,audioChunks=[];
+ const messages=panel.querySelector("#asAiMessages"),input=panel.querySelector("#asAiInput"),form=panel.querySelector("#asAiForm"),send=panel.querySelector("#asAiSend");let history=[],busy=false,lastContext="",mediaRecorder=null,audioChunks=[],assistantMessageCount=0;
  const fileInput=panel.querySelector("#asAiFileInput"),attachButton=panel.querySelector("#asAiAttach"),attachmentTray=panel.querySelector("#asAiAttachments");let selectedFiles=[];let pdfModulePromise=null,mammothModulePromise=null;
  const renderAttachments=()=>{attachmentTray.innerHTML="";selectedFiles.forEach((file,index)=>{const chip=document.createElement("span");chip.className="as-ai-file-chip";const name=document.createElement("span");name.textContent=file.name;const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.setAttribute("aria-label","Remove "+file.name);remove.addEventListener("click",()=>{selectedFiles.splice(index,1);renderAttachments()});chip.append(name,remove);attachmentTray.appendChild(chip)})};
  const extractOneFile=async file=>{const ext=file.name.split(".").pop().toLowerCase();if(ext==="txt")return await file.text();if(ext==="pdf"){if(!pdfModulePromise)pdfModulePromise=import("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs");const pdfjs=await pdfModulePromise;pdfjs.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";const pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise;const pages=[];for(let pageNo=1;pageNo<=Math.min(pdf.numPages,60);pageNo++){const page=await pdf.getPage(pageNo);const content=await page.getTextContent();pages.push(content.items.map(item=>item.str||"").join(" "));if(pages.join("\n").length>22000)break}return pages.join("\n").slice(0,22000)}if(ext==="docx"){if(!mammothModulePromise)mammothModulePromise=import("https://esm.sh/mammoth@1.9.0");const mod=await mammothModulePromise;const mammoth=mod.default||mod;const result=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});return String(result.value||"").slice(0,22000)}throw Error("Only PDF, DOCX and TXT files are supported.")};
@@ -127,7 +127,7 @@ export function mountAiCreator(api){
   return {page:label,section:section||"",url:path,heading,content_mode:"general",platform:"auto"};
  };
  const contextLabel=ctx=>ctx.section?ctx.page+" · "+ctx.section:ctx.page;
- const welcome=()=>{const ctx=pageContext(),label=contextLabel(ctx);lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ");messages.innerHTML="";add("assistant","Hi! I can guide you around "+label+".\n\nWhat are you trying to do here, or what would you like help understanding?");};
+ const welcome=()=>{const ctx=pageContext(),label=contextLabel(ctx);lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ");messages.innerHTML="";assistantMessageCount=0;add("assistant","Hi! I can guide you around "+label+".\n\nWhat are you trying to do here, or what would you like help understanding?",{isWelcome:true});};
   const normalizeDocumentText=value=>{
    let t=String(value??"").replace(/\r\n?/g,"\n");
    if(!t.includes("\n")&&t.includes("\\n"))t=t.replace(/\\n/g,"\n");
@@ -223,10 +223,13 @@ export function mountAiCreator(api){
    };
    const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(value=>clean(value).replace(/^\s*(?:[•●▪◦‣⁃]+\s*|[-–—]\s+)/,"").replace(/\s+(?:[•●▪◦‣⁃]+|[-–—])\s*$/,"").trim());
    const separator=line=>/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
-   const table=rows=>{
-    const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?5:5,size=invoiceDocument?8.5:9.5,leading=invoiceDocument?10.2:12.5;
+   const table=inputRows=>{
+    let rows=inputRows.map(row=>row.slice());
+    // Remove the legacy auto-number column at the renderer boundary, not just in invoice parsing.
+    if(invoiceDocument&&rows.length&&/^#$/i.test(String(rows[0][0]||"").trim()))rows=rows.map(row=>row.slice(1));
+    const n=Math.max(...rows.map(r=>r.length)),pad=invoiceDocument?3:5,size=invoiceDocument?9.5:9.5,leading=invoiceDocument?10.8:12.5;
     const header=rows[0],numeric=Array.from({length:n},(_,i)=>/^(qty|quantity|rate|unit price|unit cost|tax|tax amount|vat|gst|amount|subtotal|sub total|grand total|total|line total|price|discount|balance due|total due)\b/i.test((header[i]||"").trim()));
-    const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?|#)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
+    const weights=Array.from({length:n},(_,i)=>/^(qty|quantity|item no\.?|no\.?|sl\.?\s*no\.?|serial\s*no\.?|#)$/i.test(header[i]||"")?1.15:numeric[i]?1.45:/description|details|product|service/i.test(header[i]||"")?4.2:1.7);
     const sum=weights.reduce((a,b)=>a+b,0),ws=weights.map(v=>width*v/sum);
     if(invoiceDocument&&/^#$/i.test((header[0]||"").trim())&&n>1){const first=35,remaining=width-first,rest=weights.slice(1).reduce((a,b)=>a+b,0);ws[0]=first;for(let j=1;j<n;j++)ws[j]=remaining*weights[j]/rest;}
     ws[n-1]=width-ws.slice(0,-1).reduce((a,b)=>a+b,0);
@@ -254,8 +257,101 @@ export function mountAiCreator(api){
    };
    const lines=normalizeDocumentText(content).replace(/\s+$/,"").split("\n");let code=false;
    const invoice=invoiceDocument;
-   if(invoice){font(8,true);pdf.setTextColor(71,85,105);drawText("AIR SNATCHER  /  DOCUMENT EXPORT",left,y+7);pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;y+=12;pdf.setDrawColor(148,163,184);pdf.setLineWidth(.8);pdf.line(left,y,right,y);y+=5;}
-   for(let i=0;i<lines.length;i++){
+
+   const renderStructuredInvoice=sourceLines=>{
+    const sections={},all=[];
+    let section="General",itemRows=[];
+    const strip=v=>clean(String(v||"").replace(/^\s*[-*+]\s*/,"").replace(/^\*\*|\*\*$/g,""));
+    const placeholder=v=>/^\s*\[[^\]]+\]\s*$/.test(String(v||"").trim())||/^\s*(?:fill\s+in|add\s+your|insert|your\s+(?:company|client|bank|account)|not\s+provided)\b/i.test(String(v||"").trim());
+    const keep=v=>{const s=strip(v);return s&&!placeholder(s)&&!/\b(?:IBAN|SWIFT|BIC|IFSC|Account Number)\s*:\s*\[?/i.test(s);};
+    for(let i=0;i<sourceLines.length;i++){
+     const raw=sourceLines[i].trim(),heading=raw.match(/^#{1,4}\s+(.+)$/);
+     if(heading){section=strip(heading[1]).toLowerCase();sections[section]??=[];continue;}
+     if(!raw)continue;
+     all.push(raw);sections[section]??=[];
+     if(raw.includes("|")&&i+1<sourceLines.length&&separator(sourceLines[i+1])){
+      const rows=[cells(raw)];i++;
+      while(i+1<sourceLines.length&&sourceLines[i+1].includes("|")&&sourceLines[i+1].trim())rows.push(cells(sourceLines[++i]));
+      if(["items","item details","particulars","description"].includes(section)||!itemRows.length)itemRows=rows;
+      sections[section].push("__TABLE__");continue;
+     }
+     sections[section].push(raw);
+    }
+    const valueFor=label=>{
+     const re=new RegExp("^\\s*(?:\\*\\*)?"+label+"(?:\\*\\*)?\\s*[:#-]\\s*(.*)$","i");
+     const line=all.find(v=>re.test(v.replace(/\*\*/g,"")));
+     if(!line)return "";
+     const m=line.replace(/\*\*/g,"").match(re);return keep(m?.[1])?strip(m[1]):"";
+    };
+    const sectionLines=name=>(sections[name]||[]).filter(v=>v!=="__TABLE__"&&keep(v)).map(strip);
+    const seller=sectionLines("seller"),bill=sectionLines("bill to").length?sectionLines("bill to"):sectionLines("buyer"),ship=sectionLines("ship to");
+    const payment=sectionLines("payment details").length?sectionLines("payment details"):sectionLines("payment instructions");
+    const invoiceNo=valueFor("Invoice\\s*(?:No\\.?|Number|#)")||valueFor("Invoice\\s*ID");
+    const invoiceDate=valueFor("Invoice\\s*Date|Date");
+    const dueDate=valueFor("Due\\s*Date");
+    const terms=valueFor("Payment\\s*Terms|Terms");
+    const amountWords=valueFor("Amount\\s*Chargeable\\s*\\(in words\\)|Amount\\s*in\\s*Words");
+    const totals=[];
+    for(const raw of all){const m=raw.replace(/\*\*/g,"").match(/^\s*(Subtotal|Sub\s*total|Tax(?:\s*\([^)]*\))?|GST|VAT|Grand\s*Total|Total)\s*[:|-]\s*(.+)$/i);if(m&&keep(m[2]))totals.push([strip(m[1]),strip(m[2])]);}
+    const totalValue=(totals.find(x=>/^grand\s*total$/i.test(x[0]))||totals.find(x=>/^total$/i.test(x[0]))||[])[1]||"";
+    const drawBox=(x,topY,w,h,title,bodyLines,opts={})=>{
+     pdf.setDrawColor(148,163,184);pdf.setLineWidth(.6);pdf.setFillColor(255,255,255);pdf.rect(x,topY,w,h,"FD");
+     const titleH=opts.titleH||15;pdf.setFillColor(241,245,249);pdf.rect(x,topY,w,titleH,"F");
+     pdf.setDrawColor(203,213,225);pdf.line(x,topY+titleH,x+w,topY+titleH);
+     font(8.8,true);drawText(title,x+6,topY+11);
+     let yy=topY+titleH+10;
+     for(const item of bodyLines){const lines=wrap(item,w-12);font(opts.fontSize||9.2,false);for(const ln of lines){if(yy>topY+h-3)break;drawText(ln,x+6,yy);yy+=(opts.leading||10.2);}}
+    };
+    const boxHeight=(arr,w,min=34)=>Math.max(min,17+arr.reduce((n,v)=>n+wrap(v,w-12).length*10.2,0)+4);
+    // Compact 2-column header: Seller / Bill To / Ship To stacked on the left;
+    // Invoice Details is a single bordered metadata panel on the right.
+    font(14,true);drawText("INVOICE",left,y+13);y+=19;
+    const colGap=8,metaW=Math.min(205,width*.39),leftW=width-metaW-colGap,headY=y;
+    const sellerH=boxHeight(seller,leftW,35),billH=boxHeight(bill,leftW,35),shipH=ship.length?boxHeight(ship,leftW,35):0;
+    const stackGap=5,leftStackH=sellerH+stackGap+billH+(ship.length?stackGap+shipH:0),metaH=Math.max(84,leftStackH);
+    let ly=headY;
+    drawBox(left,ly,leftW,sellerH,"Seller",seller);ly+=sellerH+stackGap;
+    drawBox(left,ly,leftW,billH,"Buyer (Bill To)",bill);ly+=billH+stackGap;
+    if(ship.length)drawBox(left,ly,leftW,shipH,"Ship To",ship);
+    const mx=left+leftW+colGap,cellW=metaW/2,metaTitleH=17,metaRowH=(metaH-metaTitleH)/2;
+    pdf.setDrawColor(148,163,184);pdf.setLineWidth(.6);pdf.setFillColor(255,255,255);pdf.rect(mx,headY,metaW,metaH,"FD");
+    pdf.setFillColor(241,245,249);pdf.rect(mx,headY,metaW,metaTitleH,"F");
+    pdf.setDrawColor(203,213,225);pdf.line(mx,headY+metaTitleH,mx+metaW,headY+metaTitleH);
+    font(8.8,true);drawText("Invoice Details",mx+6,headY+11);
+    const metadata=[["Invoice No.",invoiceNo],["Date",invoiceDate],["Due Date",dueDate],["Payment Terms",terms]];
+    metadata.forEach((pair,i)=>{const col=i%2,row=Math.floor(i/2),xx=mx+col*cellW,yy=headY+metaTitleH+row*metaRowH;if(col)pdf.line(xx,yy,xx,yy+metaRowH);if(row)pdf.line(xx,yy,mx+metaW,yy);font(8.2,true);drawText(pair[0],xx+5,yy+10);font(9.2,false);const val=pair[1]||"—";wrap(val,cellW-10).slice(0,2).forEach((t,j)=>drawText(t,xx+5,yy+21+j*9));});
+    y=headY+metaH+7;
+    if(itemRows.length>1){
+     let rows=itemRows.map(r=>r.slice());
+     if(/^#$/i.test((rows[0][0]||"").trim()))rows=rows.map(r=>r.slice(1));
+     const totalRowPresent=rows.slice(1).some(r=>r.some(v=>/^(grand\s+total|total)\b/i.test(v)));
+     if(!totalRowPresent&&totalValue){const row=Array(rows[0].length).fill("");row[0]="Total";row[row.length-1]=totalValue;rows.push(row);}
+     table(rows);
+    }
+    // Amount in words and a compact, right-aligned totals panel.
+    if(amountWords){font(9.2,true);write("Amount Chargeable (in words):",{size:9.2,bold:true});write(amountWords,{size:9.2});gap(3);}
+    if(totals.length){
+     const boxW=190,rowHeight=12,summaryH=16+totals.length*rowHeight,boxX=right-boxW;
+     ensure(summaryH+5);pdf.setDrawColor(148,163,184);pdf.setLineWidth(.6);pdf.rect(boxX,y,boxW,summaryH,"S");
+     pdf.setFillColor(241,245,249);pdf.rect(boxX,y,boxW,16,"F");font(8.8,true);drawText("Summary",boxX+6,y+11);
+     totals.forEach((pair,i)=>{const yy=y+16+i*rowHeight,bold=/grand\s*total|^total$/i.test(pair[0]);if(bold){pdf.setFillColor(226,232,240);pdf.rect(boxX,yy,boxW,rowHeight,"F");}font(8.8,bold);drawText(pair[0],boxX+6,yy+9);drawText(pair[1],boxX+boxW-6,yy+9,{align:"right"});});
+     y+=summaryH+5;
+    }
+    // Side-by-side compact footer; keep both boxes on the invoice page.
+    const footH=54,footGap=7,footW=(width-footGap)/2;
+    if(y+footH>bottom){y=Math.min(y,bottom-footH);}
+    drawBox(left,y,footW,footH,"Payment Details",payment,{fontSize:7.1,leading:8,titleH:15});
+    const signX=left+footW+footGap;
+    pdf.setDrawColor(148,163,184);pdf.setLineWidth(.6);pdf.rect(signX,y,footW,footH,"S");
+    pdf.setFillColor(241,245,249);pdf.rect(signX,y,footW,15,"F");
+    pdf.setDrawColor(203,213,225);pdf.line(signX,y+15,signX+footW,y+15);
+    font(8.8,true);drawText("Authorised Signatory",signX+6,y+10.5);
+    pdf.setDrawColor(148,163,184);pdf.line(signX+footW-96,y+39,signX+footW-8,y+39);
+    font(8,false);drawText("Signature / Stamp",signX+footW-52,y+49,{align:"center"});
+    y+=footH+3;pageHasContent[pdf.internal.getCurrentPageInfo().pageNumber-1]=true;
+   };
+   if(invoice){renderStructuredInvoice(lines);}
+   for(let i=invoice?lines.length:0;i<lines.length;i++){
     const raw=lines[i],line=raw.trim();
     if(/^(\x60{3,}|~{3,})/.test(line)){code=!code;continue;}
     if(!line){gap(invoiceDocument?1.5:3.5);continue;}
@@ -400,20 +496,26 @@ export function mountAiCreator(api){
   if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
   const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(role==="assistant"&&Array.isArray(meta.files)&&meta.files.length)renderFileArtifacts(item,meta.files);
-  if(role==="assistant"&&((typeof content==="string"&&content.trim())||(typeof meta.pdfContent==="string"&&meta.pdfContent.trim()))){
-   const value=meta.pdfContent||content,actions=document.createElement("div");actions.className="as-ai-actions";
-   const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");
-   const menu=document.createElement("div");menu.className="as-ai-actions";menu.style.display="flex";menu.style.flexWrap="wrap";
-   for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
-    const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.textContent="Download "+format.toUpperCase();
-    action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";status.textContent="";
-     try{await exportDocument(value,format,/\binvoice\b/i.test(value)?"invoice":"air-snatcher-document");status.textContent="Export prepared: "+format.toUpperCase();}
-     catch(e){status.textContent=String(e.message||"Export failed.");}
-     finally{action.disabled=false;action.textContent="Download "+format.toUpperCase();}
-    });menu.appendChild(action);
+  if(role==="assistant"&&meta.isExportableDocument===true&&meta.isWelcome!==true){
+   const attachedFiles=Array.isArray(meta.files)?meta.files:[];
+   const hasFileCard=attachedFiles.some(file=>file&&typeof file.filename==="string"&&typeof file.content==="string"&&file.content.trim());
+   if(!hasFileCard){
+    const value=String(meta.pdfContent||content||"").trim();
+    const actions=document.createElement("section");actions.className="as-ai-actions as-ai-export-actions";
+    const menu=document.createElement("details");menu.className="as-ai-export-menu";menu.style.cssText="position:relative;display:inline-block;margin-top:9px";
+    const summary=document.createElement("summary");summary.textContent="Export ▾";summary.style.cssText="list-style:none;display:inline-flex;align-items:center;padding:6px 10px;border:1px solid #d5dde6;border-radius:8px;background:#f8fafc;color:#526276;font-size:10px;font-weight:800;cursor:pointer";
+    const buttons=document.createElement("div");buttons.className="as-ai-actions";buttons.style.cssText="display:flex;flex-wrap:wrap;gap:6px;position:absolute;left:0;bottom:calc(100% + 6px);z-index:5;min-width:170px;padding:8px;border:1px solid #d5dde6;border-radius:10px;background:#fff;box-shadow:0 8px 24px #24364b20";
+    const status=document.createElement("div");status.className="as-ai-file-status";status.setAttribute("aria-live","polite");status.style.cssText="margin-top:6px;color:#c46a13;font-size:11px;font-weight:700";
+    for(const format of ["pdf","docx","xlsx","csv","txt","md","html","json"]){
+     const action=document.createElement("button");action.type="button";action.className="as-ai-file-download";action.style.margin="0";action.textContent="Download "+format.toUpperCase();
+     action.addEventListener("click",async()=>{action.disabled=true;action.textContent="Preparing "+format.toUpperCase()+"…";status.textContent="";
+      try{await exportDocument(value,format,/\binvoice\b/i.test(value)?"invoice":"air-snatcher-document");status.textContent="Export prepared: "+format.toUpperCase();menu.open=false;}
+      catch(e){status.textContent=String(e.message||"Export failed.");}
+      finally{action.disabled=false;action.textContent="Download "+format.toUpperCase();}
+     });buttons.appendChild(action);
+    }
+    menu.append(summary,buttons);actions.append(menu,status);item.appendChild(actions);
    }
-   actions.append(menu);
-item.append(actions,status);
   }
   if(Array.isArray(meta.images)&&meta.images.length){const grid=document.createElement("div");grid.className="as-ai-options";
    meta.images.forEach((option,index)=>{const card=document.createElement("article");card.className="as-ai-option";const heading=document.createElement("strong");heading.textContent=option.title||"Option "+(index+1);card.appendChild(heading);const styleLabel=document.createElement("div");styleLabel.className="as-ai-option-style";styleLabel.textContent=option.style||"Thumbnail concept";card.appendChild(styleLabel);
@@ -508,6 +610,13 @@ item.append(actions,status);
  actions.append(download,regenerate,makeBtn("Attach Image & Text to Form",e=>attachPackToForm(base,canvas,e.currentTarget,img,active)));card.appendChild(actions);
  const sw=platformNames.map(name=>{const b=document.createElement("button");b.type="button";b.textContent=name;b.dataset.platform=name;b.addEventListener("click",()=>{active=name;refresh()});switches.appendChild(b);return b});card.appendChild(switches);const copyBox=document.createElement("div");copyBox.className="as-ai-copy-box";const hook=document.createElement("strong"),body=document.createElement("p"),cta=document.createElement("p"),tags=document.createElement("p");copyBox.append(hook,body,cta,tags);card.appendChild(copyBox);const copyActions=document.createElement("div");copyActions.className="as-ai-actions";const copy=makeBtn("Copy Text",()=>navigator.clipboard?.writeText(postText(adaptPack(base,active)))),copyTags=makeBtn("Copy Tags",()=>navigator.clipboard?.writeText(tags.textContent));copyActions.append(copy,copyTags);card.appendChild(copyActions);const primary=document.createElement("button");primary.type="button";primary.className="as-ai-primary";primary.textContent="Use Post & Image in Form";primary.addEventListener("click",()=>attachPackToForm(base,canvas,primary,img,active));card.appendChild(primary);function refresh(){const p=adaptPack(base,active);hook.textContent=p.hook;body.replaceChildren();renderMessageText(body,p.body);cta.textContent=p.cta;tags.textContent=p.tags;sw.forEach(b=>b.classList.toggle("active",b.dataset.platform===active))}refresh();item.appendChild(card);}
  const isProviderFailure=message=>/both free ai text engines|quota|rate.?limit|provider.*unavailable|temporarily unavailable|service unavailable|429|502|503/i.test(String(message||""));
+ const isDocumentExportRequest=query=>/\b(?:pdf|docx|xlsx|csv|export|download|document|report|invoice|purchase order|quotation|resume|cv|receipt|delivery note|contract|proposal)\b/i.test(String(query||""))&&/\b(?:create|generate|make|prepare|export|download|send|give|bana|banao|bana\s*do|taiyar|tayar)\b/i.test(String(query||""));
+ const isStructuredDocument=value=>{
+  const text=String(value||"").trim();
+  if(text.length<350)return false;
+  const fence=String.fromCharCode(96).repeat(3);
+  return /(?:^|\n)\s*\|?[^\n|]+\|[^\n]+\n\s*\|?\s*:?-{3,}:?\s*\|/m.test(text)||text.includes(fence)||/^\s{0,3}#{1,6}\s+\S/m.test(text)||/(?:^|\n)\s*(?:\d+[.)]|[-*])\s+\S/m.test(text)||/(?:^\s*\{[\s\S]*\}\s*$|^\s*\[[\s\S]*\]\s*$)/m.test(text)||text.split(/\n\s*\n+/).filter(part=>part.trim()).length>=4;
+ };
 
  async function sendMessage(text,voiceBlob=null){
   const content=String(text||"").trim(),hasFiles=selectedFiles.length>0;if((!content&&!voiceBlob&&!hasFiles)||busy)return;
@@ -536,7 +645,7 @@ item.append(actions,status);
     }
     // Local demo invoice export does not depend on a text provider or its file claims.
     if(!hasFiles && /\binvoice\b/i.test(content) && /\b(demo|sample|example|template|po)\b|koi\s*bhi|bana\s*(?:ke|kar|do)|create|generate|pdf/i.test(content)){
-     const invoiceText=["# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","","Invoice number: INV-2026-001","PO number: PO-2026-001",`Invoice date: ${new Intl.DateTimeFormat("en-CA").format(new Date())}`,"Payment terms: Net 30 days","","## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","","## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |","| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","","Subtotal: $110.00","Tax (example 10%): $11.00","Total: $121.00","","All names, amounts and terms are fictional and provided for demonstration only."].join("\n");
+     const invoiceText=["# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","","Invoice number: INV-2026-001","PO number: PO-2026-001",`Invoice date: ${new Intl.DateTimeFormat("en-CA").format(new Date())}`,"Payment terms: Net 30 days","","## Seller","Demo Supplies Co.","Ahmedabad, India","","## Bill To","Example Trading Ltd.","Mumbai, India","","## Items","| Description | Quantity | Unit Price (USD) | Amount (USD) |","| --- | ---: | ---: | ---: |","| Office notebooks | 10 | USD 5.00 | USD 50.00 |","| Desk organizers | 4 | USD 15.00 | USD 60.00 |","","Amount Chargeable (in words): One hundred twenty-one US dollars only.","Subtotal: USD 110.00","Tax: USD 11.00","Grand Total: USD 121.00","","## Payment Details","Payment method: Not specified","","## Authorised Signatory","","All names, amounts and terms are fictional and provided for demonstration only."].join("\n");
      pending.remove();
      const message="Sample PO invoice ready. Download the PDF below.";
      add("assistant",message,{engine:"Invoice export",files:[{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText}]});
@@ -554,10 +663,10 @@ item.append(actions,status);
      const invoiceText=[
       "# PURCHASE ORDER INVOICE","SAMPLE - Not a real payment request","",
       "Invoice number: INV-2026-001","PO number: PO-2026-001",`Invoice date: ${new Intl.DateTimeFormat("en-CA").format(new Date())}`,"Payment terms: Net 30 days","",
-      "## Seller","Demo Supplies Co.","","## Buyer","Example Trading Ltd.","",
-      "## Items","| Description | Qty | Unit price | Amount |","| --- | ---: | ---: | ---: |",
-      "| Office notebooks | 10 | $5.00 | $50.00 |","| Desk organizers | 4 | $15.00 | $60.00 |","",
-      "Subtotal: $110.00","Tax (example 10%): $11.00","Total: $121.00","",
+      "## Seller","Demo Supplies Co.","Ahmedabad, India","","## Bill To","Example Trading Ltd.","Mumbai, India","",
+      "## Items","| Description | Quantity | Unit Price (USD) | Amount (USD) |","| --- | ---: | ---: | ---: |",
+      "| Office notebooks | 10 | USD 5.00 | USD 50.00 |","| Desk organizers | 4 | USD 15.00 | USD 60.00 |","",
+      "Amount Chargeable (in words): One hundred twenty-one US dollars only.","Subtotal: USD 110.00","Tax: USD 11.00","Grand Total: USD 121.00","","## Payment Details","Payment method: Not specified","","## Authorised Signatory","",
       "All names, amounts and terms are fictional and provided for demonstration only."
      ].join("\n");
      files.splice(0,files.length,{filename:"sample-po-invoice.pdf",format:"pdf",mime_type:"application/pdf",description:"Sample purchase order invoice",content:invoiceText});
@@ -571,8 +680,8 @@ item.append(actions,status);
     }
     if(!reply)throw Error("AI returned an empty response.");
     if(isProviderFailure(reply))throw Error(reply);
-    if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files});}else add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files})}
-    else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack,files,pdfContent:/\binvoice\b/i.test(content)?reply:undefined});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:"",files});}}
+    if(result.transcription){history.push({role:"user",content:result.transcription});pending.remove();if(result.is_draft===true){const pack=parseAiReply(reply,buildPack(result.transcription,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";add("assistant","Your AI-generated draft is ready.",{engine:result.engine||"AI",pack,files});}else{const isExportableDocument=!files.length&&isDocumentExportRequest(result.transcription)&&isStructuredDocument(reply);add("assistant","Transcription: "+result.transcription+"\n\n"+reply,{engine:"Whisper Voice → "+(result.engine||"AI"),imageEngine:result.intent==="clarification"?undefined:result.image_engine,images:result.intent==="clarification"?[]:result.images||[],imagePrompt:result.intent==="clarification"?undefined:result.image_prompt,imageError:result.intent==="clarification"?"":result.image_error,files,isExportableDocument})}}
+    else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack,files,pdfContent:/\binvoice\b/i.test(content)?reply:undefined});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";const isExportableDocument=!files.length&&isDocumentExportRequest(content||result.transcription)&&isStructuredDocument(reply);add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:"",files,isExportableDocument});}}
     history.push({role:"assistant",content:files.find(file=>file&&file.format==="pdf"&&typeof file.content==="string"&&file.content.trim())?.content||reply});if(selectedFiles.length){selectedFiles=[];renderAttachments()}
    }catch(error){
     const raw=String(error?.message||"AI provider unavailable");
