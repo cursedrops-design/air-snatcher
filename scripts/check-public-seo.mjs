@@ -44,7 +44,7 @@ for (const page of publicPages) {
   assert.equal(h1Count, 1, page + " must have exactly one H1.");
 }
 const home = fs.readFileSync("index.html", "utf8");
-assert.match(home, /<title>Creator Marketplace &amp; Brand Campaigns | SnatcherWaves<\/title>/, "Homepage title must describe the creator-brand marketplace.");
+assert.match(home, /<title>Creator Marketplace &amp; Brand Campaigns \| SnatcherWaves<\/title>/, "Homepage title must describe the creator-brand marketplace.");
 assert.match(home, /creator applications, content deliverables and collaboration management/i, "Homepage description must describe the real product.");
 assert.match(home, /"@type": "Organization"/, "Homepage must include Organization structured data.");
 assert.match(home, /"@type": "WebSite"/, "Homepage must include WebSite structured data.");
