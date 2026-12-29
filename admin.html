@@ -293,4 +293,14 @@ $("ownerRewardSettingsForm").onsubmit=async e=>{e.preventDefault();const f=e.cur
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",sync,{once:true});else sync();
 })();
 </script>
+<script>
+(function(){
+  if(!document.querySelector('link[data-as-premium-interactions]')){
+    const style=document.createElement("link");style.rel="stylesheet";style.href="/premium-interactions.css";style.dataset.asPremiumInteractions="1";document.head.append(style);
+  }
+  if(!document.querySelector('script[data-as-premium-interactions]')){
+    const script=document.createElement("script");script.src="/premium-interactions.js";script.defer=true;script.dataset.asPremiumInteractions="1";document.head.append(script);
+  }
+})();
+</script>
 </body></html>
