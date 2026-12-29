@@ -1,157 +1,256 @@
-/* AIR SNATCHER premium interactions — presentation-only, no API or storage dependencies. */
+/* AIR SNATCHER premium interactions v2 — progressive enhancement only. */
 (function () {
   "use strict";
-  if (window.AirSnatcherInteractions) return;
+  if (window.AirSnatcherInteractions?.version === 2) return;
 
-  const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const finePointer = !!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+  const timers = new WeakMap();
 
-  function initSearch(root) {
-    (root || document).querySelectorAll('input[type="search"], input[aria-label*="search" i], input[placeholder*="search" i]').forEach(input => {
+  function initSearch(root = document) {
+    root.querySelectorAll('input[type="search"],input[aria-label*="search" i],input[placeholder*="search" i]').forEach(input => {
       if (input.dataset.asSearchReady) return;
       input.dataset.asSearchReady = "1";
-      const wrap = input.closest("[data-search-wrap], .search-wrap, .search-container") || input.parentElement;
-      if (wrap) wrap.classList.add("as-search-expand");
-      input.addEventListener("focus", () => wrap && wrap.classList.add("as-search-expanded"));
+      const wrap = input.closest("[data-search-wrap],.search-wrap,.search-container") || input.parentElement;
+      if (!wrap) return;
+      wrap.classList.add("as-search-expand");
+      input.addEventListener("focus", () => wrap.classList.add("as-search-expanded"));
       input.addEventListener("blur", () => {
-        if (wrap && !input.value.trim()) wrap.classList.remove("as-search-expanded");
+        if (!input.value.trim()) wrap.classList.remove("as-search-expanded");
       });
     });
   }
 
-  function initTabs(root) {
-    (root || document).querySelectorAll('[role="tablist"]').forEach(list => {
+  function initTabs(root = document) {
+    root.querySelectorAll('[role="tablist"]').forEach(list => {
       if (list.dataset.asTabsReady) return;
       const tabs = [...list.querySelectorAll('[role="tab"]')];
       if (tabs.length < 2) return;
       list.dataset.asTabsReady = "1";
       list.classList.add("as-tab-glide");
-      let indicator = document.createElement("span");
+      const indicator = document.createElement("span");
       indicator.className = "as-tab-indicator";
       indicator.setAttribute("aria-hidden", "true");
       list.append(indicator);
       const move = () => {
-        const active = list.querySelector('[role="tab"][aria-selected="true"], [role="tab"].active, [role="tab"][aria-current="true"]');
+        const active = list.querySelector('[role="tab"][aria-selected="true"],[role="tab"].active,[role="tab"][aria-current="true"]');
         if (!active) { indicator.style.opacity = "0"; return; }
         const a = active.getBoundingClientRect(), b = list.getBoundingClientRect();
         indicator.style.width = a.width + "px";
-        indicator.style.transform = "translateX(" + (a.left - b.left + list.scrollLeft) + "px)";
+        indicator.style.height = a.height + "px";
+        indicator.style.transform = "translate(" + (a.left - b.left + list.scrollLeft) + "px," + (a.top - b.top + list.scrollTop) + "px)";
         indicator.style.opacity = "1";
       };
       list.addEventListener("click", () => requestAnimationFrame(move));
+      list.addEventListener("keydown", () => requestAnimationFrame(move));
       const observer = new MutationObserver(move);
       tabs.forEach(tab => observer.observe(tab, { attributes: true, attributeFilter: ["aria-selected", "class", "aria-current"] }));
       window.addEventListener("resize", move, { passive: true });
-      move();
+      list.addEventListener("scroll", move, { passive: true });
+      requestAnimationFrame(move);
     });
   }
 
-  function initToggles(root) {
-    (root || document).querySelectorAll('input[type="checkbox"], [role="switch"]').forEach(el => {
-      const wrap = el.closest("label") || el.parentElement;
-      if (wrap && !wrap.classList.contains("as-toggle-ready")) wrap.classList.add("as-toggle-ready");
+  function initToggles(root = document) {
+    root.querySelectorAll('input[type="checkbox"],[role="switch"]').forEach(control => {
+      const wrap = control.closest("label") || control.parentElement;
+      if (!wrap) return;
+      wrap.classList.add("as-toggle-ready");
+      const sync = () => wrap.classList.toggle("as-toggle-on", !!control.checked || control.getAttribute("aria-checked") === "true");
+      if (!control.dataset.asToggleReady) {
+        control.dataset.asToggleReady = "1";
+        control.addEventListener("change", sync);
+        const observer = new MutationObserver(sync);
+        observer.observe(control, { attributes: true, attributeFilter: ["checked", "aria-checked"] });
+      }
+      sync();
     });
   }
 
   function magnetic(button) {
-    if (!button || button.dataset.asMagneticReady || reducedMotion || matchMedia("(pointer: coarse)").matches) return;
+    if (!button || button.dataset.asMagneticReady || reducedMotion || !finePointer) return;
     button.dataset.asMagneticReady = "1";
     button.classList.add("as-magnetic");
     button.addEventListener("pointermove", e => {
-      const r = button.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
-      button.style.setProperty("--as-mx", clamp(x * .12, -7, 7) + "px");
-      button.style.setProperty("--as-my", clamp(y * .16, -7, 7) + "px");
+      const r = button.getBoundingClientRect();
+      button.style.setProperty("--as-mx", clamp((e.clientX - r.left - r.width / 2) * .10, -6, 6) + "px");
+      button.style.setProperty("--as-my", clamp((e.clientY - r.top - r.height / 2) * .12, -6, 6) + "px");
     });
-    button.addEventListener("pointerleave", () => { button.style.setProperty("--as-mx", "0px"); button.style.setProperty("--as-my", "0px"); });
+    button.addEventListener("pointerleave", () => {
+      button.style.setProperty("--as-mx", "0px");
+      button.style.setProperty("--as-my", "0px");
+    });
   }
 
   function tilt(card) {
-    if (!card || card.dataset.asTiltReady || reducedMotion || matchMedia("(pointer: coarse)").matches) return;
+    if (!card || card.dataset.asTiltReady || reducedMotion || !finePointer) return;
     card.dataset.asTiltReady = "1";
     card.classList.add("as-velocity-tilt");
     let lastX = 0, lastY = 0, lastT = 0;
     card.addEventListener("pointermove", e => {
-      const r = card.getBoundingClientRect(), now = performance.now(), dt = Math.max(8, now - (lastT || now));
+      const now = performance.now(), dt = Math.max(8, now - (lastT || now));
       const vx = (e.clientX - lastX) / dt, vy = (e.clientY - lastY) / dt;
       lastX = e.clientX; lastY = e.clientY; lastT = now;
-      card.style.setProperty("--as-tilt-x", clamp(-vy * 3, -4, 4) + "deg");
-      card.style.setProperty("--as-tilt-y", clamp(vx * 3, -4, 4) + "deg");
+      card.style.setProperty("--as-tilt-x", clamp(-vy * 2.5, -3.5, 3.5) + "deg");
+      card.style.setProperty("--as-tilt-y", clamp(vx * 2.5, -3.5, 3.5) + "deg");
     });
-    card.addEventListener("pointerleave", () => { card.style.setProperty("--as-tilt-x", "0deg"); card.style.setProperty("--as-tilt-y", "0deg"); });
+    card.addEventListener("pointerleave", () => {
+      card.style.setProperty("--as-tilt-x", "0deg");
+      card.style.setProperty("--as-tilt-y", "0deg");
+    });
   }
 
-  function holdToConfirm(button, callback, duration) {
+  function holdToConfirm(button, callback, duration = 1200) {
     if (!button || typeof callback !== "function") return () => {};
     const ms = Math.max(500, Number(duration) || 1200);
-    let timer = 0, start = 0, frame = 0;
-    const cancel = () => { clearTimeout(timer); cancelAnimationFrame(frame); button.style.setProperty("--as-hold-progress", "0"); button.classList.remove("as-holding"); };
-    const begin = () => {
-      cancel(); start = performance.now(); button.classList.add("as-holding");
-      const tick = () => {
-        const p = clamp((performance.now() - start) / ms, 0, 1);
-        button.style.setProperty("--as-hold-progress", String(p));
-        if (p < 1) frame = requestAnimationFrame(tick);
-      };
-      frame = requestAnimationFrame(tick);
-      timer = setTimeout(() => { cancel(); callback(); }, ms);
+    let timer = 0, frame = 0, started = 0, fired = false;
+    const cancel = () => {
+      clearTimeout(timer); cancelAnimationFrame(frame);
+      button.style.setProperty("--as-hold-progress", "0");
+      button.classList.remove("as-holding");
+    };
+    const tick = () => {
+      const p = clamp((performance.now() - started) / ms, 0, 1);
+      button.style.setProperty("--as-hold-progress", String(p));
+      if (p < 1) frame = requestAnimationFrame(tick);
+    };
+    const begin = e => {
+      if (e.type === "keydown" && e.repeat) return;
+      fired = false; cancel(); started = performance.now();
+      button.classList.add("as-holding"); frame = requestAnimationFrame(tick);
+      timer = setTimeout(() => {
+        fired = true; cancel();
+        button.setAttribute("aria-pressed", "true");
+        callback();
+      }, ms);
+    };
+    const end = () => cancel();
+    const blockClick = e => {
+      if (fired) { e.preventDefault(); e.stopImmediatePropagation(); fired = false; }
     };
     button.addEventListener("pointerdown", begin);
-    ["pointerup", "pointerleave", "pointercancel", "blur"].forEach(name => button.addEventListener(name, cancel));
-    button.addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") begin(); });
-    button.addEventListener("keyup", cancel);
+    ["pointerup", "pointerleave", "pointercancel", "blur"].forEach(name => button.addEventListener(name, end));
+    button.addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") begin(e); });
+    button.addEventListener("keyup", end);
+    button.addEventListener("click", blockClick, true);
     button.classList.add("as-hold-confirm");
-    return cancel;
+    return () => {
+      cancel();
+      button.removeEventListener("pointerdown", begin);
+      button.removeEventListener("click", blockClick, true);
+    };
   }
 
-  function liquidHeart(button) {
+  function liquidHeart(button, onChange) {
     if (!button || button.dataset.asHeartReady) return;
-    button.dataset.asHeartReady = "1"; button.classList.add("as-liquid-heart");
+    button.dataset.asHeartReady = "1";
+    button.classList.add("as-liquid-heart");
+    if (!button.hasAttribute("aria-pressed")) button.setAttribute("aria-pressed", "false");
     button.addEventListener("click", () => {
       const active = button.getAttribute("aria-pressed") !== "true";
       button.setAttribute("aria-pressed", String(active));
       button.classList.toggle("is-liked", active);
+      if (typeof onChange === "function") onChange(active);
     });
   }
 
   function setProgress(button, state, label) {
     if (!button) return;
     if (state === "loading") {
-      if (!button.dataset.asOriginalHtml) button.dataset.asOriginalHtml = button.innerHTML;
-      button.disabled = true; button.setAttribute("aria-busy", "true");
+      button.dataset.asProgress = "1";
+      button.setAttribute("aria-busy", "true");
       button.classList.add("as-button-loading");
-      button.insertAdjacentHTML("beforeend", '<span class="as-button-spinner" aria-hidden="true"></span>');
-    } else {
-      button.disabled = false; button.removeAttribute("aria-busy"); button.classList.remove("as-button-loading");
-      button.querySelector(".as-button-spinner")?.remove();
-      if (button.dataset.asOriginalHtml) { button.innerHTML = button.dataset.asOriginalHtml; delete button.dataset.asOriginalHtml; }
-      if (label) button.setAttribute("aria-label", label);
+      clearTimeout(timers.get(button));
+      return;
     }
+    delete button.dataset.asProgress;
+    button.removeAttribute("aria-busy");
+    button.classList.remove("as-button-loading");
+    if (label) button.setAttribute("aria-label", label);
+    clearTimeout(timers.get(button));
   }
 
   function placeMenu(menu, origin) {
-    if (!menu || !origin) return;
+    if (!menu || !origin || menu.hidden || menu.classList.contains("hidden")) return;
     const r = origin.getBoundingClientRect(), gap = 8;
     menu.style.position = "fixed";
     menu.style.zIndex = "10050";
-    menu.style.maxWidth = "min( min(360px, calc(100vw - 24px)), 100vw)";
+    menu.style.maxWidth = "min(360px,calc(100vw - 24px))";
     const width = Math.min(menu.offsetWidth || 280, window.innerWidth - 24);
-    const left = clamp(r.left, 12, window.innerWidth - width - 12);
+    const left = clamp(r.left, 12, Math.max(12, window.innerWidth - width - 12));
+    const height = menu.offsetHeight || 180;
+    const below = r.bottom + gap + height <= window.innerHeight;
     menu.style.left = left + "px";
-    menu.style.top = (r.bottom + gap + menu.offsetHeight < window.innerHeight ? r.bottom + gap : Math.max(12, r.top - menu.offsetHeight - gap)) + "px";
+    menu.style.top = (below ? r.bottom + gap : Math.max(12, r.top - height - gap)) + "px";
   }
 
-  function init() {
-    initSearch(document); initTabs(document); initToggles(document);
-    document.querySelectorAll("[data-as-magnetic]").forEach(magnetic);
-    document.querySelectorAll("[data-as-tilt]").forEach(tilt);
-    document.querySelectorAll("[data-as-liquid-heart]").forEach(liquidHeart);
-    document.querySelectorAll("[data-as-origin-menu]").forEach(menu => {
-      const selector = menu.getAttribute("data-as-origin-menu");
-      const origin = selector && document.querySelector(selector);
-      if (origin) { placeMenu(menu, origin); window.addEventListener("resize", () => placeMenu(menu, origin), { passive: true }); }
+  function initOriginMenus(root = document) {
+    root.querySelectorAll('[aria-haspopup][aria-controls]').forEach(trigger => {
+      if (trigger.dataset.asOriginReady) return;
+      trigger.dataset.asOriginReady = "1";
+      const sync = () => {
+        const menu = document.getElementById(trigger.getAttribute("aria-controls"));
+        if (menu && !menu.hidden && !menu.classList.contains("hidden")) {
+          placeMenu(menu, trigger);
+          requestAnimationFrame(() => placeMenu(menu, trigger));
+        }
+      };
+      trigger.addEventListener("click", () => setTimeout(sync, 0));
+      trigger.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") setTimeout(sync, 0);
+      });
+      window.addEventListener("resize", sync, { passive: true });
+      window.addEventListener("scroll", sync, { passive: true, capture: true });
     });
   }
 
-  window.AirSnatcherInteractions = { init, magnetic, tilt, holdToConfirm, liquidHeart, setProgress, placeMenu };
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true }); else init();
+  function initProgress() {
+    if (document.documentElement.dataset.asProgressReady) return;
+    document.documentElement.dataset.asProgressReady = "1";
+    document.addEventListener("submit", event => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement)) return;
+      queueMicrotask(() => {
+        if (!event.defaultPrevented) return;
+        const button = event.submitter || form.querySelector('button[type="submit"],input[type="submit"]');
+        if (!button) return;
+        setProgress(button, "loading");
+        const old = timers.get(button);
+        clearTimeout(old);
+        timers.set(button, setTimeout(() => setProgress(button, "done"), 30000));
+      });
+    });
+    document.addEventListener("reset", event => {
+      const form = event.target;
+      if (form instanceof HTMLFormElement) form.querySelectorAll("[data-as-progress]").forEach(button => setProgress(button, "done"));
+    });
+    window.addEventListener("pageshow", () => document.querySelectorAll("[data-as-progress]").forEach(button => setProgress(button, "done")));
+  }
+
+  function init(root = document) {
+    initSearch(root);
+    initTabs(root);
+    initToggles(root);
+    initOriginMenus(root);
+    root.querySelectorAll("[data-as-magnetic],button.primary,button.vip-select").forEach(magnetic);
+    root.querySelectorAll("[data-as-tilt]").forEach(tilt);
+    root.querySelectorAll(".panel:not([data-no-tilt])").forEach(card => {
+      if (!card.querySelector("form,button,a,input,select,textarea,[role=button]")) tilt(card);
+    });
+    root.querySelectorAll("[data-as-liquid-heart]").forEach(liquidHeart);
+    initProgress();
+  }
+
+  window.AirSnatcherInteractions = { version: 2, init, magnetic, tilt, holdToConfirm, liquidHeart, setProgress, placeMenu };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => init(), { once: true });
+  else init();
+
+  let scheduled = false;
+  const observer = new MutationObserver(records => {
+    if (scheduled || !records.some(record => record.addedNodes.length)) return;
+    scheduled = true;
+    requestAnimationFrame(() => { scheduled = false; init(document); });
+  });
+  if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
 })();
