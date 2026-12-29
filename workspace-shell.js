@@ -242,4 +242,19 @@ paletteStyle.textContent+=`
 .as-workspace-utility.as-user-utility .as-utility-title {color:#1e293b!important}
 `;
 document.head.append(paletteStyle);
+// Load shared dependency-free micro-interactions on workspace pages.
+if (!document.querySelector('link[data-as-premium-interactions]')) {
+  const style = document.createElement("link");
+  style.rel = "stylesheet";
+  style.href = "/premium-interactions.css";
+  style.dataset.asPremiumInteractions = "1";
+  document.head.append(style);
+}
+if (!document.querySelector('script[data-as-premium-interactions]')) {
+  const script = document.createElement("script");
+  script.src = "/premium-interactions.js";
+  script.defer = true;
+  script.dataset.asPremiumInteractions = "1";
+  document.head.append(script);
+}
 })();
