@@ -23,9 +23,14 @@
   }
 
   function initTabs(root = document) {
-    root.querySelectorAll('[role="tablist"]').forEach(list => {
+    const lists = new Set(root.querySelectorAll('[role="tablist"]'));
+    root.querySelectorAll("[data-tab]").forEach(tab => {
+      const parent = tab.parentElement;
+      if (parent && parent.querySelectorAll(":scope > [data-tab]").length > 1) lists.add(parent);
+    });
+    lists.forEach(list => {
       if (list.dataset.asTabsReady) return;
-      const tabs = [...list.querySelectorAll('[role="tab"]')];
+      const tabs = [...list.querySelectorAll(':scope > [role="tab"],:scope > [data-tab]')];
       if (tabs.length < 2) return;
       list.dataset.asTabsReady = "1";
       list.classList.add("as-tab-glide");
@@ -34,7 +39,7 @@
       indicator.setAttribute("aria-hidden", "true");
       list.append(indicator);
       const move = () => {
-        const active = list.querySelector('[role="tab"][aria-selected="true"],[role="tab"].active,[role="tab"][aria-current="true"]');
+        const active = tabs.find(tab => tab.getAttribute("aria-selected") === "true" || tab.classList.contains("active") || tab.getAttribute("aria-current") === "true");
         if (!active) { indicator.style.opacity = "0"; return; }
         const a = active.getBoundingClientRect(), b = list.getBoundingClientRect();
         indicator.style.width = a.width + "px";
