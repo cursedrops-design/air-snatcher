@@ -246,13 +246,13 @@ document.head.append(paletteStyle);
 if (!document.querySelector('link[data-as-premium-interactions]')) {
   const style = document.createElement("link");
   style.rel = "stylesheet";
-  style.href = "/premium-interactions.css";
+  style.href = "/premium-interactions.css?v=2";
   style.dataset.asPremiumInteractions = "1";
   document.head.append(style);
 }
 if (!document.querySelector('script[data-as-premium-interactions]')) {
   const script = document.createElement("script");
-  script.src = "/premium-interactions.js";
+  script.src = "/premium-interactions.js?v=2";
   script.defer = true;
   script.dataset.asPremiumInteractions = "1";
   document.head.append(script);
