@@ -264,7 +264,7 @@
         setTimeout(() => { suppressNative = false; }, 900);
       }, ms);
     };
-    const end = () => cancel();
+    const end = () => { cancel(); if (suppressNative) setTimeout(() => { suppressNative = false; }, 0); };
     const guard = e => {
       if (allowClick) return;
       e.preventDefault(); e.stopImmediatePropagation();
@@ -276,7 +276,6 @@
     button.addEventListener("keyup", end);
     button.addEventListener("click", guard, true);
     button.classList.add("as-hold-confirm");
-    button.setAttribute("aria-describedby", button.getAttribute("aria-describedby") || "");
     button.title = button.title || "Press and hold to confirm";
   }
 
@@ -286,7 +285,7 @@
     initToggles(root);
     initOriginMenus(root);
     initSkeleton(root);
-    root.querySelectorAll('button[data-delete-profile],button[data-remove-staff],[data-as-hold-confirm]').forEach(button => protectHold(button));
+    root.querySelectorAll('button[data-delete-profile],button[data-remove-staff],button[data-as-hold-confirm]').forEach(button => protectHold(button));
     root.querySelectorAll("[data-as-magnetic],button.primary,button.vip-select").forEach(magnetic);
     root.querySelectorAll("[data-as-tilt]").forEach(tilt);
     root.querySelectorAll(".panel:not([data-no-tilt])").forEach(card => {
