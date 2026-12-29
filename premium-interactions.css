@@ -1,6 +1,6 @@
 /* AIR SNATCHER premium UI micro-interactions — no external dependencies. */
-.as-search-expand { transition: width .22s ease,max-width .22s ease,box-shadow .22s ease; }
-.as-search-expand:focus-within,.as-search-expand.as-search-expanded { box-shadow:0 5px 20px rgba(15,23,42,.09); }
+.as-search-expand { width:min(100%,260px);max-width:100%;transition:width .22s ease,max-width .22s ease,box-shadow .22s ease; }
+.as-search-expand:focus-within,.as-search-expand.as-search-expanded { width:min(100%,360px);box-shadow:0 5px 20px rgba(15,23,42,.09); }
 .as-tab-glide { position:relative;isolation:isolate; }
 .as-tab-glide>[role="tab"] { position:relative;z-index:1;transition:color .2s ease,background-color .2s ease; }
 .as-tab-indicator { position:absolute;z-index:0;left:0;top:0;border-radius:999px;background:currentColor;opacity:.12;pointer-events:none;transition:width .22s ease,height .22s ease,transform .22s ease,opacity .18s ease; }
