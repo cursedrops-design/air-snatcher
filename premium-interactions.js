@@ -191,7 +191,7 @@
   }
 
   function initOriginMenus(root = document) {
-    root.querySelectorAll('[aria-haspopup][aria-controls]').forEach(trigger => {
+    root.querySelectorAll('button[aria-controls],[aria-haspopup][aria-controls]').forEach(trigger => {
       if (trigger.dataset.asOriginReady) return;
       trigger.dataset.asOriginReady = "1";
       const sync = () => {
