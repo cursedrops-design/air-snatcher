@@ -12,7 +12,7 @@
     root.querySelectorAll('input[type="search"],input[aria-label*="search" i],input[placeholder*="search" i]').forEach(input => {
       if (input.dataset.asSearchReady) return;
       input.dataset.asSearchReady = "1";
-      const wrap = input.closest("[data-search-wrap],.search-wrap,.search-container") || input.parentElement;
+      const wrap = input.closest("[data-search-wrap],.search-wrap,.search-container") || input;
       if (!wrap) return;
       wrap.classList.add("as-search-expand");
       input.addEventListener("focus", () => wrap.classList.add("as-search-expanded"));
