@@ -9,15 +9,11 @@ const publicPages = [
   "data-deletion.html", "cookie-policy.html", "terms.html", "disclaimer.html"
 ];
 const sitemap = fs.readFileSync("sitemap.xml", "utf8");
-const sitemapIndex = fs.readFileSync("sitemap-index.xml", "utf8");
 const robots = fs.readFileSync("robots.txt", "utf8");
 const headers = fs.readFileSync("_headers", "utf8");
 
 assert.match(sitemap, /<urlset\b[^>]*xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"/, "Sitemap must use the sitemap URL-set root.");
-assert.match(sitemapIndex, /<sitemapindex\b[^>]*xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"/, "Sitemap index must use the sitemap-index root.");
-assert.doesNotMatch(sitemapIndex, /<url>/, "Sitemap index must not contain URL-set entries.");
-assert.ok(sitemapIndex.includes("<loc>" + base + "/sitemap.xml</loc>"), "Sitemap index must reference the public sitemap.");
-assert.ok(robots.includes("Sitemap: " + base + "/sitemap-index.xml"), "robots.txt must advertise the sitemap index.");
+assert.ok(robots.includes("Sitemap: " + base + "/sitemap.xml"), "robots.txt must advertise the public sitemap.");
 for (const page of ["login.html", "dashboard.html", "primary-admin.html", "admin.html", "marketplace.html", "marketplace-admin.html", "campaign.html", "earn-center.html", "earn-center-admin.html", "rewards.html", "rewards-admin.html", "connect-accounts.html", "creator-onboarding.html", "creator-feedback.html", "social-api-usage.html"]) {
   assert.ok(headers.includes("/" + page + "\n  X-Robots-Tag: noindex, nofollow, noarchive"), page + " must be excluded from search indexes.");
 }
