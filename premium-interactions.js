@@ -228,11 +228,65 @@
     window.addEventListener("pageshow", () => document.querySelectorAll("[data-as-progress]").forEach(button => setProgress(button, "done")));
   }
 
+
+  function initSkeleton(root = document) {
+    const sync = el => {
+      if (!(el instanceof Element)) return;
+      el.classList.toggle("as-skeleton-handoff", el.getAttribute("aria-busy") === "true");
+    };
+    if (root instanceof Element) sync(root);
+    root.querySelectorAll?.('[aria-busy="true"],[aria-busy="false"]').forEach(sync);
+  }
+
+  function protectHold(button, duration = 1300) {
+    if (!button || button.dataset.asHoldReady) return;
+    button.dataset.asHoldReady = "1";
+    const ms = Math.max(800, Number(duration) || 1300);
+    let timer = 0, frame = 0, started = 0, allowClick = false, suppressNative = false;
+    const cancel = () => {
+      clearTimeout(timer); cancelAnimationFrame(frame);
+      button.style.setProperty("--as-hold-progress", "0");
+      button.classList.remove("as-holding");
+    };
+    const tick = () => {
+      const p = clamp((performance.now() - started) / ms, 0, 1);
+      button.style.setProperty("--as-hold-progress", String(p));
+      if (p < 1) frame = requestAnimationFrame(tick);
+    };
+    const begin = e => {
+      if (e.type === "keydown" && e.repeat) return;
+      cancel(); started = performance.now(); button.classList.add("as-holding");
+      frame = requestAnimationFrame(tick);
+      timer = setTimeout(() => {
+        cancel(); allowClick = true; suppressNative = true;
+        button.click();
+        allowClick = false;
+        setTimeout(() => { suppressNative = false; }, 900);
+      }, ms);
+    };
+    const end = () => cancel();
+    const guard = e => {
+      if (allowClick) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (suppressNative) suppressNative = false;
+    };
+    button.addEventListener("pointerdown", begin);
+    ["pointerup","pointerleave","pointercancel","blur"].forEach(name => button.addEventListener(name, end));
+    button.addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") begin(e); });
+    button.addEventListener("keyup", end);
+    button.addEventListener("click", guard, true);
+    button.classList.add("as-hold-confirm");
+    button.setAttribute("aria-describedby", button.getAttribute("aria-describedby") || "");
+    button.title = button.title || "Press and hold to confirm";
+  }
+
   function init(root = document) {
     initSearch(root);
     initTabs(root);
     initToggles(root);
     initOriginMenus(root);
+    initSkeleton(root);
+    root.querySelectorAll('button[data-delete-profile],button[data-remove-staff],[data-as-hold-confirm]').forEach(button => protectHold(button));
     root.querySelectorAll("[data-as-magnetic],button.primary,button.vip-select").forEach(magnetic);
     root.querySelectorAll("[data-as-tilt]").forEach(tilt);
     root.querySelectorAll(".panel:not([data-no-tilt])").forEach(card => {
@@ -248,9 +302,9 @@
 
   let scheduled = false;
   const observer = new MutationObserver(records => {
-    if (scheduled || !records.some(record => record.addedNodes.length)) return;
+    if (scheduled || !records.some(record => record.addedNodes.length || (record.type === "attributes" && record.attributeName === "aria-busy"))) return;
     scheduled = true;
     requestAnimationFrame(() => { scheduled = false; init(document); });
   });
-  if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
+  if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-busy"] });
 })();
