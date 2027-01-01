@@ -51,7 +51,11 @@ async function handle(request, env) {
       const rows = await db.prepare("SELECT id,key_prefix,name,created_at,last_used_at FROM email_api_keys WHERE revoked_at IS NULL ORDER BY created_at DESC").all();
       return reply({ keys: rows.results || [] });
     }
-    if (path === "/api/email/logs" && request.method === "GET") {\n      const rows = await db.prepare("SELECT id,recipient,subject,status,provider_message_id,error_code,created_at FROM email_send_logs ORDER BY created_at DESC LIMIT 100").all();\n      return reply({ logs: rows.results || [] });\n    }\n    if (path === "/api/email/keys" && request.method === "POST") {
+    if (path === "/api/email/logs" && request.method === "GET") {
+      const rows = await db.prepare("SELECT id,recipient,subject,status,provider_message_id,error_code,created_at FROM email_send_logs ORDER BY created_at DESC LIMIT 100").all();
+      return reply({ logs: rows.results || [] });
+    }
+    if (path === "/api/email/keys" && request.method === "POST") {
       const body = await readJson(request);
       const name = String(body?.name || "").trim();
       if (!name || name.length > 80) return reply({ error: "KEY_NAME_REQUIRED" }, 400);
