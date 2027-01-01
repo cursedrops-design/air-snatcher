@@ -86,8 +86,9 @@ async function handle(request, env) {
   if (Number(usage?.request_count || 0) > 50) return reply({ error: "DAILY_API_KEY_LIMIT_REACHED" }, 429);
   const settings = await db.prepare("SELECT company_name,website_url,sender_name,sender_email,reply_to_email FROM email_brand_settings WHERE id=1").first();
   if (!settings?.sender_email || !env.CLOUDFLARE_ACCOUNT_ID || !env.CLOUDFLARE_EMAIL_API_TOKEN) return reply({ error: "EMAIL_PROVIDER_NOT_CONFIGURED" }, 503);
+  const recipient = body.to.trim().toLowerCase();
   const payload = {
-    to: body.to.trim().toLowerCase(),
+    to: [recipient],
     from: settings.sender_email,
     subject: body.subject.trim(),
     ...(body.text ? { text: String(body.text) } : {}),
@@ -103,18 +104,18 @@ async function handle(request, env) {
       body: JSON.stringify(payload)
     });
   } catch {
-    await db.prepare("INSERT INTO email_send_logs (id,api_key_id,recipient,subject,status,error_code) VALUES (?,?,?,?,?,?)").bind(id,keyRow.id,payload.to,payload.subject,"FAILED","PROVIDER_NETWORK_ERROR").run();
+    await db.prepare("INSERT INTO email_send_logs (id,api_key_id,recipient,subject,status,error_code) VALUES (?,?,?,?,?,?)").bind(id,keyRow.id,recipient,payload.subject,"FAILED","PROVIDER_NETWORK_ERROR").run();
     return reply({ error: "EMAIL_PROVIDER_UNAVAILABLE" }, 502);
   }
   const result = await provider.json().catch(() => ({}));
   const ok = provider.ok && result.success === true;
   const providerId = result?.result?.message_id || null;
-  const delivered = (result?.result?.delivered || []).includes(payload.to);
-  const queued = (result?.result?.queued || []).includes(payload.to);
-  const bounced = (result?.result?.permanent_bounces || []).includes(payload.to);
+  const delivered = (result?.result?.delivered || []).includes(recipient);
+  const queued = (result?.result?.queued || []).includes(recipient);
+  const bounced = (result?.result?.permanent_bounces || []).includes(recipient);
   const status = !ok ? "REJECTED" : delivered ? "DELIVERED" : bounced ? "BOUNCED" : queued ? "QUEUED" : "QUEUED";
   await db.prepare("INSERT INTO email_send_logs (id,api_key_id,recipient,subject,status,provider_message_id,error_code) VALUES (?,?,?,?,?,?,?)")
-    .bind(id,keyRow.id,payload.to,payload.subject,status,providerId,ok ? null : String(result?.errors?.[0]?.code || provider.status)).run();
+    .bind(id,keyRow.id,recipient,payload.subject,status,providerId,ok ? null : String(result?.errors?.[0]?.code || provider.status)).run();
   await db.prepare("UPDATE email_api_keys SET last_used_at=CURRENT_TIMESTAMP WHERE id=?").bind(keyRow.id).run();
   if (!ok) return reply({ error: "CLOUDFLARE_EMAIL_REJECTED", provider_status: provider.status, provider_errors: result.errors || [] }, provider.status === 429 ? 429 : 502);
   return reply({ ok: true, message_id: providerId, status, brand: { company_name: settings.company_name, website_url: settings.website_url } }, 202);
