@@ -20,6 +20,7 @@ async function ownerFromSession(request, env) {
   const user = await db.prepare("SELECT id,email,role,status FROM users WHERE id=?").bind(identity.id).first();
   if (!user || user.status !== "ACTIVE") return null;
   await db.prepare("CREATE TABLE IF NOT EXISTS primary_admins (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,email TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS staff_role_assignments (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL,permissions_json TEXT NOT NULL DEFAULT '[]',status TEXT NOT NULL DEFAULT 'ACTIVE',created_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   const ownerEmails = [env.SUPER_ADMIN_EMAIL, env.OWNER_EMAIL, "cursedrops@gmail.com"].map(v => String(v || "").trim().toLowerCase()).filter(Boolean);
   if (identity.email && ownerEmails.includes(identity.email)) {
     await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id, identity.email).run();
