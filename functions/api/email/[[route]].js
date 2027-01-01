@@ -1,6 +1,5 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
-const cors = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS", "access-control-allow-headers": "authorization,content-type" };
-const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...cors } });
+const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 const nowIso = () => new Date().toISOString();
 const hex = (bytes) => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
 async function sha256(value) { return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))); }
@@ -22,7 +21,7 @@ async function ownerFromSession(request, env) {
 }
 async function readJson(request) { try { return await request.json(); } catch { return null; } }
 async function handle(request, env) {
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   const db = env.AIR_SNATCHER_DB;
   if (!db) return reply({ error: "EMAIL_DATABASE_NOT_CONFIGURED" }, 503);
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
@@ -79,11 +78,12 @@ async function handle(request, env) {
   const keyHash = await sha256(apiKey);
   const keyRow = await db.prepare("SELECT id,name FROM email_api_keys WHERE key_hash=? AND revoked_at IS NULL").bind(keyHash).first();
   if (!keyRow) return reply({ error: "INVALID_API_KEY" }, 401);
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) return reply({ error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
   const body = await readJson(request);
-  if (!body || !validEmail(body.to) || typeof body.subject !== "string" || !body.subject.trim() || body.subject.length > 180 || (!body.text && !body.html) || (body.text && String(body.text).length > 100000) || (body.html && String(body.html).length > 200000)) return reply({ error: "INVALID_EMAIL_PAYLOAD", required: ["to", "subject", "text or html"] }, 400);
-  // Conservative per-key abuse guard. Cloudflare still enforces account-level plan limits.
-  const count = await db.prepare("SELECT COUNT(*) AS n FROM email_send_logs WHERE api_key_id=? AND created_at >= datetime('now','start of day')").bind(keyRow.id).first();
-  if (Number(count?.n || 0) >= 50) return reply({ error: "DAILY_API_KEY_LIMIT_REACHED" }, 429);
+  if (!body || !validEmail(body.to) || typeof body.subject !== "string" || !body.subject.trim() || body.subject.length > 180 || (!body.text && !body.html) || (body.text && (typeof body.text !== "string" || body.text.length > 100000)) || (body.html && (typeof body.html !== "string" || body.html.length > 200000))) return reply({ error: "INVALID_EMAIL_PAYLOAD", required: ["to", "subject", "text or html"] }, 400);
+  // Atomic daily counter: concurrent requests cannot race past the per-key limit.
+  const usage = await db.prepare("INSERT INTO email_api_daily_usage (api_key_id, usage_date, request_count) VALUES (?, date('now'), 1) ON CONFLICT(api_key_id, usage_date) DO UPDATE SET request_count = request_count + 1 RETURNING request_count").bind(keyRow.id).first();
+  if (Number(usage?.request_count || 0) > 50) return reply({ error: "DAILY_API_KEY_LIMIT_REACHED" }, 429);
   const settings = await db.prepare("SELECT company_name,website_url,sender_name,sender_email,reply_to_email FROM email_brand_settings WHERE id=1").first();
   if (!settings?.sender_email || !env.CLOUDFLARE_ACCOUNT_ID || !env.CLOUDFLARE_EMAIL_API_TOKEN) return reply({ error: "EMAIL_PROVIDER_NOT_CONFIGURED" }, 503);
   const payload = {
@@ -110,7 +110,9 @@ async function handle(request, env) {
   const ok = provider.ok && result.success === true;
   const providerId = result?.result?.message_id || null;
   const delivered = (result?.result?.delivered || []).includes(payload.to);
-  const status = !ok ? "REJECTED" : delivered ? "DELIVERED" : (result?.result?.queued || []).includes(payload.to) ? "QUEUED" : (result?.result?.permanent_bounces || []).includes(payload.to) ? "BOUNCED" : "QUEUED";
+  const queued = (result?.result?.queued || []).includes(payload.to);
+  const bounced = (result?.result?.permanent_bounces || []).includes(payload.to);
+  const status = !ok ? "REJECTED" : delivered ? "DELIVERED" : bounced ? "BOUNCED" : queued ? "QUEUED" : "QUEUED";
   await db.prepare("INSERT INTO email_send_logs (id,api_key_id,recipient,subject,status,provider_message_id,error_code) VALUES (?,?,?,?,?,?,?)")
     .bind(id,keyRow.id,payload.to,payload.subject,status,providerId,ok ? null : String(result?.errors?.[0]?.code || provider.status)).run();
   await db.prepare("UPDATE email_api_keys SET last_used_at=CURRENT_TIMESTAMP WHERE id=?").bind(keyRow.id).run();
