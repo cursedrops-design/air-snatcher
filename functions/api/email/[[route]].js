@@ -98,45 +98,7 @@ async function handle(request, env) {
   await db.prepare("INSERT INTO email_send_logs (id,api_key_id,recipient,subject,status,error_code) VALUES (?,?,?,?,?,?)")
     .bind(crypto.randomUUID(), keyRow.id, body.to.trim().toLowerCase(), body.subject.trim(), "REJECTED", "CUSTOM_SENDING_DOMAIN_REQUIRED").run();
   return reply({ error: "CUSTOM_SENDING_DOMAIN_REQUIRED", message: "Email delivery is paused until a verified sending domain is configured. Developer Mode and API key management remain available." }, 503);
-    const settings = await db.prepare("SELECT company_name,website_url,sender_name,sender_email,reply_to_email FROM email_brand_settings WHERE id=1").first();
-  if (!settings?.sender_email || !env.CLOUDFLARE_ACCOUNT_ID || !env.CLOUDFLARE_EMAIL_API_TOKEN) return reply({ error: "EMAIL_PROVIDER_NOT_CONFIGURED" }, 503);
-  // Atomic daily counter: concurrent requests cannot race past the per-key limit.
-  const usage = await db.prepare("INSERT INTO email_api_daily_usage (api_key_id, usage_date, request_count) VALUES (?, date('now'), 1) ON CONFLICT(api_key_id, usage_date) DO UPDATE SET request_count = request_count + 1 RETURNING request_count").bind(keyRow.id).first();
-  if (Number(usage?.request_count || 0) > 50) return reply({ error: "DAILY_API_KEY_LIMIT_REACHED" }, 429);
-  const recipient = body.to.trim().toLowerCase();
-  const payload = {
-    to: [recipient],
-    from: { address: settings.sender_email, name: settings.sender_name || settings.company_name || "Air Snatcher" },
-    subject: body.subject.trim(),
-    ...(body.text ? { text: String(body.text) } : {}),
-    ...(body.html ? { html: String(body.html) } : {}),
-    ...(settings.reply_to_email ? { reply_to: settings.reply_to_email } : {})
-  };
-  const id = crypto.randomUUID();
-  let provider;
-  try {
-    provider = await fetch("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID) + "/email/sending/send", {
-      method: "POST",
-      headers: { authorization: "Bearer " + env.CLOUDFLARE_EMAIL_API_TOKEN, "content-type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-  } catch {
-    await db.prepare("INSERT INTO email_send_logs (id,api_key_id,recipient,subject,status,error_code) VALUES (?,?,?,?,?,?)").bind(id,keyRow.id,recipient,payload.subject,"FAILED","PROVIDER_NETWORK_ERROR").run();
-    return reply({ error: "EMAIL_PROVIDER_UNAVAILABLE" }, 502);
-  }
-  const result = await provider.json().catch(() => ({}));
-  const ok = provider.ok && result.success === true;
-  const providerId = result?.result?.message_id || null;
-  const delivered = (result?.result?.delivered || []).includes(recipient);
-  const queued = (result?.result?.queued || []).includes(recipient);
-  const bounced = (result?.result?.permanent_bounces || []).includes(recipient);
-  const suppressed = (result?.result?.suppressed_recipients || []).includes(recipient);
-  const status = !ok ? "REJECTED" : delivered ? "DELIVERED" : bounced ? "BOUNCED" : suppressed ? "SUPPRESSED" : queued ? "QUEUED" : "QUEUED";
-  await db.prepare("INSERT INTO email_send_logs (id,api_key_id,recipient,subject,status,provider_message_id,error_code) VALUES (?,?,?,?,?,?,?)")
-    .bind(id,keyRow.id,recipient,payload.subject,status,providerId,ok ? null : String(result?.errors?.[0]?.code || provider.status)).run();
-  await db.prepare("UPDATE email_api_keys SET last_used_at=CURRENT_TIMESTAMP WHERE id=?").bind(keyRow.id).run();
-  if (!ok) return reply({ error: "CLOUDFLARE_EMAIL_REJECTED", provider_status: provider.status, provider_errors: result.errors || [] }, provider.status === 429 ? 429 : 502);
-  return reply({ ok: true, message_id: providerId, status, brand: { company_name: settings.company_name, website_url: settings.website_url } }, 202);
+  
 }
 export async function onRequest(context) {
   try { return await handle(context.request, context.env); }
