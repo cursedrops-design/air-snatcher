@@ -15,8 +15,8 @@ if (!config.includes('"Cache-Control": "no-store, no-cache, must-revalidate"') |
     !config.includes('"Pragma": "no-cache"')) {
   throw new Error("Firebase config error responses must be explicitly non-cacheable.");
 }
-if (!config.includes('headers: { "Cache-Control": "no-store" }')) {
-  throw new Error("Successful Firebase config responses must be non-cacheable.");
+if (!config.includes('headers: { "Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache" }')) {
+  throw new Error("Successful Firebase config responses must be strictly non-cacheable.");
 }
 if (!login.includes('/api/config?source=login&ts="+Date.now()') ||
     !login.includes('cache:"no-store"') ||
