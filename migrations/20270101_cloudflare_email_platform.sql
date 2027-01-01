@@ -36,3 +36,15 @@ CREATE TABLE IF NOT EXISTS email_send_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_email_send_logs_created ON email_send_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_email_send_logs_key_created ON email_send_logs(api_key_id, created_at);
+
+-- Atomic per-key daily quota counter. Prevents concurrent requests from
+-- exceeding the configured limit through a COUNT-then-INSERT race.
+CREATE TABLE IF NOT EXISTS email_api_daily_usage (
+  api_key_id TEXT NOT NULL,
+  usage_date TEXT NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0 CHECK (request_count >= 0),
+  PRIMARY KEY (api_key_id, usage_date),
+  FOREIGN KEY (api_key_id) REFERENCES email_api_keys(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_email_api_daily_usage_date
+ON email_api_daily_usage(usage_date);
