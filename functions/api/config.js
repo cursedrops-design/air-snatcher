@@ -12,7 +12,7 @@ export async function onRequestGet({ env }) {
   if (missing.length) {
     return Response.json(
       { error: "Firebase sign-in is not configured yet. Add the Firebase public configuration variables in Cloudflare Pages Settings > Variables and Secrets." },
-      { status: 503 }
+      { status: 503, headers: { "Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache" } }
     );
   }
   return Response.json({ firebase }, {
