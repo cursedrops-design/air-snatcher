@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#064e3b"><title>Enterprise & Marketplace Network | Air Snatcher</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 10% 0%,#d1fae5,transparent 38%),linear-gradient(135deg,#f0fdf4,#ecfdf5 55%,#f8fafc);color:#17382d;font-family:Inter,system-ui,sans-serif}
+.shell{max-width:1500px;margin:auto;padding:26px 18px}.hero{padding:25px;border-radius:22px;background:linear-gradient(115deg,#063b2e,#075c43 58%,#123d31);color:#fff;border:1px solid #c7a65c;box-shadow:0 16px 38px #063b2e20}.panel{background:#fff;border:1px solid #d7c18d;border-radius:18px;padding:21px;box-shadow:0 10px 28px #123d3110}
+label{display:block;font-size:12px;font-weight:800;color:#71695f}input,select,textarea{display:block;width:100%;margin-top:7px;border:1px solid #d8d0bc;border-radius:11px;padding:11px 12px;background:#fffdf8;color:#1f2937;min-width:0}textarea{min-height:88px;resize:vertical}button,.link{border-radius:10px;padding:10px 14px;font-weight:800}.primary{background:linear-gradient(110deg,#075b40,#087b55 58%,#b28a42);color:#fff}.secondary{border:1px solid #cfc4a8;background:#fff;color:#315442}.notice{font-size:13px;color:#746d62}.stat{border:1px solid #e5dfd0;border-radius:13px;padding:13px;background:linear-gradient(145deg,#fffefa,#f7f7f1)}.stat b{display:block;font-size:26px;color:#0f513b}.stat span{font-size:11px;color:#786f60;font-weight:800}.item{border:1px solid #e7e1d4;border-radius:13px;padding:14px;background:#fffefa}.tag{display:inline-block;padding:4px 8px;border-radius:30px;background:#ecfdf5;color:#166534;font-size:10px;font-weight:900;letter-spacing:.04em}.grid-table{display:grid;grid-template-columns:repeat(7,minmax(120px,1fr));gap:8px;min-width:920px}.scroll{overflow-x:auto}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{max-width:100%}@media(max-width:640px){.shell{padding:14px 10px}.panel{padding:15px}.hero{padding:19px}}
+</style>
+</head>
+<body>
+<main class="shell space-y-5">
+<header class="hero">
+ <div class="text-xs tracking-widest font-black text-amber-200">AIR SNATCHER · PRIMARY OWNER</div>
+ <h1 class="text-3xl font-black mt-2">Enterprise & Marketplace Network</h1>
+ <p class="text-sm text-emerald-100 mt-2 max-w-3xl">Control approved marketplace connectors, review partner applications and configure API/product/campaign entitlements for each existing VIP plan.</p>
+ <div class="row mt-5"><a class="secondary" href="/primary-admin.html">← Owner Control Centre</a><span id="identity" class="text-xs text-emerald-100">Checking owner session…</span></div>
+</header>
+<div id="blocked" class="panel hidden"><h2 class="font-black text-xl">Owner access required</h2><p id="blockedText" class="notice mt-2">Sign in through the Primary Owner workspace, then open this page again.</p><a class="inline-block mt-4 secondary" href="/primary-admin.html">Open Owner Control Centre</a></div>
+<div id="workspace" class="hidden space-y-5">
+ <section class="grid grid-cols-2 md:grid-cols-4 gap-3">
+  <div class="stat"><span>REGISTERED CONNECTORS</span><b id="statConnectors">—</b></div>
+  <div class="stat"><span>ACTIVE CONNECTORS</span><b id="statActive">—</b></div>
+  <div class="stat"><span>PENDING PARTNERS</span><b id="statPending">—</b></div>
+  <div class="stat"><span>MEMBERSHIP PLANS</span><b id="statPlans">—</b></div>
+ </section>
+ <section class="panel">
+  <div class="text-xs uppercase tracking-widest text-amber-700 font-black">Network directory</div>
+  <h2 class="text-xl font-black mt-1">Register a marketplace connector</h2>
+  <p class="notice mt-1 mb-4">New connectors always start as PROPOSED. Activating one requires documented verification. Never enter API secrets or OAuth tokens here.</p>
+  <form id="connectorForm" class="grid md:grid-cols-2 gap-3">
+   <label>Marketplace / platform name<input name="name" required maxlength="100" placeholder="Marketplace name"></label>
+   <label>Unique connector slug<input name="slug" required maxlength="60" pattern="[a-z0-9][a-z0-9-]{1,59}" placeholder="marketplace-name"></label>
+   <label>Official website URL<input name="website_url" type="url" placeholder="https://example.com"></label>
+   <label>Integration method<select name="integration_type" required><option value="OFFICIAL_API">Official API</option><option value="PARTNER_API">Partner API</option><option value="OAUTH">OAuth integration</option><option value="MANUAL">Manual / assisted workflow</option></select></label>
+   <label>Cost model<select name="cost_model"><option value="UNKNOWN">Not verified yet</option><option value="FREE">Free / no fee confirmed</option><option value="PAID">Paid / commercial terms apply</option></select></label>
+   <label class="md:col-span-2">Description<textarea name="description" maxlength="2000" placeholder="What this connector is intended to support. Do not claim integration is live."></textarea></label>
+   <div class="md:col-span-2"><button class="primary" type="submit">Register proposed connector</button><p id="connectorNotice" class="notice mt-2" aria-live="polite"></p></div>
+  </form>
+ </section>
+ <section class="panel">
+  <div class="row justify-between"><div><div class="text-xs uppercase tracking-widest text-amber-700 font-black">Connector governance</div><h2 class="text-xl font-black mt-1">Marketplace directory</h2></div><button id="refresh" class="secondary" type="button">Refresh</button></div>
+  <p class="notice mt-2">Only connectors marked ACTIVE after verification should be presented to brands as available integrations.</p>
+  <div id="connectorList" class="space-y-3 mt-4 notice">Loading connectors…</div>
+ </section>
+ <section class="panel">
+  <div class="text-xs uppercase tracking-widest text-amber-700 font-black">Partner onboarding</div>
+  <h2 class="text-xl font-black mt-1">Brand, agency & marketplace applications</h2>
+  <p class="notice mt-1">Applications are private and visible only to the Primary Owner. Public partner application submission will be connected in a subsequent implementation phase.</p>
+  <div id="applicationList" class="space-y-3 mt-4 notice">Loading applications…</div>
+ </section>
+ <section class="panel">
+  <div class="text-xs uppercase tracking-widest text-amber-700 font-black">VIP monetisation controls</div>
+  <h2 class="text-xl font-black mt-1">Network entitlements by membership</h2>
+  <p class="notice mt-1 mb-4">These are Air Snatcher subscription limits, not third-party API allowances. All values default to zero (disabled) until configured. Existing plan prices and other plan limits are not changed.</p>
+  <div id="planList" class="space-y-4">Loading membership entitlements…</div>
+  <p id="planNotice" class="notice mt-3" aria-live="polite"></p>
+ </section>
+ <p id="globalNotice" class="notice" role="status"></p>
+</div>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+const $=id=>document.getElementById(id);let auth;
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(opts={}){if(!auth?.currentUser)throw Error("Owner session expired. Return to the Owner Control Centre and sign in.");const token=await auth.currentUser.getIdToken();const headers=new Headers(opts.headers||{});headers.set("Authorization","Bearer "+token);headers.set("Accept","application/json");if(opts.body)headers.set("Content-Type","application/json");const r=await fetch("/api/primary-admin/network",{method:opts.method||"GET",headers,body:opts.body?JSON.stringify(opts.body):undefined,cache:"no-store",credentials:"same-origin"});const d=await r.json().catch(()=>({error:"Invalid API response"}));if(!r.ok)throw Error(d.error||"Request failed ("+r.status+")");return d}
+const statusOptions=["PROPOSED","AWAITING_APPROVAL","SANDBOX","ACTIVE","PAUSED","RETIRED"];
+function renderConnectors(rows){$("connectorList").innerHTML=rows.length?rows.map(c=>'<article class="item space-y-3" data-connector="'+esc(c.id)+'"><div class="row justify-between"><div><div class="font-black">'+esc(c.name)+'</div><div class="text-xs text-stone-500">'+esc(c.slug)+' · '+esc(c.integration_type)+' · Cost: '+esc(c.cost_model)+'</div></div><span class="tag">'+esc(c.status)+'</span></div><p class="text-sm text-stone-600">'+esc(c.description||"No description supplied.")+'</p><div class="grid md:grid-cols-3 gap-2"><label>Status<select data-status>'+statusOptions.map(s=>'<option value="'+s+'" '+(c.status===s?'selected':'')+'>'+s+'</option>').join("")+'</select></label><label>Terms / API policy URL<input data-terms type="url" value="'+esc(c.terms_url||"")+'" placeholder="https://…"></label><label>Verification evidence note<textarea data-note maxlength="2000" placeholder="Required before activating">'+esc(c.verification_note||"")+'</textarea></label></div><div class="row"><button type="button" class="primary" data-save-connector>Save connector status</button>'+(c.website_url?'<a class="secondary" target="_blank" rel="noopener noreferrer" href="'+esc(c.website_url)+'">Open website ↗</a>':"")+'</div></article>').join(""):'<div class="item">No marketplace connectors registered yet.</div>'}
+function renderApplications(rows){$("applicationList").innerHTML=rows.length?rows.map(a=>'<article class="item space-y-2" data-application="'+esc(a.id)+'"><div class="row justify-between"><b>'+esc(a.organisation_name)+'</b><span class="tag">'+esc(a.status)+'</span></div><div class="text-xs text-stone-500">'+esc(a.applicant_type)+' · '+esc(a.contact_email)+' · '+esc(a.created_at)+'</div><p class="text-sm">'+esc(a.integration_details||"No integration details supplied.")+'</p><label>Owner review note<textarea data-owner-note maxlength="2000">'+esc(a.owner_note||"")+'</textarea></label><div class="row"><button class="secondary" type="button" data-review="NEEDS_INFO">Request information</button><button class="primary" type="button" data-review="APPROVED">Approve</button><button class="secondary" type="button" data-review="REJECTED">Reject</button></div></article>').join(""):'<div class="item">No partner applications have been submitted yet.</div>'}
+const entitlementFields=[["api_requests_per_minute","API requests / minute"],["api_requests_daily","API requests / day"],["api_clients","Active API clients"],["marketplace_connections","Marketplace connections"],["product_slots","Product slots"],["campaign_slots","Campaign slots"]];
+function renderPlans(rows){$("planList").innerHTML=rows.map(p=>'<form class="item space-y-3" data-plan="'+esc(p.plan_key)+'"><div class="row justify-between"><div class="font-black">'+esc(p.display_name)+' <span class="text-xs text-stone-500">('+esc(p.plan_key)+')</span></div><span class="tag">'+(Number(p.active)===1?"ACTIVE":"INACTIVE")+'</span></div><div class="grid grid-cols-2 md:grid-cols-3 gap-3">'+entitlementFields.map(([key,label])=>'<label>'+label+'<input type="number" min="0" max="1000000000" step="1" name="'+key+'" required value="'+Number(p[key]||0)+'"></label>').join("")+'</div><div class="row"><button class="primary" type="submit">Save '+esc(p.display_name)+' limits</button><span class="text-xs text-stone-500" data-saved></span></div></form>').join("")||'<div class="item">No membership plans were returned.</div>'}
+async function load(){const d=await api();$("statConnectors").textContent=d.stats.connectors;$("statActive").textContent=d.stats.active_connectors;$("statPending").textContent=d.stats.pending_applications;$("statPlans").textContent=d.stats.plans;renderConnectors(d.connectors||[]);renderApplications(d.applications||[]);renderPlans(d.plans||[])}
+$("connectorForm").addEventListener("submit",async e=>{e.preventDefault();const b=e.currentTarget.querySelector("button[type=submit]");b.disabled=true;$("connectorNotice").textContent="Registering…";try{const values=Object.fromEntries(new FormData(e.currentTarget));const d=await api({method:"POST",body:{action:"CREATE_CONNECTOR",...values}});$("connectorNotice").textContent="Connector registered as PROPOSED. It is not yet available to brands.";e.currentTarget.reset();await load()}catch(x){$("connectorNotice").textContent=x.message}finally{b.disabled=false}});
+$("connectorList").addEventListener("click",async e=>{const b=e.target.closest("[data-save-connector]");if(!b)return;const card=b.closest("[data-connector]");b.disabled=true;try{await api({method:"PATCH",body:{action:"UPDATE_CONNECTOR",id:card.dataset.connector,status:card.querySelector("[data-status]").value,terms_url:card.querySelector("[data-terms]").value,verification_note:card.querySelector("[data-note]").value}});$("globalNotice").textContent="Connector updated and verified from the database.";await load()}catch(x){$("globalNotice").textContent=x.message}finally{b.disabled=false}});
+$("applicationList").addEventListener("click",async e=>{const b=e.target.closest("[data-review]");if(!b)return;const card=b.closest("[data-application]");b.disabled=true;try{await api({method:"PATCH",body:{action:"REVIEW_APPLICATION",id:card.dataset.application,status:b.dataset.review,owner_note:card.querySelector("[data-owner-note]").value}});$("globalNotice").textContent="Partner application review saved.";await load()}catch(x){$("globalNotice").textContent=x.message}finally{b.disabled=false}});
+$("planList").addEventListener("submit",async e=>{const form=e.target.closest("[data-plan]");if(!form)return;e.preventDefault();const b=form.querySelector("button[type=submit]");b.disabled=true;form.querySelector("[data-saved]").textContent="Saving…";try{const data=Object.fromEntries(new FormData(form));for(const k of Object.keys(data))data[k]=Number(data[k]);await api({method:"PATCH",body:{action:"UPDATE_PLAN_ENTITLEMENT",plan_key:form.dataset.plan,...data}});form.querySelector("[data-saved]").textContent="Saved";$("planNotice").textContent="VIP network limits saved. These settings are configuration only until corresponding brand/API operations are implemented.";await load()}catch(x){form.querySelector("[data-saved]").textContent=x.message}finally{b.disabled=false}});
+$("refresh").addEventListener("click",()=>load().catch(e=>$("globalNotice").textContent=e.message));
+try{const c=await fetch("/api/config",{cache:"no-store"}).then(r=>r.json());if(!c.firebase?.apiKey)throw Error("Firebase configuration unavailable.");auth=getAuth(initializeApp(c.firebase));onAuthStateChanged(auth,async user=>{if(!user){$("blocked").classList.remove("hidden");$("blockedText").textContent="Sign in through the Primary Owner workspace, then return here.";return}try{const token=await user.getIdToken();const r=await fetch("/api/me",{headers:{Authorization:"Bearer "+token},cache:"no-store"});const d=await r.json();if(!r.ok||d.user?.is_owner!==true)throw Error("This page is restricted to the Primary Owner.");$("identity").textContent="Signed in as "+(d.user.email||user.email||"Owner");$("workspace").classList.remove("hidden");$("blocked").classList.add("hidden");await load()}catch(e){$("blocked").classList.remove("hidden");$("blockedText").textContent=e.message}})}catch(e){$("blocked").classList.remove("hidden");$("blockedText").textContent=e.message}
+</script>
+</body></html>
