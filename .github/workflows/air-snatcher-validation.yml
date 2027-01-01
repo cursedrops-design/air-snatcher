@@ -19,6 +19,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Lock Firebase login configuration against regressions
+        run: node scripts/check-firebase-login-lock.mjs
       - name: Check Pages API syntax
         run: node --check "functions/api/[[route]].js"
       - name: Test Primary Admin per-user plan controls
