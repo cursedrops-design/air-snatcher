@@ -95,7 +95,10 @@ async function handle(request, env) {
   if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) return reply({ error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
   const body = await readJson(request);
   if (!body || !validEmail(body.to) || typeof body.subject !== "string" || !body.subject.trim() || body.subject.length > 180 || (!body.text && !body.html) || (body.text && (typeof body.text !== "string" || body.text.length > 100000)) || (body.html && (typeof body.html !== "string" || body.html.length > 200000))) return reply({ error: "INVALID_EMAIL_PAYLOAD", required: ["to", "subject", "text or html"] }, 400);
-  const settings = await db.prepare("SELECT company_name,website_url,sender_name,sender_email,reply_to_email FROM email_brand_settings WHERE id=1").first();
+  await db.prepare("INSERT INTO email_send_logs (id,api_key_id,recipient,subject,status,error_code) VALUES (?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(), keyRow.id, body.to.trim().toLowerCase(), body.subject.trim(), "REJECTED", "CUSTOM_SENDING_DOMAIN_REQUIRED").run();
+  return reply({ error: "CUSTOM_SENDING_DOMAIN_REQUIRED", message: "Email delivery is paused until a verified sending domain is configured. Developer Mode and API key management remain available." }, 503);
+    const settings = await db.prepare("SELECT company_name,website_url,sender_name,sender_email,reply_to_email FROM email_brand_settings WHERE id=1").first();
   if (!settings?.sender_email || !env.CLOUDFLARE_ACCOUNT_ID || !env.CLOUDFLARE_EMAIL_API_TOKEN) return reply({ error: "EMAIL_PROVIDER_NOT_CONFIGURED" }, 503);
   // Atomic daily counter: concurrent requests cannot race past the per-key limit.
   const usage = await db.prepare("INSERT INTO email_api_daily_usage (api_key_id, usage_date, request_count) VALUES (?, date('now'), 1) ON CONFLICT(api_key_id, usage_date) DO UPDATE SET request_count = request_count + 1 RETURNING request_count").bind(keyRow.id).first();
