@@ -12,7 +12,7 @@ Cloudflare Workers Free can send only to destination addresses verified in the C
 2. In Cloudflare Email Service, onboard the sending domain and complete its SPF/DKIM/DMARC DNS setup.
 3. Add these Pages project secrets/variables for both production and preview as appropriate:
    - `CLOUDFLARE_ACCOUNT_ID`
-   - `CLOUDFLARE_EMAIL_API_TOKEN` (token permission: Email Sending Edit)
+   - `CLOUDFLARE_EMAIL_API_TOKEN` (token permission: Email Sending Write)
 4. The existing Pages Functions D1 binding must be named `AIR_SNATCHER_DB`.
 5. Configure sender settings through the owner-only API after deploying.
 
