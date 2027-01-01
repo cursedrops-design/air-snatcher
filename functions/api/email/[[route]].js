@@ -103,7 +103,7 @@ async function handle(request, env) {
   const recipient = body.to.trim().toLowerCase();
   const payload = {
     to: [recipient],
-    from: settings.sender_email,
+    from: { address: settings.sender_email, name: settings.sender_name || settings.company_name || "Air Snatcher" },
     subject: body.subject.trim(),
     ...(body.text ? { text: String(body.text) } : {}),
     ...(body.html ? { html: String(body.html) } : {}),
@@ -127,7 +127,8 @@ async function handle(request, env) {
   const delivered = (result?.result?.delivered || []).includes(recipient);
   const queued = (result?.result?.queued || []).includes(recipient);
   const bounced = (result?.result?.permanent_bounces || []).includes(recipient);
-  const status = !ok ? "REJECTED" : delivered ? "DELIVERED" : bounced ? "BOUNCED" : queued ? "QUEUED" : "QUEUED";
+  const suppressed = (result?.result?.suppressed_recipients || []).includes(recipient);
+  const status = !ok ? "REJECTED" : delivered ? "DELIVERED" : bounced ? "BOUNCED" : suppressed ? "SUPPRESSED" : queued ? "QUEUED" : "QUEUED";
   await db.prepare("INSERT INTO email_send_logs (id,api_key_id,recipient,subject,status,provider_message_id,error_code) VALUES (?,?,?,?,?,?,?)")
     .bind(id,keyRow.id,recipient,payload.subject,status,providerId,ok ? null : String(result?.errors?.[0]?.code || provider.status)).run();
   await db.prepare("UPDATE email_api_keys SET last_used_at=CURRENT_TIMESTAMP WHERE id=?").bind(keyRow.id).run();
