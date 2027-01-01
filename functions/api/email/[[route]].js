@@ -33,6 +33,15 @@ async function ownerFromSession(request, env) {
     (String(staff?.role || "").trim().toUpperCase() === "PRIMARY_SUPER_ADMIN" && String(staff?.status || "").trim().toUpperCase() === "ACTIVE");
   return primaryOwner ? { id: user.id, email: identity.email || user.email } : null;
 }
+
+async function activeUserFromSession(request, env) {
+  let identity;
+  try { identity = await firebaseUser(request, env); } catch { return null; }
+  if (!identity?.id || !identity?.emailVerified) return null;
+  const user = await env.AIR_SNATCHER_DB.prepare("SELECT id,email,status FROM users WHERE id=?").bind(identity.id).first();
+  if (!user || String(user.status || "").toUpperCase() !== "ACTIVE") return null;
+  return { id: user.id, email: identity.email || user.email };
+}
 async function readJson(request) { try { return await request.json(); } catch { return null; } }
 async function handle(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
@@ -41,6 +50,32 @@ async function handle(request, env) {
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
   const tail = path.split("/").slice(3).join("/");
   if (path === "/api/email/health" && request.method === "GET") return reply({ ok: true, service: "air-snatcher-email-api", provider: "cloudflare-email-service" });
+
+  // Each signed-in user manages only their own Developer API keys.
+  if (path === "/api/email/user-keys" || path.startsWith("/api/email/user-keys/")) {
+    const user = await activeUserFromSession(request, env);
+    if (!user) return reply({ error: "USER_AUTH_REQUIRED" }, 401);
+    if (path === "/api/email/user-keys" && request.method === "GET") {
+      const rows = await db.prepare("SELECT id,key_prefix,name,created_at,last_used_at FROM email_api_keys WHERE created_by=? AND revoked_at IS NULL ORDER BY created_at DESC").bind(user.id).all();
+      return reply({ keys: rows.results || [] });
+    }
+    if (path === "/api/email/user-keys" && request.method === "POST") {
+      const body = await readJson(request);
+      const name = String(body?.name || "My Developer API").trim();
+      if (!name || name.length > 80) return reply({ error: "KEY_NAME_INVALID" }, 400);
+      const key = randomKey(), id = crypto.randomUUID(), prefix = key.slice(0, 15);
+      await db.prepare("INSERT INTO email_api_keys (id,key_prefix,key_hash,name,created_by) VALUES (?,?,?,?,?)")
+        .bind(id, prefix, await sha256(key), name, user.id).run();
+      return reply({ ok: true, id, name, key, warning: "Copy this key now. It cannot be shown again." }, 201);
+    }
+    const userKeyMatch = path.match(/^\/api\/email\/user-keys\/([a-f0-9-]{36})$/i);
+    if (userKeyMatch && request.method === "DELETE") {
+      const result = await db.prepare("UPDATE email_api_keys SET revoked_at=CURRENT_TIMESTAMP WHERE id=? AND created_by=? AND revoked_at IS NULL").bind(userKeyMatch[1], user.id).run();
+      if (!result.meta?.changes) return reply({ error: "API_KEY_NOT_FOUND" }, 404);
+      return reply({ ok: true });
+    }
+    return reply({ error: "METHOD_NOT_ALLOWED" }, 405);
+  }
 
   // Owner-only settings and API-key management use the existing verified Firebase session.
   if (path === "/api/email/settings" || path === "/api/email/keys" || path.startsWith("/api/email/keys/") || path === "/api/email/logs") {
@@ -61,11 +96,11 @@ async function handle(request, env) {
       return reply({ ok: true });
     }
     if (path === "/api/email/keys" && request.method === "GET") {
-      const rows = await db.prepare("SELECT id,key_prefix,name,created_at,last_used_at FROM email_api_keys WHERE revoked_at IS NULL ORDER BY created_at DESC").all();
+      const rows = await db.prepare("SELECT id,key_prefix,name,created_at,last_used_at FROM email_api_keys WHERE created_by=? AND revoked_at IS NULL ORDER BY created_at DESC").bind(owner.id).all();
       return reply({ keys: rows.results || [] });
     }
     if (path === "/api/email/logs" && request.method === "GET") {
-      const rows = await db.prepare("SELECT id,recipient,subject,status,provider_message_id,error_code,created_at FROM email_send_logs ORDER BY created_at DESC LIMIT 100").all();
+      const rows = await db.prepare("SELECT l.id,l.recipient,l.subject,l.status,l.provider_message_id,l.error_code,l.created_at FROM email_send_logs l JOIN email_api_keys k ON k.id=l.api_key_id WHERE k.created_by=? ORDER BY l.created_at DESC LIMIT 100").bind(owner.id).all();
       return reply({ logs: rows.results || [] });
     }
     if (path === "/api/email/keys" && request.method === "POST") {
@@ -79,7 +114,7 @@ async function handle(request, env) {
     }
     const match = path.match(/^\/api\/email\/keys\/([a-f0-9-]{36})$/i);
     if (match && request.method === "DELETE") {
-      await db.prepare("UPDATE email_api_keys SET revoked_at=CURRENT_TIMESTAMP WHERE id=? AND revoked_at IS NULL").bind(match[1]).run();
+      await db.prepare("UPDATE email_api_keys SET revoked_at=CURRENT_TIMESTAMP WHERE id=? AND created_by=? AND revoked_at IS NULL").bind(match[1]).run();
       return reply({ ok: true });
     }
     return reply({ error: "METHOD_NOT_ALLOWED" }, 405);
@@ -92,6 +127,7 @@ async function handle(request, env) {
   const keyHash = await sha256(apiKey);
   const keyRow = await db.prepare("SELECT id,name FROM email_api_keys WHERE key_hash=? AND revoked_at IS NULL").bind(keyHash).first();
   if (!keyRow) return reply({ error: "INVALID_API_KEY" }, 401);
+  await db.prepare("UPDATE email_api_keys SET last_used_at=CURRENT_TIMESTAMP WHERE id=?").bind(keyRow.id).run();
   if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) return reply({ error: "JSON_CONTENT_TYPE_REQUIRED" }, 415);
   const body = await readJson(request);
   if (!body || !validEmail(body.to) || typeof body.subject !== "string" || !body.subject.trim() || body.subject.length > 180 || (!body.text && !body.html) || (body.text && (typeof body.text !== "string" || body.text.length > 100000)) || (body.html && (typeof body.html !== "string" || body.html.length > 200000))) return reply({ error: "INVALID_EMAIL_PAYLOAD", required: ["to", "subject", "text or html"] }, 400);
