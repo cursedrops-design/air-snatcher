@@ -54,6 +54,36 @@ jobs:
           node --check 'functions/api/rewards/[[route]].js'
           node --check 'functions/api/creator-profile/[[route]].js'
           node --check 'functions/api/marketplace/[[route]].js'
+          node --check 'functions/api/email/[[route]].js'
+      - name: Validate Email Developer page module syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path('email-developer.html').read_text()
+          scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
+          if not scripts:
+              raise SystemExit('No module script found in email-developer.html')
+          Path('/tmp/email-developer.mjs').write_text('\\n'.join(scripts))
+          PY
+          node --check /tmp/email-developer.mjs
+      - name: Validate Cloudflare Email D1 migration
+        run: |
+          python3 - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          db = sqlite3.connect(':memory:')
+          db.execute('PRAGMA foreign_keys=ON')
+          db.executescript(Path('migrations/20270101_cloudflare_email_platform.sql').read_text())
+          tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          expected = {'email_brand_settings','email_api_keys','email_send_logs','email_api_daily_usage'}
+          missing = expected - tables
+          if missing:
+              raise SystemExit(f'Missing email migration tables: {sorted(missing)}')
+          db.execute("INSERT INTO email_api_keys(id,key_prefix,key_hash,name,created_by) VALUES('k1','prefix','hash','test','owner')")
+          db.execute("INSERT INTO email_api_daily_usage(api_key_id,usage_date,request_count) VALUES('k1','2027-01-01',1)")
+          print('Cloudflare Email D1 migration passed.')
+          PY
       - name: Check dashboard and marketplace module syntax
         run: |
           python3 - <<'PY'
