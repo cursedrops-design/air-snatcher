@@ -245,7 +245,7 @@ async function reserveFacilityUsage(db,userId,facilityKey){
  return {allowed:true,configured:true,limit:Number(current.limit_units),used:after};
 }
 function makeUsername(identity){const base=(identity.name||identity.email.split("@")[0]||"creator").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g,"").slice(0,12)||"creator";return base+"_"+crypto.randomUUID().replace(/-/g,"").slice(0,6);}
-async function firebaseUser(request,env){
+export async function firebaseUser(request,env){
  const auth=request.headers.get("Authorization")||"";
  if(!auth.startsWith("Bearer "))throw new Error("AUTH_REQUIRED");
  const token=auth.slice(7);
