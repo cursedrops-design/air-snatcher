@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS email_send_logs (
   api_key_id TEXT,
   recipient TEXT NOT NULL,
   subject TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('QUEUED','DELIVERED','BOUNCED','REJECTED','FAILED')),
+  status TEXT NOT NULL CHECK (status IN ('QUEUED','DELIVERED','BOUNCED','SUPPRESSED','REJECTED','FAILED')),
   provider_message_id TEXT,
   error_code TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
