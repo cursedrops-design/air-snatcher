@@ -68,7 +68,7 @@ async function handle(request, env) {
         .bind(id, prefix, await sha256(key), name, user.id).run();
       return reply({ ok: true, id, name, key, warning: "Copy this key now. It cannot be shown again." }, 201);
     }
-    const userKeyMatch = path.match(/^\\/api\\/email\\/user-keys\\/([a-f0-9-]{36})$/i);
+    const userKeyMatch = path.match(/^\/api\/email\/user-keys\/([a-f0-9-]{36})$/i);
     if (userKeyMatch && request.method === "DELETE") {
       const result = await db.prepare("UPDATE email_api_keys SET revoked_at=CURRENT_TIMESTAMP WHERE id=? AND created_by=? AND revoked_at IS NULL").bind(userKeyMatch[1], user.id).run();
       if (!result.meta?.changes) return reply({ error: "API_KEY_NOT_FOUND" }, 404);
