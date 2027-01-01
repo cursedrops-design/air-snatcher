@@ -448,7 +448,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  return json({schedules:schedules.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
  
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/expired-memberships","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","primary-admin/global-membership-catalog","primary-admin/global-membership-requests","primary-admin/membership-payment-receipt","membership/global-catalog","membership/payment-requests","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/network","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/expired-memberships","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","primary-admin/global-membership-catalog","primary-admin/global-membership-requests","primary-admin/membership-payment-receipt","membership/global-catalog","membership/payment-requests","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -1692,6 +1692,73 @@ if(route==="primary-admin/support-tickets"){
     ]);
     const verified=await db.prepare("SELECT limits_json,active FROM user_plan_limit_overrides WHERE user_id=? AND plan_key=?").bind(userId,planKey).first();if(!verified||verified.limits_json!==limitsJson||Number(verified.active)!==active)throw new Error("User plan settings could not be verified after saving.");
     return json({success:true,user_id:userId,plan_key:planKey,active:!!active});
+   }
+   if(route==="primary-admin/network"){
+    if(!ownerAccess)return json({error:"Enterprise and marketplace network controls are reserved for the Primary Super Admin."},403);
+    await ensureVipMembershipSchema(db);
+    await db.prepare("CREATE TABLE IF NOT EXISTS as_marketplace_connectors (id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'MARKETPLACE',website_url TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',integration_type TEXT NOT NULL CHECK(integration_type IN ('OFFICIAL_API','PARTNER_API','OAUTH','MANUAL')),cost_model TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK(cost_model IN ('FREE','PAID','UNKNOWN')),status TEXT NOT NULL DEFAULT 'PROPOSED' CHECK(status IN ('PROPOSED','AWAITING_APPROVAL','SANDBOX','ACTIVE','PAUSED','RETIRED')),supported_operations_json TEXT NOT NULL DEFAULT '[]',regions_json TEXT NOT NULL DEFAULT '[]',terms_url TEXT NOT NULL DEFAULT '',verification_note TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,approved_by TEXT,approved_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_as_marketplace_connectors_status ON as_marketplace_connectors(status,created_at DESC)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS as_network_partner_applications (id TEXT PRIMARY KEY,applicant_user_id TEXT,applicant_type TEXT NOT NULL CHECK(applicant_type IN ('BRAND','AGENCY','MARKETPLACE')),organisation_name TEXT NOT NULL,contact_email TEXT NOT NULL,website_url TEXT NOT NULL DEFAULT '',requested_marketplaces_json TEXT NOT NULL DEFAULT '[]',integration_details TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','NEEDS_INFO','APPROVED','REJECTED')),owner_note TEXT NOT NULL DEFAULT '',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_as_network_applications_status ON as_network_partner_applications(status,created_at DESC)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS as_network_plan_entitlements (plan_key TEXT PRIMARY KEY,api_requests_per_minute INTEGER NOT NULL DEFAULT 0 CHECK(api_requests_per_minute>=0),api_requests_daily INTEGER NOT NULL DEFAULT 0 CHECK(api_requests_daily>=0),api_clients INTEGER NOT NULL DEFAULT 0 CHECK(api_clients>=0),marketplace_connections INTEGER NOT NULL DEFAULT 0 CHECK(marketplace_connections>=0),product_slots INTEGER NOT NULL DEFAULT 0 CHECK(product_slots>=0),campaign_slots INTEGER NOT NULL DEFAULT 0 CHECK(campaign_slots>=0),updated_by TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("INSERT OR IGNORE INTO as_network_plan_entitlements(plan_key) SELECT plan_key FROM plan_catalog").run();
+    if(request.method==="GET"){
+     const [connectors,applications,plans]=await Promise.all([
+      db.prepare("SELECT id,slug,name,category,website_url,description,integration_type,cost_model,status,supported_operations_json,regions_json,terms_url,verification_note,created_at,updated_at FROM as_marketplace_connectors ORDER BY created_at DESC LIMIT 250").all(),
+      db.prepare("SELECT id,applicant_type,organisation_name,contact_email,website_url,requested_marketplaces_json,integration_details,status,owner_note,created_at,updated_at FROM as_network_partner_applications ORDER BY created_at DESC LIMIT 250").all(),
+      db.prepare("SELECT p.plan_key,p.display_name,p.active,COALESCE(n.api_requests_per_minute,0) AS api_requests_per_minute,COALESCE(n.api_requests_daily,0) AS api_requests_daily,COALESCE(n.api_clients,0) AS api_clients,COALESCE(n.marketplace_connections,0) AS marketplace_connections,COALESCE(n.product_slots,0) AS product_slots,COALESCE(n.campaign_slots,0) AS campaign_slots FROM plan_catalog p LEFT JOIN as_network_plan_entitlements n ON n.plan_key=p.plan_key ORDER BY CASE p.plan_key WHEN 'FREE' THEN 0 WHEN 'PRIME' THEN 1 WHEN 'PREMIUM' THEN 2 WHEN 'PREMIUM_PLUS' THEN 3 WHEN 'ULTIMATE_PREMIUM' THEN 4 WHEN 'ULTRA_ULTIMATE_PREMIUM' THEN 5 WHEN 'PREMIUM_PLUS_PLUS' THEN 6 ELSE 99 END").all()
+     ]);
+     const stats={connectors:connectors.results?.length||0,active_connectors:(connectors.results||[]).filter(x=>x.status==="ACTIVE").length,pending_applications:(applications.results||[]).filter(x=>x.status==="PENDING").length,plans:plans.results?.length||0};
+     return json({connectors:connectors.results||[],applications:applications.results||[],plans:plans.results||[],stats});
+    }
+    if(request.method==="POST"){
+     const body=await request.json().catch(()=>null);
+     if(!body||body.action!=="CREATE_CONNECTOR")return json({error:"Unsupported network action."},400);
+     const name=String(body.name||"").trim(),slug=String(body.slug||"").trim().toLowerCase(),website=String(body.website_url||"").trim(),description=String(body.description||"").trim();
+     const integration=String(body.integration_type||"").toUpperCase(),cost=String(body.cost_model||"UNKNOWN").toUpperCase();
+     if(name.length<2||name.length>100||!/^[a-z0-9][a-z0-9-]{1,59}$/.test(slug))return json({error:"Enter a connector name and a valid unique slug (letters, numbers and hyphens)."},400);
+     if(website){try{const u=new URL(website);if(u.protocol!=="https:"||u.username||u.password)return json({error:"Connector website must be a valid HTTPS URL."},400)}catch{return json({error:"Connector website must be a valid HTTPS URL."},400)}}
+     if(!["OFFICIAL_API","PARTNER_API","OAUTH","MANUAL"].includes(integration)||!["FREE","PAID","UNKNOWN"].includes(cost))return json({error:"Choose a supported integration type and cost model."},400);
+     if(description.length>2000)return json({error:"Description must be 2,000 characters or fewer."},400);
+     const id=crypto.randomUUID();
+     try{await db.prepare("INSERT INTO as_marketplace_connectors(id,slug,name,website_url,description,integration_type,cost_model,status,created_by) VALUES(?,?,?,?,?,?,?,'PROPOSED',?)").bind(id,slug,name,website,description,integration,cost,user.id).run()}catch(error){if(/unique/i.test(error?.message||""))return json({error:"That connector slug is already in use."},409);throw error}
+     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"NETWORK_CONNECTOR_CREATED","MARKETPLACE_CONNECTOR",id,JSON.stringify({slug,name,integration_type:integration,cost_model:cost,status:"PROPOSED"})).run();
+     return json({success:true,connector:{id,slug,name,status:"PROPOSED"}},201);
+    }
+    if(request.method==="PATCH"){
+     const body=await request.json().catch(()=>null),action=String(body?.action||"").toUpperCase();
+     if(action==="UPDATE_CONNECTOR"){
+      const id=String(body.id||""),status=String(body.status||"").toUpperCase(),note=String(body.verification_note||"").trim(),terms=String(body.terms_url||"").trim();
+      if(!/^[a-f0-9-]{36}$/i.test(id)||!["PROPOSED","AWAITING_APPROVAL","SANDBOX","ACTIVE","PAUSED","RETIRED"].includes(status))return json({error:"Choose a valid connector and status."},400);
+      const current=await db.prepare("SELECT id,name,status FROM as_marketplace_connectors WHERE id=?").bind(id).first();if(!current)return json({error:"Marketplace connector not found."},404);
+      if(status==="ACTIVE"&&note.length<20)return json({error:"Before activating a connector, record at least 20 characters describing the verified integration, permissions and test evidence."},400);
+      if(terms){try{const u=new URL(terms);if(u.protocol!=="https:"||u.username||u.password)return json({error:"Terms URL must be a valid HTTPS URL."},400)}catch{return json({error:"Terms URL must be a valid HTTPS URL."},400)}}
+      await db.prepare("UPDATE as_marketplace_connectors SET status=?,verification_note=?,terms_url=?,approved_by=CASE WHEN ?='ACTIVE' THEN ? ELSE approved_by END,approved_at=CASE WHEN ?='ACTIVE' THEN CURRENT_TIMESTAMP ELSE approved_at END,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,note,terms,status,user.id,status,id).run();
+      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"NETWORK_CONNECTOR_STATUS_UPDATED","MARKETPLACE_CONNECTOR",id,JSON.stringify({name:current.name,from:current.status,to:status})).run();
+      return json({success:true});
+     }
+     if(action==="UPDATE_PLAN_ENTITLEMENT"){
+      const key=String(body.plan_key||"").toUpperCase(),allowed=["FREE","PRIME","PREMIUM","PREMIUM_PLUS","ULTIMATE_PREMIUM","ULTRA_ULTIMATE_PREMIUM","PREMIUM_PLUS_PLUS"];
+      if(!allowed.includes(key))return json({error:"Choose a valid membership plan."},400);
+      const fields=["api_requests_per_minute","api_requests_daily","api_clients","marketplace_connections","product_slots","campaign_slots"];
+      const values=[];for(const field of fields){const n=body[field];if(!Number.isSafeInteger(n)||n<0||n>1000000000)return json({error:"All network limits must be whole numbers from 0 to 1,000,000,000."},400);values.push(n)}
+      const result=await db.prepare("INSERT INTO as_network_plan_entitlements(plan_key,api_requests_per_minute,api_requests_daily,api_clients,marketplace_connections,product_slots,campaign_slots,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(plan_key) DO UPDATE SET api_requests_per_minute=excluded.api_requests_per_minute,api_requests_daily=excluded.api_requests_daily,api_clients=excluded.api_clients,marketplace_connections=excluded.marketplace_connections,product_slots=excluded.product_slots,campaign_slots=excluded.campaign_slots,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,...values,user.id).run();
+      const saved=await db.prepare("SELECT plan_key,api_requests_per_minute,api_requests_daily,api_clients,marketplace_connections,product_slots,campaign_slots,updated_at FROM as_network_plan_entitlements WHERE plan_key=?").bind(key).first();
+      if(!saved)throw new Error("Network plan entitlement could not be verified after saving.");
+      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"NETWORK_PLAN_ENTITLEMENT_UPDATED","PLAN",key,JSON.stringify(saved)).run();
+      return json({success:true,entitlement:saved});
+     }
+     if(action==="REVIEW_APPLICATION"){
+      const id=String(body.id||""),status=String(body.status||"").toUpperCase(),note=String(body.owner_note||"").trim();
+      if(!/^[a-f0-9-]{36}$/i.test(id)||!["NEEDS_INFO","APPROVED","REJECTED"].includes(status)||note.length>2000)return json({error:"Choose a valid partner application decision and note."},400);
+      const current=await db.prepare("SELECT id,status,organisation_name FROM as_network_partner_applications WHERE id=?").bind(id).first();if(!current)return json({error:"Partner application not found."},404);
+      await db.prepare("UPDATE as_network_partner_applications SET status=?,owner_note=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,note,user.id,id).run();
+      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"NETWORK_PARTNER_APPLICATION_REVIEWED","NETWORK_PARTNER_APPLICATION",id,JSON.stringify({organisation_name:current.organisation_name,from:current.status,to:status})).run();
+      return json({success:true});
+     }
+     return json({error:"Unsupported network update action."},400);
+    }
+    return json({error:"Method not allowed."},405);
    }
    if(route==="primary-admin/plans"&&request.method==="GET"){
     await ensureVipMembershipSchema(db);
