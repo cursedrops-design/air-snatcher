@@ -14,11 +14,11 @@ const groups=owner?[
 ["Support & Settings",[["Support inbox","/primary-admin.html#ownerSupportTicketsSection"],["Privacy requests","/primary-admin.html#ownerPrivacyRequestsSection"],["Account & Settings","/primary-admin.html#ownerSecuritySection"]]]
 ]:[
 ["Dashboard & Rewards",[["Overview","/dashboard.html#overview"],["Creator rewards","/rewards.html"],["Wallet & coins","/rewards.html#tab-wallet"],["Creator feedback","/creator-feedback.html"],["VIP Plans","/dashboard.html#plans"]]],
-["Brand & Product Management",[["Brand workspace overview","/dashboard.html#overview"],["Product campaigns","/dashboard.html#campaigns"],["Creator marketplace","/marketplace.html"],["Developer API & Keys","/dashboard.html#account"]]],
+["Brand & Product Management",[["Brand workspace overview","/dashboard.html#overview"],["Product campaigns","/dashboard.html#campaigns"],["Creator marketplace","/marketplace.html"]]],
 ["Campaigns & Marketplace",[["Campaigns","/dashboard.html#campaigns"],["Earn Center","/earn-center.html"],["Creator marketplace","/marketplace.html"]]],
 ["Publishing Studio",[["Content planner","/dashboard.html#contentPlanner"],["Publishing studio","/dashboard.html#publishing"],["Publishing schedule","/dashboard.html#schedule"],["Publishing history","/dashboard.html#history"]]],
 ["Analytics & Reports",[["Analytics","/dashboard.html#analytics"],["Reports","/dashboard.html#reports"]]],
-["Settings & Support",[["Social accounts","/connect-accounts.html?manage=1"],["Account settings","/dashboard.html#account"],["Support / Help Centre","/dashboard.html#supportCentre"]]]
+["Settings & Support",[["Developer Mode & API Keys","/dashboard.html#account"],["Social accounts","/connect-accounts.html?manage=1"],["Account settings","/dashboard.html#account"],["Support / Help Centre","/dashboard.html#supportCentre"]]]
 ];
 const aliases={dashboard:"overview",advancedAnalytics:"analytics",campaignAnalytics:"analytics",campaignReportPanel:"reports",scheduledPublishingPanel:"schedule",publishingHistory:"history",socialPublishingHistoryPanel:"history",multiAccountPublishPanel:"publishing",campaignContentPlannerPanel:"publishing"};
 const route=()=>{const p=location.pathname.toLowerCase(),h=(location.hash||"").slice(1);if(p.includes("connect-accounts"))return"connect";if(p.includes("marketplace"))return"marketplace";if(p.includes("earn-center"))return"earn";if(p.endsWith("rewards.html"))return h==="tab-wallet"?"wallet":"creator";if(p.includes("creator-feedback"))return"feedback";return aliases[h]||h||"overview"};
