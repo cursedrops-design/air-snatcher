@@ -27,9 +27,8 @@ if (!smoke.includes('configResult.response.headers.get("cache-control")') ||
     !smoke.includes('configResult.response.headers.get("pragma")')) {
   throw new Error("Production smoke test must enforce Firebase config cache headers.");
 }
-for (const key of required) {
-  if (!smoke.includes('config.firebase?.["' + key + '"]')) {
-    throw new Error("Production smoke test must verify Firebase field " + key + ".");
-  }
+if (!smoke.includes('for(const key of ["apiKey","authDomain","projectId","appId"])') ||
+    !smoke.includes('if(!config.firebase?.[key])')) {
+  throw new Error("Production smoke test must verify every required Firebase field.");
 }
 console.log("Firebase login regression lock passed: required config fields, fresh login fetch, no-cache success/error responses, and live smoke assertions are enforced.");
