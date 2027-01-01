@@ -35,6 +35,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
+      - name: Lock Firebase login configuration against regressions
+        run: node scripts/check-firebase-login-lock.mjs
       - name: Check Cloudflare Pages function syntax
         run: |
           node --check 'workspace-shell.js'
