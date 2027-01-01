@@ -96,7 +96,7 @@ async function handle(request, env) {
       return reply({ ok: true });
     }
     if (path === "/api/email/keys" && request.method === "GET") {
-      const rows = await db.prepare("SELECT id,key_prefix,name,created_at,last_used_at FROM email_api_keys WHERE created_by=? AND revoked_at IS NULL ORDER BY created_at DESC").all();
+      const rows = await db.prepare("SELECT id,key_prefix,name,created_at,last_used_at FROM email_api_keys WHERE created_by=? AND revoked_at IS NULL ORDER BY created_at DESC").bind(owner.id).all();
       return reply({ keys: rows.results || [] });
     }
     if (path === "/api/email/logs" && request.method === "GET") {
