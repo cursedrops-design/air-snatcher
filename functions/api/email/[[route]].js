@@ -1,3 +1,4 @@
+import { firebaseUser } from "../../_shared/api-router.js";
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 const nowIso = () => new Date().toISOString();
@@ -11,13 +12,25 @@ function randomKey() {
 function validEmail(value) { return typeof value === "string" && value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value); }
 function safeUrl(value) { try { const u = new URL(value); return ["https:", "http:"].includes(u.protocol) ? u.toString() : null; } catch { return null; } }
 async function ownerFromSession(request, env) {
-  const token = request.headers.get("authorization") || "";
-  if (!/^Bearer\s+\S+$/i.test(token)) return null;
-  const url = new URL("/api/me", request.url);
-  const response = await fetch(url, { headers: { authorization: token, accept: "application/json" } });
-  if (!response.ok) return null;
-  const body = await response.json().catch(() => null);
-  return body?.user?.is_owner === true ? body.user : null;
+  let identity;
+  try { identity = await firebaseUser(request, env); } catch { return null; }
+  if (!identity?.emailVerified) return null;
+  const db = env.AIR_SNATCHER_DB;
+  if (!db) return null;
+  const user = await db.prepare("SELECT id,email,role,status FROM users WHERE id=?").bind(identity.id).first();
+  if (!user || user.status !== "ACTIVE") return null;
+  await db.prepare("CREATE TABLE IF NOT EXISTS primary_admins (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,email TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  const ownerEmails = [env.SUPER_ADMIN_EMAIL, env.OWNER_EMAIL, "cursedrops@gmail.com"].map(v => String(v || "").trim().toLowerCase()).filter(Boolean);
+  if (identity.email && ownerEmails.includes(identity.email)) {
+    await db.prepare("INSERT INTO primary_admins (user_id,email,status,updated_at) VALUES (?,?,'ACTIVE',CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,status='ACTIVE',updated_at=CURRENT_TIMESTAMP").bind(user.id, identity.email).run();
+  }
+  const [owner, staff] = await Promise.all([
+    db.prepare("SELECT user_id FROM primary_admins WHERE user_id=? AND status='ACTIVE'").bind(user.id).first(),
+    db.prepare("SELECT role,status FROM staff_role_assignments WHERE user_id=?").bind(user.id).first()
+  ]);
+  const primaryOwner = !!owner || String(user.role || "").trim().toUpperCase() === "PRIMARY_SUPER_ADMIN" ||
+    (String(staff?.role || "").trim().toUpperCase() === "PRIMARY_SUPER_ADMIN" && String(staff?.status || "").trim().toUpperCase() === "ACTIVE");
+  return primaryOwner ? { id: user.id, email: identity.email || user.email } : null;
 }
 async function readJson(request) { try { return await request.json(); } catch { return null; } }
 async function handle(request, env) {
