@@ -24,8 +24,15 @@ const previewGuardBody=await previewGuard.json().catch(()=>({}));if(!previewGuar
 const livePreviewResponse=await fetch(base+"/api/link-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:"https://www.youtube.com/watch?v=jNQXAC9IVRw"}),signal:AbortSignal.timeout(15000)});
 const livePreview=await livePreviewResponse.json().catch(()=>({}));
 if(!livePreviewResponse.ok||!livePreview.preview_available||!livePreview.title||!livePreview.image_url)throw new Error("Deployed YouTube link preview did not return a real title and thumbnail: "+JSON.stringify(livePreview).slice(0,240));
-const {body:configBody}=await get("/api/config");
-const config=JSON.parse(configBody);
+const configResult=await get("/api/config");
+const config=JSON.parse(configResult.body);
+const cacheControl=String(configResult.response.headers.get("cache-control")||"").toLowerCase();
+const pragma=String(configResult.response.headers.get("pragma")||"").toLowerCase();
+if(!cacheControl.includes("no-store"))throw new Error("Production /api/config success response must include Cache-Control: no-store.");
+if(!cacheControl.includes("no-cache")||!pragma.includes("no-cache"))throw new Error("Production /api/config must explicitly prevent stale cached Firebase config.");
+for(const key of ["apiKey","authDomain","projectId","appId"]){
+ if(!config.firebase?.[key])throw new Error("Production Firebase configuration is missing "+key+".");
+}
 for(const path of [
  "/api/campaigns",
  "/api/primary-admin/request-inbox",
@@ -76,9 +83,6 @@ if(ownerToken){
  console.log("Authenticated Primary Owner GET routes passed.");
 }else{
  console.log("Authenticated Primary Owner GET checks skipped: SMOKE_OWNER_TOKEN is not configured.");
-}
-for(const key of ["apiKey","authDomain","projectId","appId"]){
- if(!config.firebase?.[key])throw new Error("Production Firebase configuration is missing "+key+".");
 }
 for(const page of ["/","/login.html","/dashboard.html","/primary-admin.html","/admin.html","/connect-accounts.html","/rewards.html","/rewards-admin.html","/marketplace.html","/marketplace-admin.html","/creator.html","/earn-center.html","/earn-center-admin.html"]){
  const {response}=await get(page);
