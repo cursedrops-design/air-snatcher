@@ -17,7 +17,7 @@ export async function mountAiCreatorForCurrentUser(){
     const timeout=setTimeout(()=>{unsubscribe();reject(Error("Sign-in is taking longer than expected. Please try again."));},12000);
     unsubscribe=onAuthStateChanged(auth,value=>{clearTimeout(timeout);unsubscribe();resolve(value);},error=>{clearTimeout(timeout);unsubscribe();reject(error)});
    });
-   if(!user)throw Error("Please sign in to use AI Creator Assistant.");
+   if(!user){aiMountPromise=null;return false;}
    const token=await user.getIdToken();
    const response=await fetch("/api/me",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
    const identity=await response.json().catch(()=>({}));

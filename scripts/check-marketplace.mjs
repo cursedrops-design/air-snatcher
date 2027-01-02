@@ -96,7 +96,7 @@ for(const token of ['id="createForm"','data-apply','data-review-app','data-submi
 for(const token of ["/api/marketplace/admin/campaigns","data-status","data-save"]){
   if(!owner.includes(token))throw new Error("Primary Owner marketplace oversight UI missing: "+token);
 }
-if(!dashboard.includes('href="/marketplace.html"'))throw new Error("User dashboard must link to Creator Marketplace.");
+if(!dashboard.includes('href="/marketplace.html#discover"')||!dashboard.includes('href="/marketplace.html#brand"'))throw new Error("User dashboard must link separately to Marketplace discovery and Brand campaign management.");
 if(!primary.includes('href="/marketplace-admin.html"'))throw new Error("Primary Super Admin panel must link to marketplace oversight.");
 const connect=read("connect-accounts.html"),social=read("functions/api/social-auth/[[route]].js");
 if(!connect.includes('const PROVIDERS=["youtube","mastodon"]')||!connect.includes('BIO_PROVIDERS=[{id:"facebook"')||!connect.includes('{id:"instagram"')||!connect.includes('{id:"reddit"')||!connect.includes('{id:"twitch"')||!connect.includes('{id:"bluesky"')||!connect.includes('{id:"x"')||!connect.includes('{id:"linkedin"'))throw new Error("OAuth providers must remain separate from all seven manual profile-verification options.");
