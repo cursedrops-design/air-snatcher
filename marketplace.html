@@ -469,7 +469,7 @@ document.addEventListener("click",async function(event){
     if(result.action==="DISPUTE"){if(String(result.reason||"").trim().length<10)throw Error("Please provide a dispute explanation of at least 10 characters.");await api("/api/marketplace/payments/"+p.id+"/dispute",{method:"POST",body:JSON.stringify({reason:result.reason})});note("Payment dispute submitted for Primary Super Admin review.")}
    }
   }
- }catch(error){note(error.message,true)}
+ }catch(error){note(error.message,true)}finally{button.disabled=false;button.removeAttribute("aria-busy");button.textContent=oldText}
 });
 async function loadMarketplaceWallet(){try{const data=await api("/api/rewards/wallet");const balance=Number(data.wallet?.balance??0);$("marketCoinBalance").textContent="✦ "+balance.toLocaleString()+" coins";$("marketCoinBalance").classList.remove("hidden")}catch(error){$("marketCoinBalance").classList.add("hidden")}}
 function detectCampaignPlatform(value){try{const h=new URL(value).hostname.toLowerCase().replace(/^www\./,"");if(h==="youtu.be"||h.endsWith("youtube.com"))return "YouTube";if(h.endsWith("instagram.com"))return "Instagram";if(h.endsWith("facebook.com")||h==="fb.watch")return "Facebook";if(h.endsWith("flipkart.com"))return "Flipkart";if(h.endsWith("amazon.com")||h.endsWith("amazon.in"))return "Amazon";if(h.endsWith("meesho.com"))return "Meesho";if(h.endsWith("myntra.com"))return "Myntra";if(h.endsWith("nykaa.com"))return "Nykaa";if(h.endsWith("pinterest.com"))return "Pinterest";if(h.endsWith("linkedin.com"))return "LinkedIn";return ""}catch{return ""}}
