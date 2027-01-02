@@ -55,10 +55,12 @@ assert.match(backend,/if\(body\.all===true\)\{[\s\S]*?primary_admin_request_read
 assert.match(backend,/notification_created:true/,"Saving an Owner entitlement must confirm a User notification was created");
 assert.match(backend,/VIP plan activated/,"Approving a VIP payment must create a User-visible activation notification");
 assert.match(unifiedCss,/\.as-workspace-utility,\.owner-content>header,\.owner-content>\.owner-hero\{position:relative!important;z-index:10003!important\}/,"Owner status banners must stay above the navigation flyout");
-const ownerDispatcherStart=backend.indexOf('if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){');
+const ownerDispatcherStart=backend.indexOf('if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"||route==="brand-portfolio"){');
 const ownerDispatcherEnd=backend.indexOf('return json({error:"Method not allowed.",code:"PRIMARY_ADMIN_METHOD_NOT_HANDLED",route,method:request.method},405);',ownerDispatcherStart);
 assert.ok(ownerDispatcherStart>=0&&ownerDispatcherEnd>ownerDispatcherStart&&backend.indexOf("const permissionByRoute=",ownerDispatcherStart)<ownerDispatcherEnd,"All Primary Admin GET/POST/PUT/PATCH handlers must remain inside the authenticated Owner dispatcher before its final 405 fallback");
 assert.match(backend,/const permissionByRoute=[\s\S]*?if\(route==="primary-admin\/payment-settings"\)/,"All Primary Admin endpoint handlers must remain inside the authenticated Owner dispatcher");
+assert.match(backend,/if\(!ownerAccess&&route!=="brand-portfolio"\)/,"User-owned Brand Portfolio API access must bypass staff-only permissions while remaining inside the authenticated route dispatcher");
+assert.match(backend,/const canSeeAll=!!ownerAccess/,"Primary Owner must retain read access to all User-owned brand portfolios");
 
 assert.ok(backend.includes('route=url.pathname.replace(/^\\/api(?:\\/|$)/i,"").replace(/\\/+$/,"").toLowerCase()'),"API route parsing must normalize the /api prefix, trailing slashes and route casing");
 assert.ok(allowlist.includes('"primary-admin/payment-settings"'),"Payment settings route must be in the Pages API allowlist");
