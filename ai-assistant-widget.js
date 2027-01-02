@@ -21,7 +21,8 @@ export async function mountAiCreatorForCurrentUser(){
     if(!response.ok)return;
     const profile=identity.user||{};
     const isPrimaryOwner=profile.is_primary_super_admin===true||profile.role==="PRIMARY_SUPER_ADMIN";
-     if(!isPrimaryOwner&&(profile.role!=="USER"||profile.staff_role))return;
+     if(!isPrimaryOwner&&profile.role!=="USER")return;
+    if(profile.staff_role&&profile.staff_status!=="ACTIVE")return;
     const api=async(path,options={})=>{
      const current=auth.currentUser;
      if(!current)throw Error("Please sign in again.");
