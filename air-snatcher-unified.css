@@ -1952,3 +1952,10 @@ body:has(.as-compact-rail.collapsed)>header.as-workspace-utility{
     left:0!important;right:0!important;width:100%!important;max-width:none!important;
   }
 }
+
+
+/* Keep the Owner Support & Settings entry reachable at the bottom of the navigation rail. */
+.as-compact-rail.as-owner .as-rail-nav{display:flex!important;flex-direction:column!important;min-height:0!important;}
+.as-compact-rail.as-owner .as-support-settings-button{margin-top:auto!important;flex:0 0 auto!important;border-top:1px solid rgba(148,163,184,.28)!important;padding-top:12px!important;}
+.as-compact-rail.as-owner .as-support-settings-button .as-rail-label{font-weight:850!important;}
+.as-compact-rail.as-owner .as-support-settings-button.active{border-color:rgba(16,185,129,.55)!important;}
