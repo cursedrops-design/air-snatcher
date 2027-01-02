@@ -1734,7 +1734,7 @@ if(route==="primary-admin/support-tickets"){
      const product=await db.prepare("SELECT p.id,p.organisation_id,p.status FROM as_brand_products p JOIN as_brand_organisations o ON o.id=p.organisation_id WHERE p.id=? AND o.owner_user_id=?").bind(id,user.id).first();if(!product)return json({error:"Product not found or access denied."},404);
      if(action==="UPDATE_PRODUCT_STATUS"){
       const status=String(body.status||"").toUpperCase();if(!["DRAFT","ACTIVE"].includes(status))return json({error:"Choose DRAFT or ACTIVE."},400);
-      await db.prepare("UPDATE as_brand_products SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,id);
+      await db.prepare("UPDATE as_brand_products SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,id).run();
      }else if(action==="ARCHIVE_PRODUCT"){
       await db.prepare("UPDATE as_brand_products SET status='ARCHIVED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(id).run();
      }else return json({error:"Unsupported product update action."},400);
