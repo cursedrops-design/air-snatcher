@@ -1959,3 +1959,31 @@ body:has(.as-compact-rail.collapsed)>header.as-workspace-utility{
 .as-compact-rail.as-owner .as-support-settings-button{margin-top:auto!important;flex:0 0 auto!important;border-top:1px solid rgba(148,163,184,.28)!important;padding-top:12px!important;}
 .as-compact-rail.as-owner .as-support-settings-button .as-rail-label{font-weight:850!important;}
 .as-compact-rail.as-owner .as-support-settings-button.active{border-color:rgba(16,185,129,.55)!important;}
+
+
+/* Consistent interactive feedback across Creator, Brand, Marketplace and Owner workspaces. */
+:where(button,[role="button"],input[type="submit"],input[type="button"],a.btn,.btn){
+  transition:background-color .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease,transform .16s ease,opacity .16s ease;
+}
+:where(button:not(:disabled),[role="button"]:not([aria-disabled="true"]),input[type="submit"]:not(:disabled),input[type="button"]:not(:disabled),a.btn,.btn):hover{
+  filter:brightness(.97);
+}
+:where(button:not(:disabled),[role="button"]:not([aria-disabled="true"]),input[type="submit"]:not(:disabled),input[type="button"]:not(:disabled),a.btn,.btn):active{
+  transform:translateY(1px);
+}
+:where(button,[role="button"],input[type="submit"],input[type="button"],a.btn,.btn):focus-visible{
+  outline:3px solid #60a5fa!important;outline-offset:3px!important;
+}
+:where(button:disabled,[role="button"][aria-disabled="true"],input[type="submit"]:disabled,input[type="button"]:disabled){
+  cursor:not-allowed!important;opacity:.56!important;filter:saturate(.55);
+}
+:where(button,[role="button"],input[type="submit"],input[type="button"])[aria-busy="true"],
+:where(button,[role="button"],input[type="submit"],input[type="button"])[data-loading="true"]{
+  cursor:progress!important;pointer-events:none!important;
+}
+:where(button,[role="button"],input[type="submit"],input[type="button"])[aria-busy="true"]::after,
+:where(button,[role="button"],input[type="submit"],input[type="button"])[data-loading="true"]::after{
+  content:"";display:inline-block;width:12px;height:12px;margin-left:9px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:as-button-spin .7s linear infinite;
+}
+@keyframes as-button-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){:where(button,[role="button"],input[type="submit"],input[type="button"],a.btn,.btn){transition:none!important} :where(button,[role="button"],input[type="submit"],input[type="button"])[aria-busy="true"]::after,:where(button,[role="button"],input[type="submit"],input[type="button"])[data-loading="true"]::after{animation:none!important;border-right-color:currentColor;}}
