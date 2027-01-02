@@ -546,7 +546,7 @@ export async function onRequest({request,env}){
   if(body.action==="regenerate_visual"){
    const prompt=typeof body.image_prompt==="string"?body.image_prompt.trim():"";
    if(!prompt||prompt.length>4000)return json({error:"A valid image prompt is required."},400);
-   try{return json({image_prompt:prompt,images:[{title:"Social Visual",image:await makeImage(env,db,day,prompt)}],image_engine:"Cloudflare FLUX Schnell (Workers AI Free)"});}
+   try{return json({image_prompt:prompt,images:[{title:"Social Visual",image:await makeImage(env,db,day,prompt)}]});}
    catch(error){return json({error:String(error.message||"Visual generation failed.").slice(0,300)},503);}
   }
   if(body.action==="clear_memory"){await db.prepare("DELETE FROM ai_assistant_conversation_memory WHERE user_id=?").bind(who.id).run();return json({ok:true,memory_cleared:true});}
@@ -599,11 +599,11 @@ export async function onRequest({request,env}){
    const searchSources=extractWebSearchSources(newsContext);
    if(searchRequested&&newsContext.includes("WEB SEARCH STATUS:")){
     const reply="Current date (UTC): "+day+".\n\nLive web search is temporarily unavailable. I cannot verify current news or source links right now.";
-    return json({reply,engine:"Live Web Search (free providers)",intent:"web_search",is_draft:false,usage:{reset_at:reset}});
+    return json({reply,intent:"web_search",is_draft:false,usage:{reset_at:reset}});
    }
    if(searchRequested&&wantsDatedNews(searchRequest)&&!wantsDeepResearch(searchRequest)&&!fileOutputRequested&&!/\b(post|caption|draft|write|bana|banao|likho)\b/i.test(latestRequest)){
     const reply=formatDatedNewsReply(searchSources);
-    return json({reply,engine:"Live Web Search (free providers)",intent:"web_search",is_draft:false,usage:{reset_at:reset}});
+    return json({reply,intent:"web_search",is_draft:false,usage:{reset_at:reset}});
    }
    const followAny=/koi sa bhi|koisa bhi|any one|anything|choose one/i.test(latestRequest);
    const requestedPost=recentUsers.some(m=>/post|caption/i.test(m)&&/bana|write|create|make|draft/i.test(m));
@@ -629,7 +629,7 @@ export async function onRequest({request,env}){
      try{
       const retry=await assistantReply(env,db,day,system+"\nThe previous response lacked complete image_options. Return exactly three distinct concepts for the subject specified in the conversation, each with title, style, prompt and hook_text. If the subject is missing, return clarification instead. Do not invent a subject.",messages,mode);
       if(retry.intent==="clarification"){
-       return json({reply:retry.reply,engine:retry.engine,intent:"clarification",is_draft:false,usage:{reset_at:reset}});
+       return json({reply:retry.reply,intent:"clarification",is_draft:false,usage:{reset_at:reset}});
       }
       if(Array.isArray(retry.image_options)&&retry.image_options.length===3&&retry.image_options.every(x=>x&&x.prompt&&x.style&&x.hook_text))options=retry.image_options;
      }catch(error){imageError=String(error.message||"Thumbnail concept retry failed.").slice(0,300);}
@@ -682,7 +682,7 @@ export async function onRequest({request,env}){
      const first=searchSources.find(x=>safePublicUrl(x?.url)?.href===valid[0]);
      cleanReply+="\n\n["+String(first?.title||"Source").replace(/[\[\]]/g,"").slice(0,140)+"]("+valid[0]+")";
     }
-   }if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);if(memoryEnabled){try{const savedMessages=[...messages,{role:"assistant",content:cleanReply}].slice(-20);await db.prepare("INSERT INTO ai_assistant_conversation_memory(user_id,messages_json,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET messages_json=excluded.messages_json,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(who.id,JSON.stringify(savedMessages),new Date(Date.now()+30*86400000).toISOString()).run();}catch(error){console.warn("AI conversation memory write failed",safeString(error?.message,120));}}return json({build:"pdf-export-v40",reply:cleanReply,engine:result.engine,intent,is_draft:isDraft,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_engine:imageEngine||undefined,image_error:imageError||undefined,artifacts:artifacts.length?artifacts:undefined,file_output_error:fileOutputError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
+   }if(intent==="post_draft"&&!cleanReply)return json({error:"The AI could not produce a clean publishable post. Please try again."},503);if(memoryEnabled){try{const savedMessages=[...messages,{role:"assistant",content:cleanReply}].slice(-20);await db.prepare("INSERT INTO ai_assistant_conversation_memory(user_id,messages_json,expires_at,updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET messages_json=excluded.messages_json,expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP").bind(who.id,JSON.stringify(savedMessages),new Date(Date.now()+30*86400000).toISOString()).run();}catch(error){console.warn("AI conversation memory write failed",safeString(error?.message,120));}}return json({build:"pdf-export-v40",reply:cleanReply,intent,is_draft:isDraft,image_prompt:intent==="post_draft"?safeString(result.image_prompt,1800)||undefined:undefined,image_options:images?images.map(({title,style,hook_text,prompt})=>({title,style,hook_text,prompt})):undefined,images:images||undefined,image_error:imageError||undefined,artifacts:artifacts.length?artifacts:undefined,file_output_error:fileOutputError||undefined,transcription:transcription||undefined,usage:{reset_at:reset}});
   }catch(e){return json({error:e.message||"AI Creator is temporarily unavailable.",paused:Boolean(e.paused),reset_at:e.paused?reset:undefined},e.status===429?429:503)}
  }catch(e){return json({error:"AI Creator service error. Please try again later."},500)}
 }
