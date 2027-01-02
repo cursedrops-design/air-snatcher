@@ -448,7 +448,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  return json({schedules:schedules.results||[],active_theme_key:setting?.active_theme_key||"AUTO",updated_at:setting?.updated_at||null});
  }
  
- if(!["me","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/network","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/expired-memberships","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","primary-admin/global-membership-catalog","primary-admin/global-membership-requests","primary-admin/membership-payment-receipt","membership/global-catalog","membership/payment-requests","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
+ if(!["me","brand-portfolio","bootstrap","campaigns","activity","profile","usage","notifications","notifications/read","notification-preferences","account-closure","primary-admin/account-closure-requests","account/export","campaign-report","support-tickets","primary-admin/support-tickets","primary-admin/bootstrap","primary-admin/usage","primary-admin/seasonal-theme","primary-admin/usage-policy","primary-admin/network","primary-admin/plans","primary-admin/plan","primary-admin/user-plan-limits","primary-admin/users","primary-admin/expired-memberships","primary-admin/user-details","primary-admin/user-status","primary-admin/entitlement","primary-admin/audit","primary-admin/team","primary-admin/campaigns","primary-admin/campaign-report","primary-admin/campaign-reports","primary-admin/campaign-analytics","primary-admin/announcements","primary-admin/scheduled-posts","primary-admin/post-approvals","primary-admin/membership-enquiries","primary-admin/membership-receipt","primary-admin/request-inbox","admin/theme-schedule","admin/manual-coins","primary-admin/manual-coins","primary-admin/payment-settings","membership-enquiries","membership-payment-settings","primary-admin/global-membership-catalog","primary-admin/global-membership-requests","primary-admin/membership-payment-receipt","membership/global-catalog","membership/payment-requests","rewards/wallet"].includes(route)&&!/^campaigns\/[a-f0-9-]+(?:\/(?:tasks(?:\/[a-f0-9-]+)?|duplicate))?$/.test(route))return json({error:"API route not found.",route,method:request.method},404);
  try{
   if(!env.AIR_SNATCHER_DB)return json({error:"Cloudflare D1 database binding AIR_SNATCHER_DB is not configured."},503);
   const identity=await firebaseUser(request,env),db=env.AIR_SNATCHER_DB;
@@ -1692,6 +1692,56 @@ if(route==="primary-admin/support-tickets"){
     ]);
     const verified=await db.prepare("SELECT limits_json,active FROM user_plan_limit_overrides WHERE user_id=? AND plan_key=?").bind(userId,planKey).first();if(!verified||verified.limits_json!==limitsJson||Number(verified.active)!==active)throw new Error("User plan settings could not be verified after saving.");
     return json({success:true,user_id:userId,plan_key:planKey,active:!!active});
+   }
+   if(route==="brand-portfolio"){
+    await db.prepare("CREATE TABLE IF NOT EXISTS as_brand_organisations (id TEXT PRIMARY KEY,owner_user_id TEXT NOT NULL,name TEXT NOT NULL,slug TEXT NOT NULL,website_url TEXT NOT NULL DEFAULT '',industry TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(status IN ('ACTIVE','ARCHIVED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(owner_user_id,slug))").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_as_brand_org_owner ON as_brand_organisations(owner_user_id,status,created_at DESC)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS as_brand_products (id TEXT PRIMARY KEY,organisation_id TEXT NOT NULL REFERENCES as_brand_organisations(id) ON DELETE CASCADE,name TEXT NOT NULL,sku TEXT NOT NULL DEFAULT '',category TEXT NOT NULL DEFAULT '',product_url TEXT NOT NULL DEFAULT '',description TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','ACTIVE','ARCHIVED')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+    await db.prepare("CREATE INDEX IF NOT EXISTS idx_as_brand_products_org ON as_brand_products(organisation_id,status,created_at DESC)").run();
+    const canSeeAll=!!ownerAccess;
+    if(request.method==="GET"){
+     const organisations=await (canSeeAll?db.prepare("SELECT id,owner_user_id,name,slug,website_url,industry,description,status,created_at FROM as_brand_organisations ORDER BY created_at DESC LIMIT 500").all():db.prepare("SELECT id,owner_user_id,name,slug,website_url,industry,description,status,created_at FROM as_brand_organisations WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all());
+     const ids=(organisations.results||[]).map(x=>x.id);
+     let products=[];
+     if(ids.length){const placeholders=ids.map(()=>"?").join(",");const found=await db.prepare("SELECT id,organisation_id,name,sku,category,product_url,description,status,created_at FROM as_brand_products WHERE organisation_id IN ("+placeholders+") ORDER BY created_at DESC LIMIT 2000").bind(...ids).all();products=found.results||[];}
+     return json({organisations:organisations.results||[],products,scope:canSeeAll?"OWNER_ALL":"OWNED"});
+    }
+    if(request.method==="POST"){
+     const body=await request.json().catch(()=>null),action=String(body?.action||"").toUpperCase();
+     if(action==="CREATE_ORGANISATION"){
+      const name=String(body.name||"").trim(),slug=String(body.slug||"").trim().toLowerCase(),website=String(body.website_url||"").trim(),industry=String(body.industry||"").trim(),description=String(body.description||"").trim();
+      if(name.length<2||name.length>120||!/^[a-z0-9][a-z0-9-]{1,59}$/.test(slug))return json({error:"Enter an organisation name and a valid slug (2–60 lowercase letters, numbers or hyphens)."},400);
+      if(website){try{const u=new URL(website);if(u.protocol!=="https:"||u.username||u.password)return json({error:"Website must be a valid HTTPS URL."},400)}catch{return json({error:"Website must be a valid HTTPS URL."},400)}}
+      if(industry.length>100||description.length>2000)return json({error:"Industry or description is too long."},400);
+      const id=crypto.randomUUID();try{await db.prepare("INSERT INTO as_brand_organisations(id,owner_user_id,name,slug,website_url,industry,description) VALUES(?,?,?,?,?,?,?)").bind(id,user.id,name,slug,website,industry,description).run()}catch(e){if(/unique/i.test(e?.message||""))return json({error:"You already use this slug in another organisation."},409);throw e}
+      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"BRAND_ORGANISATION_CREATED","BRAND_ORGANISATION",id,JSON.stringify({name,slug})).run();
+      return json({success:true,organisation:{id,name,slug,status:"ACTIVE"}},201);
+     }
+     if(action==="CREATE_PRODUCT"){
+      const orgId=String(body.organisation_id||""),name=String(body.name||"").trim(),sku=String(body.sku||"").trim(),category=String(body.category||"").trim(),url=String(body.product_url||"").trim(),description=String(body.description||"").trim();
+      if(!/^[a-f0-9-]{36}$/i.test(orgId)||name.length<2||name.length>140||sku.length>80||category.length>100||description.length>2000)return json({error:"Enter a valid organisation and product details."},400);
+      if(url){try{const u=new URL(url);if(u.protocol!=="https:"||u.username||u.password)return json({error:"Product URL must be a valid HTTPS URL."},400)}catch{return json({error:"Product URL must be a valid HTTPS URL."},400)}}
+      const org=await db.prepare("SELECT id FROM as_brand_organisations WHERE id=? AND owner_user_id=? AND status='ACTIVE'").bind(orgId,user.id).first();if(!org)return json({error:"Organisation not found or you do not have permission to add products."},404);
+      const id=crypto.randomUUID();await db.prepare("INSERT INTO as_brand_products(id,organisation_id,name,sku,category,product_url,description,status) VALUES(?,?,?,?,?,?,?,'DRAFT')").bind(id,orgId,name,sku,category,url,description).run();
+      await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"BRAND_PRODUCT_CREATED","BRAND_PRODUCT",id,JSON.stringify({organisation_id:orgId,name})).run();
+      return json({success:true,product:{id,organisation_id:orgId,name,status:"DRAFT"}},201);
+     }
+     return json({error:"Unsupported brand portfolio action."},400);
+    }
+    if(request.method==="PATCH"){
+     const body=await request.json().catch(()=>null),action=String(body?.action||"").toUpperCase(),id=String(body?.id||"");
+     if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:"A valid product ID is required."},400);
+     const product=await db.prepare("SELECT p.id,p.organisation_id,p.status FROM as_brand_products p JOIN as_brand_organisations o ON o.id=p.organisation_id WHERE p.id=? AND o.owner_user_id=?").bind(id,user.id).first();if(!product)return json({error:"Product not found or access denied."},404);
+     if(action==="UPDATE_PRODUCT_STATUS"){
+      const status=String(body.status||"").toUpperCase();if(!["DRAFT","ACTIVE"].includes(status))return json({error:"Choose DRAFT or ACTIVE."},400);
+      await db.prepare("UPDATE as_brand_products SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,id).run();
+     }else if(action==="ARCHIVE_PRODUCT"){
+      await db.prepare("UPDATE as_brand_products SET status='ARCHIVED',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(id).run();
+     }else return json({error:"Unsupported product update action."},400);
+     await db.prepare("INSERT INTO activity_log (id,actor_id,action,entity_type,entity_id,details_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"BRAND_PRODUCT_UPDATED","BRAND_PRODUCT",id,JSON.stringify({from:product.status,action})).run();
+     return json({success:true});
+    }
+    return json({error:"Method not allowed."},405);
    }
    if(route==="primary-admin/network"){
     if(!ownerAccess)return json({error:"Enterprise and marketplace network controls are reserved for the Primary Super Admin."},403);
