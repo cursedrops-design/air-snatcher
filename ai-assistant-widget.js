@@ -101,7 +101,7 @@ export function mountAiCreator(api){
  <div id="asAiMessages" role="log" aria-live="polite"></div>
  <div id="asAiSuggestions"><button type="button" data-prompt="Create a social media post and a matching image about: ">Post + Image</button><button type="button" data-prompt="Create a complete campaign brief for: ">Campaign Brief</button><button type="button" data-prompt="Create a scroll-stopping hook, social post and relevant hashtags about: ">Hook &amp; Hashtags</button><button type="button" data-prompt="Create a detailed social media thread or carousel about: ">Thread / Carousel</button><button type="button" data-prompt="Create a complete YouTube SEO pack for a video about: ">YouTube SEO Pack</button></div>
  <div id="asAiAttachments" aria-live="polite"></div><form id="asAiForm"><input id="asAiFileInput" type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" multiple><button id="asAiAttach" type="button" title="Attach PDF, DOCX or TXT files" aria-label="Attach files">＋</button><textarea id="asAiInput" rows="1" maxlength="3500" placeholder="Tell me what you want to do here…" aria-label="Message AI Creator"></textarea><button id="asAiMic" type="button" title="Record voice message" aria-label="Record voice message">🎙</button><button id="asAiSend" type="submit">Send</button></form>
- <div id="asAiFoot">AI guidance only — you stay in control of actions, submissions and publishing. Availability depends on configured AI providers.</div>`;
+ <div id="asAiFoot">AI guidance only — you stay in control of actions, submissions and publishing.</div>`;
  document.body.appendChild(panel);
  const backdrop=document.createElement("div");backdrop.id="asAiBackdrop";backdrop.addEventListener("click",()=>close());document.body.appendChild(backdrop);
  const launcher=document.createElement("button");launcher.id="asAiLauncher";launcher.type="button";launcher.setAttribute("aria-label","Open AI Creator Assistant");launcher.title="Ask AI Creator";launcher.innerHTML='<span class="as-ai-spark" aria-hidden="true">✦</span><span>AI Assistant</span>';
@@ -493,7 +493,7 @@ export function mountAiCreator(api){
   };
   const add=(role,content,meta={})=>{
   const item=document.createElement("div");item.className="as-ai-msg "+role;
-  if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
+  // Provider/model metadata is intentionally kept out of the customer-facing chat UI.
   const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(role==="assistant"&&Array.isArray(meta.files)&&meta.files.length)renderFileArtifacts(item,meta.files);
   if(role==="assistant"&&meta.isExportableDocument===true&&meta.isWelcome!==true){
@@ -680,7 +680,7 @@ export function mountAiCreator(api){
     const raw=String(error?.message||"AI provider unavailable");
     pending.remove();
     const detail=raw.slice(0,260);
-    const retry="Live AI is currently unavailable. No generic or fabricated answer was substituted. Please retry shortly."+(detail?"\n\nReason: "+detail:"");
+    const retry="Live AI is temporarily unavailable. No generic or fabricated answer was substituted. Please try again shortly.";
     add("assistant",retry,{engine:"AI unavailable"});
    }
   finally{busy=false;send.disabled=false;attachButton.disabled=false;panel.querySelector("#asAiMic").disabled=false;messages.scrollTop=messages.scrollHeight;}
