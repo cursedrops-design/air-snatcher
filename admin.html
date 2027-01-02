@@ -315,7 +315,7 @@ $("ownerRewardSettingsForm").onsubmit=async e=>{e.preventDefault();const f=e.cur
   try{
    let launcher=document.getElementById("asAiLauncher");
    if(!launcher){
-    const module=await import("/ai-assistant-widget.js?v=40");
+    const module=await import("/ai-assistant-widget.js?v=41");
     await module.mountAiCreatorForCurrentUser();
     for(let attempt=0;attempt<100&&!launcher;attempt++){
      await new Promise(resolve=>setTimeout(resolve,100));
