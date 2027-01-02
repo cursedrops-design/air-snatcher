@@ -1731,7 +1731,7 @@ if(route==="primary-admin/support-tickets"){
     if(request.method==="PATCH"){
      const body=await request.json().catch(()=>null),action=String(body?.action||"").toUpperCase(),id=String(body?.id||"");
      if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:"A valid product ID is required."},400);
-     const product=await db.prepare("SELECT p.id,p.organisation_id,p.status FROM as_brand_products p JOIN as_brand_organisations o ON o.id=p.organisation_id WHERE p.id=? AND o.owner_user_id=?").bind(id,user.id).first();if(!product)return json({error:"Product not found or access denied."},404);
+     const product=await db.prepare("SELECT p.id,p.organisation_id,p.status FROM as_brand_products p JOIN as_brand_organisations o ON o.id=p.organisation_id WHERE p.id=? AND (?=1 OR o.owner_user_id=?)").bind(id,ownerAccess?1:0,user.id).first();if(!product)return json({error:"Product not found or access denied."},404);
      if(action==="UPDATE_PRODUCT_STATUS"){
       const status=String(body.status||"").toUpperCase();if(!["DRAFT","ACTIVE"].includes(status))return json({error:"Choose DRAFT or ACTIVE."},400);
       await db.prepare("UPDATE as_brand_products SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,id).run();
