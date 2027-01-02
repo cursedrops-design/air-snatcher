@@ -1,0 +1,126 @@
+/* AIR SNATCHER — unified premium visual system
+   Visual-only layer. No markup, workflows, API calls, data, or role permissions are changed. */
+:root{
+  --as-premium-ink:#202a35;--as-premium-muted:#718096;--as-premium-paper:#f5f7fa;
+  --as-premium-line:#e4e9ef;--as-premium-surface:#fff;--as-premium-radius:18px;
+  --as-premium-shadow:0 12px 32px rgba(24,39,58,.055);
+  --as-premium-shadow-hover:0 18px 42px rgba(24,39,58,.095);
+}
+html{scroll-behavior:smooth}
+body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.012em;-webkit-font-smoothing:antialiased}
+body :focus-visible{outline:3px solid rgba(100,116,139,.28)!important;outline-offset:2px}
+body :is(h1,h2,h3,h4){letter-spacing:-.035em}
+body :is(.panel,.card,.glass,.taskcard,.owner-metric){
+  border-radius:var(--as-premium-radius);
+  transition:box-shadow .2s ease,border-color .2s ease,background-color .2s ease;
+}
+body :is(.panel,.card,.glass,.taskcard):hover{box-shadow:var(--as-premium-shadow-hover)}
+body :is(input:not([type=checkbox]):not([type=radio]),select,textarea){
+  border-radius:12px;min-height:44px;padding:11px 13px;
+  transition:border-color .18s ease,box-shadow .18s ease,background .18s ease;
+}
+body textarea{line-height:1.55}
+body label{font-size:12px;letter-spacing:.005em}
+body button{font-weight:700;transition:transform .16s ease,box-shadow .16s ease,filter .16s ease}
+body button:not(:disabled):active{transform:translateY(1px)}
+body button:disabled{cursor:not-allowed}
+body :is(.primary,.btn-primary,.connect,.silverbtn){
+  border-radius:12px!important;font-weight:800!important;
+}
+body table{border-collapse:separate;border-spacing:0;overflow:hidden;border-radius:14px}
+body :is(th,td){padding:13px 14px;vertical-align:middle}
+body th{font-size:10px;letter-spacing:.09em}
+body .muted{line-height:1.55}
+
+/* Shared workspace navigation rail */
+.as-compact-rail{
+  box-shadow:10px 0 34px rgba(18,35,52,.10)!important;
+  border-right-width:1px!important;
+}
+.as-compact-rail .as-rail-brand{min-height:64px;margin-bottom:16px!important}
+.as-compact-rail .as-rail-brand img{filter:drop-shadow(0 3px 5px rgba(0,0,0,.12))}
+.as-compact-rail .as-rail-button{
+  min-height:44px!important;border-radius:12px!important;
+  font-weight:750!important;transition:background .18s ease,color .18s ease,transform .18s ease!important;
+}
+.as-compact-rail .as-rail-button:hover{transform:translateX(2px)}
+.as-compact-rail .as-rail-flyout{
+  border:1px solid rgba(148,163,184,.25)!important;border-radius:16px!important;
+  box-shadow:0 20px 55px rgba(15,23,42,.2)!important;backdrop-filter:blur(16px);
+}
+.as-compact-rail .as-rail-flyout a{border-radius:9px!important;margin:2px 5px!important}
+
+/* Creator: restrained platinum / silver */
+.as-compact-rail.as-user{
+  background:linear-gradient(180deg,#fbfcfe 0%,#edf1f6 58%,#e2e8f0 100%)!important;
+  border-color:#cbd5e1!important;color:#253449!important;
+}
+.as-compact-rail.as-user .as-rail-button{color:#46566b!important}
+.as-compact-rail.as-user .as-rail-button:hover,
+.as-compact-rail.as-user .as-rail-button.active{background:#dce5ef!important;color:#1e344d!important}
+.as-compact-rail.as-user .as-rail-flyout{background:rgba(250,252,255,.98)!important;color:#26384c!important}
+.as-compact-rail.as-user .as-rail-flyout a{color:#40536a!important}
+.as-compact-rail.as-user .as-rail-flyout a:hover,
+.as-compact-rail.as-user .as-rail-flyout a.active{background:#e7edf4!important;color:#1d344e!important}
+
+/* Owner: deep emerald with quiet champagne details */
+.as-compact-rail.as-owner{
+  background:linear-gradient(180deg,#062d25 0%,#064637 58%,#03271f 100%)!important;
+  border-color:#a88a4e!important;color:#f4f7f3!important;
+}
+.as-compact-rail.as-owner .as-rail-button{color:#e3eee8!important}
+.as-compact-rail.as-owner .as-rail-button:hover,
+.as-compact-rail.as-owner .as-rail-button.active{background:rgba(202,173,112,.17)!important;color:#f4e6c5!important}
+.as-compact-rail.as-owner .as-rail-flyout{background:rgba(5,48,38,.98)!important;border-color:#8b7448!important;color:#f5f7f3!important}
+.as-compact-rail.as-owner .as-rail-flyout h2{color:#e8d5a8!important}
+.as-compact-rail.as-owner .as-rail-flyout a{color:#e2eee7!important}
+.as-compact-rail.as-owner .as-rail-flyout a:hover,
+.as-compact-rail.as-owner .as-rail-flyout a.active{background:#dcefe4!important;color:#064333!important}
+
+/* Sticky utility header, aligned to the workspace rail */
+.as-workspace-utility{
+  border-radius:15px!important;box-shadow:0 10px 30px rgba(15,23,42,.12)!important;
+  backdrop-filter:blur(18px);min-height:58px;
+}
+.as-workspace-utility.as-owner-utility{background:linear-gradient(110deg,#073b2e,#07563f)!important;border-color:#a88a4e!important}
+.as-workspace-utility.as-user-utility{background:rgba(250,252,255,.97)!important;border-color:#cbd5e1!important}
+
+/* Dashboard and Owner / Staff content surfaces */
+body:has(.as-compact-rail){background:linear-gradient(145deg,#f8fafc 0%,#f1f4f8 58%,#f8fafc 100%)!important;color:#263445}
+body:has(.as-compact-rail) main,
+body:has(.as-compact-rail) .owner-content{min-width:0}
+body:has(.as-compact-rail) main>header,
+body:has(.as-compact-rail) .owner-content>header{
+  border-radius:20px!important;box-shadow:0 14px 36px rgba(23,39,57,.12)!important;
+}
+body:has(.as-compact-rail) :is(.panel,.card,.taskcard){
+  background:linear-gradient(150deg,#fff 0%,#fff 72%,#f7f9fc 100%);
+  border:1px solid #e1e7ee;box-shadow:var(--as-premium-shadow);
+}
+body:has(.as-compact-rail) :is(.panel h2,.panel h3){color:#253449}
+body:has(.as-compact-rail) :is(input,select,textarea){border-color:#d7dee7!important;background:#fff!important}
+body:has(.as-compact-rail) :is(input,select,textarea):focus{border-color:#8496aa!important;box-shadow:0 0 0 4px rgba(132,150,170,.14)!important}
+body:has(.as-compact-rail) .as-global-notifications{border:1px solid #e1e7ee!important;border-radius:16px!important;box-shadow:0 22px 60px rgba(15,23,42,.18)!important}
+
+/* Staff workspace: warm brass accent only when the active staff role is applied */
+body.staff-gold{background:linear-gradient(145deg,#fbfaf6,#f5f0e5 60%,#fbfaf7)!important;color:#332b1e}
+body.staff-gold .owner-sidebar{background:linear-gradient(180deg,#201a10,#332817 60%,#171209)!important;border-right-color:#b89a5c!important}
+body.staff-gold .owner-nav{border-radius:11px!important}
+body.staff-gold .owner-nav:hover,body.staff-gold .owner-nav:focus{background:linear-gradient(110deg,#f7edda,#fffaf0)!important;color:#684d1d!important}
+body.staff-gold .owner-content>header{background:linear-gradient(115deg,#292012,#59431f 58%,#7b6236)!important;border-color:#c5a96e!important}
+body.staff-gold .panel{border-color:#e5dcc8!important}
+
+/* Public landing and authentication pages: typography and surface polish only */
+body:has(.topbar) .topbar{backdrop-filter:blur(18px);box-shadow:0 4px 22px rgba(40,30,20,.035)}
+body:has(.topbar) .nav{min-height:76px}
+body:has(.topbar) .feature,body:has(.topbar) .step,body:has(.topbar) .audience-card{transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease}
+body:has(.topbar) :is(.feature,.step,.audience-card):hover{transform:translateY(-3px);box-shadow:0 18px 42px rgba(47,30,15,.09)}
+body:has(.auth-card) .auth-card,body:has(.glass) .auth-card{border-radius:24px!important;box-shadow:0 24px 70px rgba(24,39,58,.10)!important}
+@media(max-width:760px){
+  body:has(.as-compact-rail) main,body:has(.as-compact-rail) .owner-content{padding:16px!important}
+  body:has(.as-compact-rail) :is(.panel,.card,.taskcard){border-radius:15px}
+  .as-workspace-utility{min-height:52px}
+}
+@media(prefers-reduced-motion:reduce){
+  body *,body *::before,body *::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}
+}
