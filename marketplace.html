@@ -442,6 +442,7 @@ async function refreshMarketplaceEligibility(){
 }
 document.addEventListener("click",async function(event){
  const button=event.target.closest("[data-save-payout],[data-creator-payment],[data-brand-payment]");if(!button)return;
+ const oldText=button.textContent;button.disabled=true;button.textContent="Working…";button.setAttribute("aria-busy","true");
  try{
   if(button.dataset.savePayout){
    const countryForm=await openDialog({title:"Payout country",description:"Choose the country where you receive payments. Your payout information is encrypted before storage.",fields:[{name:"country_code",label:"Two-letter country code",required:true,value:"IN",placeholder:"IN, US, GB…"}],submitLabel:"Continue"});if(!countryForm)return;
