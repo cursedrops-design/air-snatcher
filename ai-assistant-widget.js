@@ -1,42 +1,44 @@
-import{getApps}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-
+let aiMountPromise=null;
 export async function mountAiCreatorForCurrentUser(){
- if(window.__airSnatcherAiAutoMount)return;
- window.__airSnatcherAiAutoMount=true;
- try{
-  let app=null;
-  for(let attempt=0;attempt<100&&!app;attempt++){
-   app=getApps()[0]||null;
-   if(!app)await new Promise(resolve=>setTimeout(resolve,50));
-  }
-  if(!app)return;
-  const auth=getAuth(app);
-  onAuthStateChanged(auth,async user=>{
-   if(!user)return;
-   try{
-    const token=await user.getIdToken();
-    const response=await fetch("/api/me",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
-    const identity=await response.json().catch(()=>({}));
-    if(!response.ok)return;
-    const profile=identity.user||{};
-    const isPrimaryOwner=profile.is_primary_super_admin===true||profile.role==="PRIMARY_SUPER_ADMIN";
-     const isActiveStaff=!!profile.staff_role&&profile.staff_status==="ACTIVE";
-     if(!isPrimaryOwner&&profile.role!=="USER"&&!isActiveStaff)return;
-    if(profile.staff_role&&profile.staff_status!=="ACTIVE")return;
-    const api=async(path,options={})=>{
-     const current=auth.currentUser;
-     if(!current)throw Error("Please sign in again.");
-     const idToken=await current.getIdToken();
-     const result=await fetch(path,{...options,headers:{...(options.body instanceof FormData?{}:{"Content-Type":"application/json"}),Accept:"application/json",...(options.headers||{}),Authorization:"Bearer "+idToken},cache:"no-store"});
-     const data=await result.json().catch(()=>({error:"Invalid server response."}));
-     if(!result.ok)throw Error(data.error||"Request failed.");
-     return data;
-    };
-    mountAiCreator(api);
-   }catch(error){console.warn("AIR SNATCHER AI Creator could not start:",error)}
-  });
- }catch(error){console.warn("AIR SNATCHER AI Creator setup unavailable:",error)}
+ if(aiMountPromise)return aiMountPromise;
+ aiMountPromise=(async()=>{
+  try{
+   let app=null;
+   for(let attempt=0;attempt<200&&!app;attempt++){
+    app=getApps()[0]||null;
+    if(!app)await new Promise(resolve=>setTimeout(resolve,50));
+   }
+   if(!app)throw Error("Secure sign-in is still initializing. Please try again.");
+   const auth=getAuth(app);
+   const user=auth.currentUser||await new Promise((resolve,reject)=>{
+    let unsubscribe=()=>{};
+    const timeout=setTimeout(()=>{unsubscribe();reject(Error("Sign-in is taking longer than expected. Please try again."));},12000);
+    unsubscribe=onAuthStateChanged(auth,value=>{clearTimeout(timeout);unsubscribe();resolve(value);},error=>{clearTimeout(timeout);unsubscribe();reject(error)});
+   });
+   if(!user)throw Error("Please sign in to use AI Creator Assistant.");
+   const token=await user.getIdToken();
+   const response=await fetch("/api/me",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
+   const identity=await response.json().catch(()=>({}));
+   if(!response.ok)throw Error(identity.error||"Unable to verify your workspace.");
+   const profile=identity.user||{};
+   const isPrimaryOwner=profile.is_primary_super_admin===true||profile.role==="PRIMARY_SUPER_ADMIN";
+   const isActiveStaff=!!profile.staff_role&&profile.staff_status==="ACTIVE";
+   if(!isPrimaryOwner&&profile.role!=="USER"&&!isActiveStaff)throw Error("AI Creator Assistant is not available for this account.");
+   if(profile.staff_role&&profile.staff_status!=="ACTIVE")throw Error("Your staff access is not active.");
+   const api=async(path,options={})=>{
+    const current=auth.currentUser;
+    if(!current)throw Error("Please sign in again.");
+    const idToken=await current.getIdToken();
+    const result=await fetch(path,{...options,headers:{...(options.body instanceof FormData?{}:{"Content-Type":"application/json"}),Accept:"application/json",...(options.headers||{}),Authorization:"Bearer "+idToken},cache:"no-store"});
+    const data=await result.json().catch(()=>({error:"Invalid server response."}));
+    if(!result.ok)throw Error(data.error||"Request failed.");
+    return data;
+   };
+   mountAiCreator(api);
+   return true;
+  }catch(error){aiMountPromise=null;console.warn("AIR SNATCHER AI Creator could not start:",error);throw error}
+ })();
+ return aiMountPromise;
 }
 export function mountAiCreator(api){
  if(document.getElementById("asAiLauncher"))return;
