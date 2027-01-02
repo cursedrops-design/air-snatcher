@@ -541,7 +541,7 @@ export function mountAiCreator(api){
    useTask.addEventListener("click",()=>{window.dispatchEvent(new CustomEvent("air-snatcher:ai-task-fill",{detail:{text:content,images:meta.images||[]}}));useTask.textContent="Sent to Task Form";});
    item.appendChild(useTask);
   }
-  if(meta.imageError){const note=document.createElement("div");note.style.marginTop="8px";note.style.color="#9a3412";note.textContent="Image generation: "+meta.imageError;item.appendChild(note)}
+  if(meta.imageError){const note=document.createElement("div");note.style.marginTop="8px";note.style.color="#9a3412";note.textContent="The visual could not be generated right now. Please try again.";item.appendChild(note)}
   messages.appendChild(item);messages.scrollTop=messages.scrollHeight;return item;
  };
  const open=()=>{const ctx=pageContext(),label=contextLabel(ctx);if(!messages.childElementCount)welcome();else{lastContext=label;panel.querySelector("#asAiContextTitle").textContent="Context: "+label.replace(" · "," • ")}panel.classList.add("as-open");backdrop.classList.add("as-open");panel.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";input.focus();};
@@ -591,7 +591,7 @@ export function mountAiCreator(api){
  const validImage=value=>typeof value==="string"&&/^data:image\/(?:png|jpeg|jpg|webp)(?:;[^,]*)?;base64,/i.test(value);
  const showImage=value=>{if(!validImage(value))return false;img.src=value;img.style.display="block";note.textContent="";return true};
  img.style.display="none";img.onerror=()=>{img.style.display="none";note.textContent="Visual preview unavailable. Try regenerating."};
- if(!showImage(base.images?.[0]?.image))note.textContent=base.image_error||"Visual not available yet.";
+ if(!showImage(base.images?.[0]?.image))note.textContent="The visual could not be generated right now. Please try again.";
  visual.append(img,note);card.appendChild(visual);
  const actions=document.createElement("div");actions.className="as-ai-actions";
  const makeBtn=(label,fn)=>{const b=document.createElement("button");b.type="button";b.className="as-ai-action";b.textContent=label;b.addEventListener("click",fn);return b};
