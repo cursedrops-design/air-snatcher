@@ -244,6 +244,14 @@ paletteStyle.textContent+=`
 .as-workspace-utility.as-user-utility .as-utility-title {color:#1e293b!important}
 `;
 document.head.append(paletteStyle);
+// Load the unified visual system on every shared-shell workspace.
+if (!document.querySelector('link[data-as-premium-visual-system]')) {
+  const visual = document.createElement("link");
+  visual.rel = "stylesheet";
+  visual.href = "/air-snatcher-premium.css?v=1";
+  visual.dataset.asPremiumVisualSystem = "1";
+  document.head.append(visual);
+}
 // Load shared dependency-free micro-interactions on workspace pages.
 if (!document.querySelector('link[data-as-premium-interactions]')) {
   const style = document.createElement("link");
