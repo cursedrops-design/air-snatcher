@@ -681,7 +681,8 @@ export function mountAiCreator(api){
     pending.remove();
     const detail=raw.slice(0,260);
     const retry="Live AI is temporarily unavailable. No generic or fabricated answer was substituted. Please try again shortly.";
-    add("assistant",retry,{engine:"AI unavailable"});
+    const safeDetail=detail&&detail!==retry?detail:"The server did not provide a diagnostic message.";
+    add("assistant",retry+"\n\nTechnical detail: "+safeDetail,{engine:"AI unavailable"});
    }
   finally{busy=false;send.disabled=false;attachButton.disabled=false;panel.querySelector("#asAiMic").disabled=false;messages.scrollTop=messages.scrollHeight;}
  }
