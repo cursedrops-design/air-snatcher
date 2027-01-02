@@ -32,7 +32,7 @@ for(const family of ["KITE_FESTIVAL","GANESH","VALENTINE","JANMASHTAMI","DIWALI"
 for(const style of ["2","3","4","5","6","7","8","9","10"]){
  assert.match(decorationCss,new RegExp('data-festival-style="'+style+'"'),"Theme style "+style+" must have its own visual variation");
 }
-assert.match(workspaceSource,/Dashboard & Rewards/,"User workspace must retain the Dashboard & Rewards navigation group");
+for(const group of ["Creator Workspace","Brand Workspace","Marketplace"])assert.ok(workspaceSource.includes(group),"User navigation must include the "+group+" area");
 assert.match(workspaceSource,/dashboardGroup\?\.querySelectorAll/,"Dashboard & Rewards must be highlighted on the dashboard route");
 for(const page of ["dashboard.html","earn-center.html","rewards.html","marketplace.html","connect-accounts.html"]){
  const html=readFileSync(page,"utf8");
