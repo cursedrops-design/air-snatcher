@@ -47,7 +47,9 @@ assert.doesNotMatch(backend,/OWNER_PREVIEW_READ_ONLY|Primary Owner preview is re
 assert.doesNotMatch(dashboard,/ownerView|owner-preview-notice|air_snatcher_owner_session|PRIMARY OWNER PREVIEW/,"The User Panel must not contain a Primary Owner preview mode or read-only controls");
 assert.doesNotMatch(admin,/ownerPreviewLink|owner_view=1|seasonalThemePreview|air_snatcher_owner_session/,"The Primary Admin panel must not launch the obsolete User Panel preview");
 assert.doesNotMatch(shell,/ownerInboxBlocked|Owner request inbox is paused|will not keep retrying automatically/,"Owner notifications must not permanently stop after a routing error");
-assert.match(shell,/noticeButton\.addEventListener\("click",async\(\)=>\{[\s\S]*?await markAllNotificationsRead\(\)/,"Opening Notifications must persist all visible notifications as read");
+assert.match(shell,/noticeButton\.addEventListener\("click",async\(\)=>\{[\s\S]*?await refreshNotifications\(\)/,"Opening Notifications must only refresh the inbox and preserve unread state");
+assert.doesNotMatch(shell,/noticeButton\.addEventListener\("click",async\(\)=>\{[\s\S]*?await markAllNotificationsRead\(\)/,"Opening Notifications must not mark all visible items as read");
+assert.match(shell,/workspacePath==="\/brand-portfolio"&&new URLSearchParams\(location\.search\)\.get\("workspace"\)==="owner"/,"Brand Portfolio must use Owner workspace only for the explicit Owner route");
 assert.match(shell,/if\(!inPanel&&!onNotificationButton\)closeNotificationMenu\(\)/,"Clicking outside the Notifications panel must close it");
 assert.match(shell,/closeAllWorkspaceMenus\(\)\}\);f\.append\(a\)/,"Selecting any side-navigation link must close the drawer and notification panel");
 assert.match(shell,/if\(e\.key==="Escape"\)\{closeAllWorkspaceMenus\(\)/,"Escape must close workspace menus and dropdowns");
