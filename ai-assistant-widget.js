@@ -1,3 +1,5 @@
+import{getApps}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 let aiMountPromise=null;
 export async function mountAiCreatorForCurrentUser(){
  if(aiMountPromise)return aiMountPromise;
