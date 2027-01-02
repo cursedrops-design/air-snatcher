@@ -835,7 +835,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
    const local=prices.results||[],fallback=(base.results||[]).filter(p=>!local.some(x=>x.plan_key===p.plan_key)&&(rate||countryRow.default_currency==="USD")).map(p=>({...p,country_code:country,currency_code:countryRow.default_currency,amount_minor:rate?Math.round(p.amount_minor*rate.rate_micros/1000000):p.amount_minor,billing_period:"MONTHLY"}));
    return json({country:countryRow,prices:[...local,...fallback],methods:[],payment_available:local.length+fallback.length>0,payment_flow:"OWNER_DIRECTED_BANK"});
   }
-  if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"){
+  if(route.startsWith("primary-admin/")||route==="admin/theme-schedule"||route==="admin/manual-coins"||route==="brand-portfolio"){
    const ownerRole=String(user.role||"").trim().toUpperCase()==="PRIMARY_SUPER_ADMIN";
    const ownerRecord=await db.prepare("SELECT user_id,status FROM primary_admins WHERE status='ACTIVE' AND (user_id=? OR (lower(email)=? AND ?=1)) LIMIT 1").bind(user.id,String(identity.email||"").trim().toLowerCase(),identity.emailVerified?1:0).first();
    // Team provisioning can assign PRIMARY_SUPER_ADMIN in staff_role_assignments
@@ -1174,7 +1174,7 @@ if(/^public\/campaigns\/[a-f0-9-]{36}$/i.test(route)&&(request.method==="GET"||r
  return json({error:"Method not allowed."},405);
 }
 const permissionByRoute={"primary-admin/request-inbox":{"GET":"requests.view","POST":"requests.view"},"primary-admin/usage":{"GET":"usage.view"},"primary-admin/audit":{"GET":"audit.view"},"primary-admin/plans":{"GET":"plans.view"},"primary-admin/users":{"GET":["users.view","users.status.manage","users.plan.manage"]},"primary-admin/user-details":{"GET":["users.view","users.status.manage","users.plan.manage"]},"primary-admin/usage-policy":{"PUT":"usage.manage"},"primary-admin/plan":{"PUT":"plans.manage"},"primary-admin/user-status":{"PUT":"users.status.manage"},"primary-admin/entitlement":{"PUT":"users.plan.manage"}};
-   if(!ownerAccess){const required=permissionByRoute[route]?.[request.method],allowed=Array.isArray(required)?required.some(p=>staffPermissions.includes(p)):!!required&&staffPermissions.includes(required);if(!staffAccess||staffAccess.status!=="ACTIVE"||!allowed)return json({error:"You do not have permission to perform this action."},403);}
+   if(!ownerAccess&&route!=="brand-portfolio"){const required=permissionByRoute[route]?.[request.method],allowed=Array.isArray(required)?required.some(p=>staffPermissions.includes(p)):!!required&&staffPermissions.includes(required);if(!staffAccess||staffAccess.status!=="ACTIVE"||!allowed)return json({error:"You do not have permission to perform this action."},403);}
    if(route==="primary-admin/payment-settings"){
     if(!ownerAccess)return json({error:"Payment receiving settings are reserved for the Primary Owner."},403);
     if(request.method==="GET"){
