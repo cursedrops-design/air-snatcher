@@ -676,7 +676,6 @@ export function mountAiCreator(api){
     else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack,files,pdfContent:/\binvoice\b/i.test(content)?reply:undefined});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";const isExportableDocument=!files.length&&isDocumentExportRequest(content||result.transcription)&&isStructuredDocument(reply);add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:"",files,isExportableDocument});}}
     history.push({role:"assistant",content:files.find(file=>file&&file.format==="pdf"&&typeof file.content==="string"&&file.content.trim())?.content||reply});if(selectedFiles.length){selectedFiles=[];renderAttachments()}
    }catch(error){
-    const raw=String(error?.message||"AI provider unavailable");
     pending.remove();
     const retry="Air Snatcher AI is temporarily unavailable. No generic or fabricated answer was substituted. Please try again shortly.";
     add("assistant",retry);
