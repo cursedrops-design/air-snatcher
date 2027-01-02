@@ -4,13 +4,14 @@ if(document.documentElement.dataset.asShell==="1")return;
 document.documentElement.dataset.asShell="1";
 // Staff uses the native gold workspace navigation in admin.html.
 if(location.pathname.toLowerCase().replace(/\.html$/,"")==="/admin")return;
-const owner=["/primary-admin","/earn-center-admin","/marketplace-admin","/social-account-verification","/network-control","/brand-portfolio"].includes(location.pathname.toLowerCase().replace(/\.html$/,""));
+const currentWorkspacePath=location.pathname.toLowerCase().replace(/\.html$/,"");
+const owner=["/primary-admin","/earn-center-admin","/marketplace-admin","/social-account-verification","/network-control"].includes(currentWorkspacePath)||(currentWorkspacePath==="/brand-portfolio"&&new URLSearchParams(location.search).get("workspace")==="owner");
 const groups=owner?[
 ["Overview & Announcements",[["Overview","/primary-admin.html#ownerOverview"],["Announcements","/primary-admin.html#ownerAnnouncementsSection"],["Audit log","/primary-admin.html#auditSection"]]],
 ["Campaign & Earn Oversight",[["Campaign management","/primary-admin.html#ownerCampaignSection"],["Earn Center oversight","/earn-center-admin.html"],["Creator marketplace","/marketplace-admin.html"],["Campaign analytics","/primary-admin.html#ownerCampaignAnalyticsSection"],["Campaign reports","/primary-admin.html#ownerCampaignReportSection"],["Abuse reports","/primary-admin.html#ownerCampaignReportsSection"],["Publishing approvals","/primary-admin.html#ownerPostApprovalsSection"],["Scheduled posts","/primary-admin.html#ownerScheduledPostsSection"]]],
 ["Access, Plans & Controls",[["User Theme & Seasons","/primary-admin.html#seasonalThemeSection"],["Team & permissions","/primary-admin.html#teamSection"],["Plans","/primary-admin.html#manualCoinControlCard"],["Usage controls · Social API ₹0 protection","/primary-admin.html#usageSection"],["Users","/primary-admin.html#userSection"],["Rewards management","/primary-admin.html#rewardSection"]]],
 ["Membership & Requests",[["Social account verification","/social-account-verification.html"],["Request inbox","/primary-admin.html#requestInboxSection"],["Membership enquiries","/primary-admin.html#membershipEnquirySection"],["Global Membership Payments","/primary-admin.html#globalMembershipPayments"]]],
-["Enterprise & Marketplace Network",[["Network Control Centre","/network-control.html"],["Brand Portfolio Oversight","/brand-portfolio.html"]]],
+["Enterprise & Marketplace Network",[["Network Control Centre","/network-control.html"],["Brand Portfolio Oversight","/brand-portfolio.html?workspace=owner"]]],
 ["Support & Settings",[["Support inbox","/primary-admin.html#ownerSupportTicketsSection"],["Privacy requests","/primary-admin.html#ownerPrivacyRequestsSection"],["Account & Settings","/primary-admin.html#ownerSecuritySection"]]]
 ]:[
 ["Dashboard & Rewards",[["Overview","/dashboard.html#overview"],["Creator rewards","/rewards.html"],["Wallet & coins","/rewards.html#tab-wallet"],["Creator feedback","/creator-feedback.html"],["VIP Plans","/dashboard.html#plans"]]],
