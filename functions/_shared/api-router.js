@@ -1703,7 +1703,7 @@ if(route==="primary-admin/support-tickets"){
      const organisations=await (canSeeAll?db.prepare("SELECT id,owner_user_id,name,slug,website_url,industry,description,status,created_at FROM as_brand_organisations ORDER BY created_at DESC LIMIT 500").all():db.prepare("SELECT id,owner_user_id,name,slug,website_url,industry,description,status,created_at FROM as_brand_organisations WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all());
      const ids=(organisations.results||[]).map(x=>x.id);
      let products=[];
-     if(ids.length){const placeholders=ids.map(()=>"?").join(",");const found=await db.prepare("SELECT id,organisation_id,name,sku,category,product_url,description,status,created_at FROM as_brand_products WHERE organisation_id IN (${placeholders}) ORDER BY created_at DESC LIMIT 2000").bind(...ids).all();products=found.results||[];}
+     if(ids.length){const placeholders=ids.map(()=>"?").join(",");const found=await db.prepare("SELECT id,organisation_id,name,sku,category,product_url,description,status,created_at FROM as_brand_products WHERE organisation_id IN ("+placeholders+") ORDER BY created_at DESC LIMIT 2000").bind(...ids).all();products=found.results||[];}
      return json({organisations:organisations.results||[],products,scope:canSeeAll?"OWNER_ALL":"OWNED"});
     }
     if(request.method==="POST"){
