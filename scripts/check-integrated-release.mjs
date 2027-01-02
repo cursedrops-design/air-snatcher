@@ -58,7 +58,7 @@ const userWorkspaceRoutes=[...dashboard.matchAll(/<a class="navlink[^"]*" href="
 assert(userWorkspaceRoutes.length===11&&new Set(userWorkspaceRoutes).size===11,"Creator workspace must expose 11 unique section routes alongside the separate Brand and Marketplace areas.");
 for(const route of userWorkspaceRoutes)assert(dashboard.includes(route+":[")||dashboard.includes('if(page==="'+route+'")'),"User workspace route must have a dedicated page definition: "+route);
 const ownerRoutes=[...primary.matchAll(/<a class="owner-nav" href="#([^"]+)"/g)].map(m=>m[1]);
-assert(ownerRoutes.length===21&&new Set(ownerRoutes).size===21,"Primary Owner workspace must expose 21 unique section routes grouped by responsibility.");
+assert(ownerRoutes.length===20&&new Set(ownerRoutes).size===20,"Primary Owner workspace must expose 20 unique section routes grouped by responsibility.");
 for(const route of ownerRoutes)assert(primary.includes('id="'+route+'"')&&primary.includes(route+':"'),"Primary Owner route must map to a dedicated section: "+route);
 assert(primary.includes("primary-admin/request-inbox")&&primary.includes("function loadOwnerRequestInbox")&&primary.includes("requestInboxSection:\"requests\"")&&primary.includes("ownerRequestInboxBadge")&&read("admin.html").includes("requests.view")&&read("admin.html").includes("function loadStaffRequestInbox"),"Owner and permission-enabled staff workspaces must expose the connected pending request inbox.");
 assert(read("functions/_shared/api-router.js").includes('"requests.view"')&&read("functions/_shared/api-router.js").includes('staffPermissions.includes("requests.view")'),"Request inbox permission must be accepted and enforced server-side for staff accounts.");
