@@ -1500,6 +1500,7 @@ body.user-luxury-silver.seasonal-festival .panel:before{border-color:var(--user-
 .as-rail-flyout{display:none;position:fixed;left:76px;top:0;min-width:220px;max-width:min(300px,calc(100vw - 88px));padding:12px;border-radius:14px;background:#fff;color:#26384c;box-shadow:0 10px 30px #0000001f;border:1px solid #e2e8f0;z-index:125}
 .as-rail-flyout.open{display:block}
 .as-rail-flyout h2{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#7b8796;margin:4px 8px 8px}
+.as-rail-description{margin:0 8px 10px;padding:0 0 10px;border-bottom:1px solid #e5eaf0;color:#64748b;font-size:11px;line-height:1.5;max-width:260px}
 .as-rail-flyout a{display:block;padding:10px 11px;border-radius:9px;text-decoration:none;color:#334155;font-size:13px;font-weight:650}
 .as-rail-flyout a:hover,.as-rail-flyout a.active{background:#eaf1fa;color:#175b94}
 .as-rail-expand{margin-top:auto;width:44px;height:40px;border-radius:12px;border:1px solid #d5deea;background:#fff;color:#334155}
