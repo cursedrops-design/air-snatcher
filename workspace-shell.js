@@ -14,7 +14,7 @@ const groups=owner?[
 ["Support & Settings",[["Support inbox","/primary-admin.html#ownerSupportTicketsSection"],["Privacy requests","/primary-admin.html#ownerPrivacyRequestsSection"],["Account & Settings","/primary-admin.html#ownerSecuritySection"]]]
 ]:[
 ["Dashboard & Rewards",[["Overview","/dashboard.html#overview"],["Creator rewards","/rewards.html"],["Wallet & coins","/rewards.html#tab-wallet"],["Creator feedback","/creator-feedback.html"],["VIP Plans","/dashboard.html#plans"]]],
-["Brand & Product Management",[["Brand Portfolio","/brand-portfolio.html"],["Brand workspace overview","/dashboard.html#overview"],["Product campaigns","/dashboard.html#campaigns"],["Creator marketplace","/marketplace.html"]]],
+["Brand & Product Management",[["Brand Portfolio","/brand-portfolio.html"],["Brand workspace overview","/dashboard.html#overview"]]],
 ["Campaigns & Marketplace",[["Campaigns","/dashboard.html#campaigns"],["Earn Center","/earn-center.html"],["Creator marketplace","/marketplace.html"]]],
 ["Publishing Studio",[["Content planner","/dashboard.html#contentPlanner"],["Publishing studio","/dashboard.html#publishing"],["Publishing schedule","/dashboard.html#schedule"],["Publishing history","/dashboard.html#history"]]],
 ["Analytics & Reports",[["Analytics","/dashboard.html#analytics"],["Reports","/dashboard.html#reports"]]],
