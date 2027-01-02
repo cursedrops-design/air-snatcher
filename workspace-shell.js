@@ -2,6 +2,26 @@
 "use strict";
 if(document.documentElement.dataset.asShell==="1")return;
 document.documentElement.dataset.asShell="1";
+// Surface loading feedback for existing async actions without changing their behaviour.
+if(!window.__asButtonStateObserver){
+ window.__asButtonStateObserver=true;
+ const syncButtonState=button=>{
+  if(!button||!button.matches("button,input[type=submit],input[type=button]"))return;
+  const busyLabel=/\b(saving|saved?\s+in|loading|refreshing|sending|submitting|publishing|activating|rejecting|adding|creating|updating|deleting|archiving|verifying|checking|generating|allocating|processing|working)\b/i.test(button.textContent||button.value||"");
+  if(button.disabled&&busyLabel)button.setAttribute("aria-busy","true");
+  else if(!button.disabled)button.removeAttribute("aria-busy");
+ };
+ const observer=new MutationObserver(records=>records.forEach(record=>{
+  if(record.type==="attributes")syncButtonState(record.target);
+  else if(record.type==="characterData"||record.type==="childList"){
+   const element=record.target.nodeType===1?record.target:record.target.parentElement;
+   syncButtonState(element?.closest?.("button,input[type=submit],input[type=button]"));
+   element?.querySelectorAll?.("button,input[type=submit],input[type=button]").forEach(syncButtonState);
+  }
+ }));
+ observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["disabled"]});
+}
+
 // Staff uses the native gold workspace navigation in admin.html.
 if(location.pathname.toLowerCase().replace(/\.html$/,"")==="/admin")return;
 const currentPath=location.pathname.toLowerCase().replace(/\.html$/,"");
