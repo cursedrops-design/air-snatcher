@@ -1987,3 +1987,46 @@ body:has(.as-compact-rail.collapsed)>header.as-workspace-utility{
 }
 @keyframes as-button-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){:where(button,[role="button"],input[type="submit"],input[type="button"],a.btn,.btn){transition:none!important} :where(button,[role="button"],input[type="submit"],input[type="button"])[aria-busy="true"]::after,:where(button,[role="button"],input[type="submit"],input[type="button"])[data-loading="true"]::after{animation:none!important;border-right-color:currentColor;}}
+
+
+/* PREMIUM CONTROL FINISH — consistent button proportions, no clipped labels. */
+body button:not(.navlink):not(.navbtn):not(.owner-nav),
+body a.btn,body a.primary,body a.secondary,body a.connect,body a.silverbtn,body a.btn-primary,
+body [role="button"]:not(.navlink):not(.navbtn):not(.owner-nav){
+  box-sizing:border-box;min-width:0;max-width:100%;min-height:42px;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  flex-wrap:wrap;white-space:normal!important;overflow-wrap:anywhere;
+  word-break:normal;text-align:center;line-height:1.25;
+  padding:10px clamp(12px,1.25vw,18px);
+  vertical-align:middle;isolation:isolate;
+  transition:transform .18s ease,box-shadow .18s ease,filter .18s ease,background-color .18s ease,border-color .18s ease;
+}
+body button:not(.navlink):not(.navbtn):not(.owner-nav) > span,
+body button:not(.navlink):not(.navbtn):not(.owner-nav) > strong,
+body button:not(.navlink):not(.navbtn):not(.owner-nav) > b,
+body [role="button"] > span{min-width:0;max-width:100%;overflow-wrap:anywhere}
+body button:not(:disabled):not(.navlink):not(.navbtn):not(.owner-nav):hover,
+body a.btn:hover,body a.primary:hover,body a.secondary:hover,
+body a.connect:hover,body a.silverbtn:hover,body a.btn-primary:hover,
+body [role="button"]:not([aria-disabled="true"]):hover{
+  transform:translateY(-1px);filter:brightness(1.025);
+  box-shadow:0 8px 20px rgba(24,32,42,.13);
+}
+body button:not(:disabled):not(.navlink):not(.navbtn):not(.owner-nav):active{transform:translateY(0) scale(.985)}
+body button:disabled,body button[aria-busy="true"],
+body [role="button"][aria-disabled="true"]{
+  opacity:.58;cursor:not-allowed;filter:saturate(.72);
+  transform:none!important;box-shadow:none!important;
+}
+body button[aria-busy="true"]{cursor:progress}
+body button svg,body button img{flex:0 0 auto;max-width:1.25em}
+body button:focus-visible,body [role="button"]:focus-visible{outline-offset:3px}
+@media(max-width:480px){
+  body button:not(.navlink):not(.navbtn):not(.owner-nav),
+  body a.btn,body a.primary,body a.secondary,body a.connect,body a.silverbtn,body a.btn-primary{
+    min-height:42px;padding:10px 12px;gap:6px;font-size:clamp(12px,.83rem,14px);
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  body button,body a.btn,body a.primary,body a.secondary,body a.connect,body a.silverbtn,body a.btn-primary{transition:none!important}
+}
