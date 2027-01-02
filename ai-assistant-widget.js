@@ -95,16 +95,16 @@ export function mountAiCreator(api){
  `;document.head.appendChild(style);
  const panel=document.createElement("section");panel.id="asAiPanel";panel.setAttribute("aria-label","AIR SNATCHER AI Creator assistant");panel.setAttribute("aria-hidden","true");
  panel.innerHTML=`
- <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">AIR SNATCHER CREATOR NETWORK</div><div style="font-size:19px;font-weight:900;margin-top:3px">AI Creator Assistant</div><div style="font-size:11px;opacity:.8;margin-top:3px">Your workspace guide & creator coach</div></div><div style="display:flex;gap:7px"><button id="asAiNew" type="button" aria-label="New chat" title="New chat">New Chat</button><button id="asAiClear" type="button" aria-label="Clear chat" title="Clear chat">Clear</button><button id="asAiClose" type="button" aria-label="Close AI assistant">✕</button></div></header>
+ <header><div><div style="font-size:10px;letter-spacing:.16em;font-weight:900;opacity:.8">AIR SNATCHER CREATOR NETWORK</div><div style="font-size:19px;font-weight:900;margin-top:3px">Air Snatcher AI</div><div style="font-size:11px;opacity:.8;margin-top:3px">Your workspace guide & creator coach</div></div><div style="display:flex;gap:7px"><button id="asAiNew" type="button" aria-label="New chat" title="New chat">New Chat</button><button id="asAiClear" type="button" aria-label="Clear chat" title="Clear chat">Clear</button><button id="asAiClose" type="button" aria-label="Close AI assistant">✕</button></div></header>
  <div id="asAiContext"><strong id="asAiContextTitle">Context: Workspace</strong></div>
  <label style="display:flex;align-items:center;gap:8px;padding:8px 16px;font-size:12px;color:#475569;background:#f8fafc;border-bottom:1px solid #e2e8f0"><input id="asAiMemory" type="checkbox" style="accent-color:#334155"> Remember this conversation for 30 days (optional)</label>
  <div id="asAiMessages" role="log" aria-live="polite"></div>
  <div id="asAiSuggestions"><button type="button" data-prompt="Create a social media post and a matching image about: ">Post + Image</button><button type="button" data-prompt="Create a complete campaign brief for: ">Campaign Brief</button><button type="button" data-prompt="Create a scroll-stopping hook, social post and relevant hashtags about: ">Hook &amp; Hashtags</button><button type="button" data-prompt="Create a detailed social media thread or carousel about: ">Thread / Carousel</button><button type="button" data-prompt="Create a complete YouTube SEO pack for a video about: ">YouTube SEO Pack</button></div>
  <div id="asAiAttachments" aria-live="polite"></div><form id="asAiForm"><input id="asAiFileInput" type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" multiple><button id="asAiAttach" type="button" title="Attach PDF, DOCX or TXT files" aria-label="Attach files">＋</button><textarea id="asAiInput" rows="1" maxlength="3500" placeholder="Tell me what you want to do here…" aria-label="Message AI Creator"></textarea><button id="asAiMic" type="button" title="Record voice message" aria-label="Record voice message">🎙</button><button id="asAiSend" type="submit">Send</button></form>
- <div id="asAiFoot">AI guidance only — you stay in control of actions, submissions and publishing. Availability depends on configured AI providers.</div>`;
+ <div id="asAiFoot">Your AI assistant for ideas, research and creator workflows. You stay in control of actions, submissions and publishing.</div>`;
  document.body.appendChild(panel);
  const backdrop=document.createElement("div");backdrop.id="asAiBackdrop";backdrop.addEventListener("click",()=>close());document.body.appendChild(backdrop);
- const launcher=document.createElement("button");launcher.id="asAiLauncher";launcher.type="button";launcher.setAttribute("aria-label","Open AI Creator Assistant");launcher.title="Ask AI Creator";launcher.innerHTML='<span class="as-ai-spark" aria-hidden="true">✦</span><span>AI Assistant</span>';
+ const launcher=document.createElement("button");launcher.id="asAiLauncher";launcher.type="button";launcher.setAttribute("aria-label","Open AI Creator Assistant");launcher.title="Ask AI Creator";launcher.innerHTML='<span class="as-ai-spark" aria-hidden="true">✦</span><span>Air Snatcher AI</span>';
  const externalLauncher=document.getElementById("earnAiAssistantTrigger");
  const bell=document.getElementById("notificationBell");
  if(externalLauncher){launcher.remove()}
@@ -493,7 +493,6 @@ export function mountAiCreator(api){
   };
   const add=(role,content,meta={})=>{
   const item=document.createElement("div");item.className="as-ai-msg "+role;
-  if(role==="assistant"&&meta.engine&&!meta.pack){const line=document.createElement("div");line.className="as-ai-meta";const badge=document.createElement("span");badge.className="as-ai-badge";badge.textContent=meta.engine;line.appendChild(badge);if(meta.imageEngine){const imageBadge=document.createElement("span");imageBadge.className="as-ai-badge";imageBadge.textContent=meta.imageEngine;line.appendChild(imageBadge)}item.appendChild(line)}
   const textNode=document.createElement("div");renderMessageText(textNode,content);item.appendChild(textNode);if(role==="assistant"&&meta.pack)renderContentPack(item,meta.pack);
   if(role==="assistant"&&Array.isArray(meta.files)&&meta.files.length)renderFileArtifacts(item,meta.files);
   if(role==="assistant"&&meta.isExportableDocument===true&&meta.isWelcome!==true){
@@ -677,11 +676,9 @@ export function mountAiCreator(api){
     else{pending.remove();if(result.is_draft===true&&result.intent==="post_draft"){const pack=parseAiReply(reply,buildPack(content,pageContext()));pack.image_prompt=String(result.image_prompt||"").trim();pack.images=Array.isArray(result.images)?result.images:[];pack.image_error=result.image_error||"";pack.source="AI";add("assistant","",{engine:result.engine||"AI",pack,files,pdfContent:/\binvoice\b/i.test(content)?reply:undefined});}else{const visualIntent=result.intent==="image"||result.intent==="campaign_pack";const isExportableDocument=!files.length&&isDocumentExportRequest(content||result.transcription)&&isStructuredDocument(reply);add("assistant",reply,{engine:result.engine||"AI",imageEngine:visualIntent?result.image_engine:undefined,images:visualIntent?result.images||[]:[],imageError:visualIntent?result.image_error:"",files,isExportableDocument});}}
     history.push({role:"assistant",content:files.find(file=>file&&file.format==="pdf"&&typeof file.content==="string"&&file.content.trim())?.content||reply});if(selectedFiles.length){selectedFiles=[];renderAttachments()}
    }catch(error){
-    const raw=String(error?.message||"AI provider unavailable");
     pending.remove();
-    const detail=raw.slice(0,260);
-    const retry="Live AI is currently unavailable. No generic or fabricated answer was substituted. Please retry shortly."+(detail?"\n\nReason: "+detail:"");
-    add("assistant",retry,{engine:"AI unavailable"});
+    const retry="Air Snatcher AI is temporarily unavailable. No generic or fabricated answer was substituted. Please try again shortly.";
+    add("assistant",retry);
    }
   finally{busy=false;send.disabled=false;attachButton.disabled=false;panel.querySelector("#asAiMic").disabled=false;messages.scrollTop=messages.scrollHeight;}
  }
