@@ -19,6 +19,7 @@ on:
       - ".github/workflows/campaign-scheduler.yml"
   pull_request:
     paths:
+      - "ai-assistant-widget.js"
       - ".github/workflows/campaign-scheduler.yml"
       - "functions/**/*.js"
       - "*.html"
